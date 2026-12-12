@@ -1,0 +1,2489 @@
+#pragma once
+// =====================================================================
+// mohede_build.hpp — Transpiler AST -> C++23 Mandiri (`mohede build`)
+// Menghasilkan binary `.exe` native bebas Python & bebas DLL eksternal
+// (`g++ -O3 -std=c++23 -static -pthread -lpsapi`) dengan dukungan penuh
+// v2.2.0: Gaya Kertas, fast `long long` ForRange, cocokkan, OOP
+// kelas/warisi/ini/induk/adalah, syarat/jamin, multi-file impor,
+// Berkas, Waktu, JSON, & Kripto.sha256.
+// =====================================================================
+
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
+#include "mohede_ast.hpp"
+#include "mohede_lexer.hpp"
+#include "mohede_parser.hpp"
+#include "mohede_vm.hpp"
+
+namespace mohede {
+
+// ---------------------------------------------------------------------
+// Subprocess Runner Aman (Zero Shell Injection, UTF-8 Windows & POSIX)
+// ---------------------------------------------------------------------
+namespace proc_detail {
+
+#ifdef _WIN32
+inline std::wstring utf8_to_wide(const std::string& s) {
+    if (s.empty()) return L"";
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring w(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+}
+
+inline std::wstring quote_win_arg(const std::wstring& arg) {
+    bool needQuote = arg.empty();
+    for (wchar_t c : arg) {
+        if (c == L' ' || c == L'\t' || c == L'\n' || c == L'\v' || c == L'"') {
+            needQuote = true;
+            break;
+        }
+    }
+    if (!needQuote) return arg;
+    std::wstring out = L"\"";
+    size_t bs = 0;
+    for (wchar_t c : arg) {
+        if (c == L'\\') {
+            ++bs;
+        } else if (c == L'"') {
+            out.append(bs * 2 + 1, L'\\');
+            out += L'"';
+            bs = 0;
+        } else {
+            out.append(bs, L'\\');
+            out += c;
+            bs = 0;
+        }
+    }
+    out.append(bs * 2, L'\\');
+    out += L'"';
+    return out;
+}
+#endif
+
+inline int run_subprocess(const std::vector<std::string>& args) {
+    if (args.empty()) return 1;
+#ifdef _WIN32
+    std::wstring cmdLine;
+    for (size_t i = 0; i < args.size(); ++i) {
+        if (i) cmdLine += L' ';
+        cmdLine += quote_win_arg(utf8_to_wide(args[i]));
+    }
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    std::vector<wchar_t> buf(cmdLine.begin(), cmdLine.end());
+    buf.push_back(L'\0');
+    BOOL ok = CreateProcessW(
+        nullptr, buf.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi);
+    if (!ok) return -1;
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD exitCode = 1;
+    GetExitCodeProcess(pi.hProcess, &exitCode);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    return static_cast<int>(exitCode);
+#else
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        std::vector<char*> argv;
+        argv.reserve(args.size() + 1);
+        for (const auto& a : args) argv.push_back(const_cast<char*>(a.c_str()));
+        argv.push_back(nullptr);
+        execvp(argv[0], argv.data());
+        _exit(127);
+    }
+    int status = 0;
+    if (waitpid(pid, &status, 0) < 0) return -1;
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    return 1;
+#endif
+}
+
+inline unsigned long current_pid() {
+#ifdef _WIN32
+    return static_cast<unsigned long>(GetCurrentProcessId());
+#else
+    return static_cast<unsigned long>(getpid());
+#endif
+}
+
+} // namespace proc_detail
+
+namespace build_detail {
+
+inline std::string cpp_str_lit(const std::string& s) {
+    std::string out = "\"";
+    for (unsigned char c : s) {
+        switch (c) {
+            case '\\': out += "\\\\"; break;
+            case '"':  out += "\\\""; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            case '\0': out += "\\000"; break;
+            default:
+                if (c < 0x20 || c >= 0x7F) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof(buf), "\\%03o", c);
+                    out += buf;
+                } else {
+                    out += static_cast<char>(c);
+                }
+        }
+    }
+    out += "\"";
+    return out;
+}
+
+inline std::string cpp_double_lit(double d) {
+    std::ostringstream ss;
+    ss << std::setprecision(17) << d;
+    std::string s = ss.str();
+    if (s.find('.') == std::string::npos && s.find('e') == std::string::npos &&
+        s.find('E') == std::string::npos) {
+        s += ".0";
+    }
+    return s;
+}
+
+// ---------------------------------------------------------------------
+// Embedded Self-Contained C++23 Runtime Header untuk binary hasil `build`
+// ---------------------------------------------------------------------
+inline const char* emitted_runtime_header() {
+    return R"MHD_RT_EOF(// Dihasilkan oleh Mohede v2.2.0 Native Standalone Compiler (C++23)
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iomanip>
+#include <iostream>
+#include <memory>
+#include <random>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <psapi.h>
+#else
+#include <sys/resource.h>
+#endif
+
+namespace mhd_rt {
+
+namespace fs = std::filesystem;
+
+struct RuntimeErr : std::runtime_error {
+    int line;
+    int col;
+    std::string message;
+    RuntimeErr(const std::string& msg, int ln = 1, int cl = 1)
+        : std::runtime_error(msg), line(ln), col(cl), message(msg) {}
+};
+
+enum class VT {
+    Null, Int, Float, Bool, Str, List, Map, Func, Class, Inst, Mod, Super
+};
+
+struct Value;
+struct Cls;
+struct Inst;
+struct Mod;
+
+using ValueList = std::vector<Value>;
+using ValueMap = std::vector<std::pair<std::string, Value>>;
+using FnBody = std::function<Value(std::vector<Value>&, int)>;
+
+struct FuncObj {
+    std::string name;
+    FnBody fn;
+};
+
+struct Value {
+    VT t = VT::Null;
+    long long i = 0;
+    double d = 0.0;
+    bool b = false;
+    std::string s;
+    std::shared_ptr<ValueList> list;
+    std::shared_ptr<ValueMap> map;
+    std::shared_ptr<FuncObj> fn;
+    std::shared_ptr<Cls> cls;
+    std::shared_ptr<Inst> inst;
+    std::shared_ptr<Mod> mod;
+
+    Value() = default;
+    static Value null() { return Value(); }
+    static Value integer(long long v) { Value x; x.t = VT::Int; x.i = v; return x; }
+    static Value floating(double v) { Value x; x.t = VT::Float; x.d = v; return x; }
+    static Value boolean(bool v) { Value x; x.t = VT::Bool; x.b = v; return x; }
+    static Value str(const std::string& v) { Value x; x.t = VT::Str; x.s = v; return x; }
+    static Value listOf(ValueList v) {
+        Value x; x.t = VT::List; x.list = std::make_shared<ValueList>(std::move(v)); return x;
+    }
+    static Value mapOf(ValueMap v) {
+        Value x; x.t = VT::Map; x.map = std::make_shared<ValueMap>(std::move(v)); return x;
+    }
+    static Value funcOf(const std::string& nm, FnBody body) {
+        Value x; x.t = VT::Func; x.fn = std::make_shared<FuncObj>(FuncObj{nm, std::move(body)}); return x;
+    }
+    static Value classOf(std::shared_ptr<Cls> c) { Value x; x.t = VT::Class; x.cls = std::move(c); return x; }
+    static Value instOf(std::shared_ptr<Inst> o) { Value x; x.t = VT::Inst; x.inst = std::move(o); return x; }
+    static Value modOf(std::shared_ptr<Mod> m) { Value x; x.t = VT::Mod; x.mod = std::move(m); return x; }
+    static Value superOf(std::shared_ptr<Inst> o, std::shared_ptr<Cls> parentCls) {
+        Value x; x.t = VT::Super; x.inst = std::move(o); x.cls = std::move(parentCls); return x;
+    }
+    bool isNumber() const { return t == VT::Int || t == VT::Float; }
+};
+
+struct Cell {
+    bool defined = false;
+    bool isConst = false;
+    Value v;
+};
+using CellP = std::shared_ptr<Cell>;
+
+inline CellP mk_uninit() { return std::make_shared<Cell>(); }
+inline CellP mk_cell(Value val, bool isConst = false) {
+    auto c = std::make_shared<Cell>();
+    c->defined = true;
+    c->isConst = isConst;
+    c->v = std::move(val);
+    return c;
+}
+inline void decl_cell(const CellP& c, Value val, bool isConst) {
+    c->v = std::move(val);
+    c->defined = true;
+    c->isConst = isConst;
+}
+inline Value get_cell(const CellP& c, const char* name, int line) {
+    if (!c || !c->defined) throw RuntimeErr(std::string("Variabel '") + name + "' belum didefinisikan", line);
+    return c->v;
+}
+inline Value set_cell(const CellP& c, Value val, const char* name, int line) {
+    if (!c || !c->defined) throw RuntimeErr(std::string("Variabel '") + name + "' belum didefinisikan", line);
+    if (c->isConst) throw RuntimeErr(std::string("Tidak dapat mengubah konstanta '") + name + "'", line);
+    c->v = val;
+    return val;
+}
+inline Value throw_undef(const char* name, int line) {
+    throw RuntimeErr(std::string("Variabel '") + name + "' belum didefinisikan", line);
+}
+
+struct RetSig { Value v; };
+struct BrkSig {};
+struct ContSig {};
+
+using MethodFn = std::function<Value(std::shared_ptr<Inst>, std::vector<Value>&, int)>;
+
+struct Cls {
+    std::string name;
+    std::shared_ptr<Cls> parent;
+    std::function<void(std::shared_ptr<Inst>)> initFields;
+    std::unordered_map<std::string, MethodFn> methods;
+
+    bool isSubclassOf(const Cls* target) const {
+        const Cls* cur = this;
+        while (cur) {
+            if (cur == target) return true;
+            cur = cur->parent.get();
+        }
+        return false;
+    }
+
+    std::pair<MethodFn, std::shared_ptr<Cls>> lookupMethod(const std::string& mname,
+                                                           const std::shared_ptr<Cls>& selfPtr) const {
+        auto it = methods.find(mname);
+        if (it != methods.end()) return {it->second, selfPtr};
+        if (parent) return parent->lookupMethod(mname, parent);
+        return {nullptr, nullptr};
+    }
+};
+
+struct Inst {
+    std::shared_ptr<Cls> cls;
+    std::vector<std::pair<std::string, Value>> fields;
+    Value* findField(const std::string& k) {
+        for (auto& kv : fields) if (kv.first == k) return &kv.second;
+        return nullptr;
+    }
+    void setField(const std::string& k, Value val) {
+        for (auto& kv : fields) if (kv.first == k) { kv.second = std::move(val); return; }
+        fields.push_back({k, std::move(val)});
+    }
+};
+
+struct Mod {
+    std::string name;
+    std::unordered_map<std::string, Value> members;
+};
+
+inline fs::path u8p(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
+inline std::string p2u8(const fs::path& p) { auto u = p.u8string(); return std::string(u.begin(), u.end()); }
+
+inline std::vector<std::string> split_utf8(const std::string& s) {
+    std::vector<std::string> out;
+    for (size_t i = 0; i < s.size();) {
+        unsigned char c = static_cast<unsigned char>(s[i]);
+        size_t len = (c >= 0xF0) ? 4 : (c >= 0xE0) ? 3 : (c >= 0xC0) ? 2 : 1;
+        if (i + len > s.size()) len = s.size() - i;
+        out.push_back(s.substr(i, len));
+        i += len;
+    }
+    return out;
+}
+
+inline std::string type_name(const Value& v) {
+    switch (v.t) {
+        case VT::Null: return "null";
+        case VT::Bool: return "bool";
+        case VT::Int: return "int";
+        case VT::Float: return "float";
+        case VT::Str: return "string";
+        case VT::List: return "list";
+        case VT::Map: return "map";
+        case VT::Func: return "function";
+        case VT::Class: return "class";
+        case VT::Inst: return v.inst->cls->name;
+        case VT::Mod: return "module";
+        case VT::Super: return "super";
+    }
+    return "unknown";
+}
+
+inline bool is_truthy(const Value& v) {
+    switch (v.t) {
+        case VT::Null: return false;
+        case VT::Bool: return v.b;
+        case VT::Int: return v.i != 0;
+        case VT::Float: return v.d != 0.0;
+        case VT::Str: return !v.s.empty();
+        case VT::List: return !v.list->empty();
+        case VT::Map: return !v.map->empty();
+        default: return true;
+    }
+}
+
+inline std::string format_float(double v) {
+    if (std::isnan(v)) return "nan";
+    if (std::isinf(v)) return v > 0 ? "inf" : "-inf";
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%.15g", v);
+    return std::string(buf);
+}
+
+inline std::string json_quote(const std::string& s) {
+    std::string out = "\"";
+    for (unsigned char c : s) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\t': out += "\\t"; break;
+            case '\r': out += "\\r"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            default:
+                if (c < 0x20) {
+                    char buf[8]; std::snprintf(buf, sizeof(buf), "\\u%04x", c); out += buf;
+                } else out += static_cast<char>(c);
+        }
+    }
+    return out + "\"";
+}
+
+inline bool is_simple_ident(const std::string& s) {
+    if (s.empty()) return false;
+    unsigned char c0 = static_cast<unsigned char>(s[0]);
+    if (!(std::isalpha(c0) || c0 == '_')) return false;
+    for (unsigned char c : s) if (!(std::isalnum(c) || c == '_')) return false;
+    return true;
+}
+
+inline std::string to_str(const Value& v, bool nested = false) {
+    switch (v.t) {
+        case VT::Null: return "null";
+        case VT::Bool: return v.b ? "true" : "false";
+        case VT::Int: return std::to_string(v.i);
+        case VT::Float: return format_float(v.d);
+        case VT::Str: return nested ? json_quote(v.s) : v.s;
+        case VT::List: {
+            std::string out = "[";
+            for (size_t k = 0; k < v.list->size(); ++k) {
+                if (k) out += ", ";
+                out += to_str((*v.list)[k], true);
+            }
+            return out + "]";
+        }
+        case VT::Map: {
+            std::string out = "{";
+            for (size_t k = 0; k < v.map->size(); ++k) {
+                if (k) out += ", ";
+                const auto& key = (*v.map)[k].first;
+                out += (is_simple_ident(key) ? key : json_quote(key)) + ": " + to_str((*v.map)[k].second, true);
+            }
+            return out + "}";
+        }
+        case VT::Func: return "<fungsi " + v.fn->name + ">";
+        case VT::Class: return "<kelas " + v.cls->name + ">";
+        case VT::Inst: return "<" + v.inst->cls->name + ">";
+        case VT::Mod: return "<modul " + v.mod->name + ">";
+        case VT::Super: return "<induk>";
+    }
+    return "";
+}
+
+inline double to_double(const Value& v, int line) {
+    if (v.t == VT::Int) return static_cast<double>(v.i);
+    if (v.t == VT::Float) return v.d;
+    throw RuntimeErr("Diharapkan angka, mendapat " + type_name(v), line);
+}
+
+inline long long to_int_num(const Value& v, int line) {
+    if (v.t == VT::Int) return v.i;
+    if (v.t == VT::Float) return static_cast<long long>(v.d);
+    throw RuntimeErr("Diharapkan angka bulat, mendapat " + type_name(v), line);
+}
+
+inline bool val_eq(const Value& a, const Value& b) {
+    if (a.t == VT::Bool || b.t == VT::Bool)
+        return a.t == VT::Bool && b.t == VT::Bool && a.b == b.b;
+    if (a.isNumber() && b.isNumber()) {
+        long double x = (a.t == VT::Int) ? static_cast<long double>(a.i) : static_cast<long double>(a.d);
+        long double y = (b.t == VT::Int) ? static_cast<long double>(b.i) : static_cast<long double>(b.d);
+        return x == y;
+    }
+    if (a.t != b.t) return false;
+    switch (a.t) {
+        case VT::Null: return true;
+        case VT::Str: return a.s == b.s;
+        case VT::List:
+            if (a.list == b.list) return true;
+            if (a.list->size() != b.list->size()) return false;
+            for (size_t k = 0; k < a.list->size(); ++k)
+                if (!val_eq((*a.list)[k], (*b.list)[k])) return false;
+            return true;
+        case VT::Map:
+            if (a.map == b.map) return true;
+            if (a.map->size() != b.map->size()) return false;
+            for (const auto& kv : *a.map) {
+                bool ok = false;
+                for (const auto& kv2 : *b.map)
+                    if (kv2.first == kv.first) { ok = val_eq(kv.second, kv2.second); break; }
+                if (!ok) return false;
+            }
+            return true;
+        case VT::Class: return a.cls == b.cls;
+        case VT::Inst: return a.inst == b.inst;
+        case VT::Mod: return a.mod == b.mod;
+        case VT::Func: return a.fn == b.fn;
+        default: return false;
+    }
+}
+
+inline int val_cmp(const Value& a, const Value& b, int line) {
+    if (a.isNumber() && b.isNumber()) {
+        long double x = (a.t == VT::Int) ? static_cast<long double>(a.i) : static_cast<long double>(a.d);
+        long double y = (b.t == VT::Int) ? static_cast<long double>(b.i) : static_cast<long double>(b.d);
+        return (x < y) ? -1 : (x > y ? 1 : 0);
+    }
+    if (a.t == VT::Str && b.t == VT::Str) return (a.s < b.s) ? -1 : (a.s > b.s ? 1 : 0);
+    throw RuntimeErr("Tidak dapat membandingkan tipe " + type_name(a) + " dan " + type_name(b), line);
+}
+
+inline Value val_add(const Value& l, const Value& r, int line) {
+    if (l.t == VT::Int && r.t == VT::Int) return Value::integer(l.i + r.i);
+    if (l.isNumber() && r.isNumber()) return Value::floating(to_double(l, line) + to_double(r, line));
+    if (l.t == VT::Str || r.t == VT::Str) return Value::str(to_str(l) + to_str(r));
+    if (l.t == VT::List && r.t == VT::List) {
+        ValueList out = *l.list;
+        out.insert(out.end(), r.list->begin(), r.list->end());
+        return Value::listOf(std::move(out));
+    }
+    throw RuntimeErr("Operator '+' tidak mendukung tipe " + type_name(l) + " dan " + type_name(r), line);
+}
+
+inline Value val_bin(const std::string& op, const Value& l, const Value& r, int line, int col = 1) {
+    if (op == "+") return val_add(l, r, line);
+    if (op == "-") {
+        if (!l.isNumber() || !r.isNumber()) throw RuntimeErr("Operator '-' membutuhkan angka", line, col);
+        if (l.t == VT::Int && r.t == VT::Int) return Value::integer(l.i - r.i);
+        return Value::floating(to_double(l, line) - to_double(r, line));
+    }
+    if (op == "*") {
+        if (l.t == VT::Int && r.t == VT::Int) return Value::integer(l.i * r.i);
+        if (l.isNumber() && r.isNumber()) return Value::floating(to_double(l, line) * to_double(r, line));
+        if (l.t == VT::Str && r.t == VT::Int) {
+            std::string out; long long n = std::max(0LL, r.i);
+            for (long long k = 0; k < n; ++k) out += l.s;
+            return Value::str(out);
+        }
+        if (l.t == VT::Int && r.t == VT::Str) return val_bin("*", r, l, line, col);
+        if (l.t == VT::List && r.t == VT::Int) {
+            ValueList out; long long n = std::max(0LL, r.i);
+            for (long long k = 0; k < n; ++k) out.insert(out.end(), l.list->begin(), l.list->end());
+            return Value::listOf(std::move(out));
+        }
+        if (l.t == VT::Int && r.t == VT::List) return val_bin("*", r, l, line, col);
+        throw RuntimeErr("Operator '*' tidak mendukung tipe " + type_name(l) + " dan " + type_name(r), line, col);
+    }
+    if (op == "/") {
+        if (!l.isNumber() || !r.isNumber()) throw RuntimeErr("Pembagian membutuhkan angka", line, col);
+        double rd = to_double(r, line);
+        if (rd == 0.0) throw RuntimeErr("Pembagian dengan nol", line, col);
+        return Value::floating(to_double(l, line) / rd);
+    }
+    if (op == "%") {
+        if (!l.isNumber() || !r.isNumber()) throw RuntimeErr("Modulo membutuhkan angka", line, col);
+        if (l.t == VT::Int && r.t == VT::Int) {
+            if (r.i == 0) throw RuntimeErr("Modulo dengan nol", line, col);
+            long long m = l.i % r.i;
+            if (m != 0 && ((m < 0) != (r.i < 0))) m += r.i;
+            return Value::integer(m);
+        }
+        double x = to_double(l, line), y = to_double(r, line);
+        if (y == 0.0) throw RuntimeErr("Modulo dengan nol", line, col);
+        double m = std::fmod(x, y);
+        if (m != 0.0 && ((m < 0.0) != (y < 0.0))) m += y;
+        return Value::floating(m);
+    }
+    if (op == "**") {
+        if (!l.isNumber() || !r.isNumber()) throw RuntimeErr("Pangkat membutuhkan angka", line);
+        if (l.t == VT::Int && r.t == VT::Int && r.i >= 0) {
+            long long out = 1, base = l.i, exp = r.i;
+            while (exp > 0) { if (exp & 1) out *= base; base *= base; exp >>= 1; }
+            return Value::integer(out);
+        }
+        return Value::floating(std::pow(to_double(l, line), to_double(r, line)));
+    }
+    if (op == "==") return Value::boolean(val_eq(l, r));
+    if (op == "!=") return Value::boolean(!val_eq(l, r));
+    if (op == "<")  return Value::boolean(val_cmp(l, r, line) < 0);
+    if (op == "<=") return Value::boolean(val_cmp(l, r, line) <= 0);
+    if (op == ">")  return Value::boolean(val_cmp(l, r, line) > 0);
+    if (op == ">=") return Value::boolean(val_cmp(l, r, line) >= 0);
+    if (op == "in") {
+        if (r.t == VT::List) {
+            for (const auto& e : *r.list) if (val_eq(l, e)) return Value::boolean(true);
+            return Value::boolean(false);
+        }
+        if (r.t == VT::Map) {
+            std::string k = (l.t == VT::Str) ? l.s : to_str(l);
+            for (const auto& kv : *r.map) if (kv.first == k) return Value::boolean(true);
+            return Value::boolean(false);
+        }
+        if (r.t == VT::Str) {
+            if (l.t != VT::Str) throw RuntimeErr("Pencarian di dalam string membutuhkan string", line);
+            return Value::boolean(r.s.find(l.s) != std::string::npos);
+        }
+        throw RuntimeErr("Operator 'in' tidak mendukung tipe " + type_name(r), line);
+    }
+    throw RuntimeErr("Operator tidak dikenal: " + op, line);
+}
+
+inline Value val_neg(const Value& v, int line) {
+    if (v.t == VT::Int) return Value::integer(-v.i);
+    if (v.t == VT::Float) return Value::floating(-v.d);
+    throw RuntimeErr("Operator '-' membutuhkan angka", line);
+}
+
+inline Value val_call(const Value& callee, std::vector<Value> args, int line);
+
+inline Value val_call(const Value& callee, std::vector<Value> args, int line) {
+    if (callee.t == VT::Func) return callee.fn->fn(args, line);
+    if (callee.t == VT::Class) {
+        auto inst = std::make_shared<Inst>();
+        inst->cls = callee.cls;
+        std::vector<std::shared_ptr<Cls>> chain;
+        for (auto cur = callee.cls; cur; cur = cur->parent) chain.push_back(cur);
+        std::reverse(chain.begin(), chain.end());
+        for (const auto& c : chain) if (c->initFields) c->initFields(inst);
+        MethodFn ctor = nullptr;
+        for (const char* cname : {"baru", "init", "constructor"}) {
+            auto r = callee.cls->lookupMethod(cname, callee.cls);
+            if (r.first) { ctor = r.first; break; }
+        }
+        if (ctor) ctor(inst, args, line);
+        else if (!args.empty()) {
+            throw RuntimeErr("Kelas '" + callee.cls->name + "' tidak memiliki konstruktor baru(...) tetapi diberi " +
+                             std::to_string(args.size()) + " argumen", line);
+        }
+        return Value::instOf(inst);
+    }
+    throw RuntimeErr("Nilai bertipe " + type_name(callee) + " tidak dapat dipanggil", line);
+}
+
+inline Value val_member_get(const Value& obj, const std::string& prop, int line) {
+    if (obj.t == VT::Map) {
+        for (const auto& kv : *obj.map) if (kv.first == prop) return kv.second;
+        return Value::null();
+    }
+    if (obj.t == VT::Mod) {
+        auto it = obj.mod->members.find(prop);
+        if (it != obj.mod->members.end()) return it->second;
+        throw RuntimeErr("Modul '" + obj.mod->name + "' tidak memiliki anggota '" + prop + "'", line);
+    }
+    if (obj.t == VT::Inst) {
+        if (Value* fv = obj.inst->findField(prop)) return *fv;
+        auto m = obj.inst->cls->lookupMethod(prop, obj.inst->cls);
+        if (m.first) {
+            auto selfPtr = obj.inst;
+            auto mfn = m.first;
+            return Value::funcOf(prop, [selfPtr, mfn](std::vector<Value>& a, int ln) { return mfn(selfPtr, a, ln); });
+        }
+        return Value::null();
+    }
+    if (obj.t == VT::Super) {
+        if (!obj.cls) throw RuntimeErr("Kelas ini tidak memiliki induk", line);
+        auto m = obj.cls->lookupMethod(prop, obj.cls);
+        if (!m.first) throw RuntimeErr("Metode induk '" + prop + "' tidak ditemukan", line);
+        auto selfPtr = obj.inst;
+        auto mfn = m.first;
+        return Value::funcOf(prop, [selfPtr, mfn](std::vector<Value>& a, int ln) { return mfn(selfPtr, a, ln); });
+    }
+    if (obj.t == VT::List && (prop == "length" || prop == "panjang")) {
+        return Value::integer(static_cast<long long>(obj.list->size()));
+    }
+    if (obj.t == VT::Str && (prop == "length" || prop == "panjang")) {
+        return Value::integer(static_cast<long long>(split_utf8(obj.s).size()));
+    }
+    throw RuntimeErr("Tidak dapat membaca properti '" + prop + "' pada tipe " + type_name(obj), line);
+}
+
+inline Value val_member_set(const Value& obj, const std::string& prop, Value val, int line) {
+    if (obj.t == VT::Map) {
+        for (auto& kv : *obj.map) if (kv.first == prop) { kv.second = val; return val; }
+        obj.map->push_back({prop, val});
+        return val;
+    }
+    if (obj.t == VT::Inst) {
+        obj.inst->setField(prop, val);
+        return val;
+    }
+    throw RuntimeErr("Properti hanya dapat diubah pada peta atau instance kelas", line);
+}
+
+inline Value val_index_get(const Value& obj, const Value& idx, int line) {
+    if (obj.t == VT::List) {
+        long long k = to_int_num(idx, line);
+        long long sz = static_cast<long long>(obj.list->size());
+        if (k < 0) k += sz;
+        if (k < 0 || k >= sz) throw RuntimeErr("Indeks daftar di luar batas", line);
+        return (*obj.list)[static_cast<size_t>(k)];
+    }
+    if (obj.t == VT::Str) {
+        auto chars = split_utf8(obj.s);
+        long long k = to_int_num(idx, line);
+        long long sz = static_cast<long long>(chars.size());
+        if (k < 0) k += sz;
+        if (k < 0 || k >= sz) throw RuntimeErr("Indeks string di luar batas", line);
+        return Value::str(chars[static_cast<size_t>(k)]);
+    }
+    if (obj.t == VT::Map) {
+        std::string key = (idx.t == VT::Str) ? idx.s : to_str(idx);
+        for (const auto& kv : *obj.map) if (kv.first == key) return kv.second;
+        return Value::null();
+    }
+    throw RuntimeErr("Tipe " + type_name(obj) + " tidak dapat diindeks", line);
+}
+
+inline Value val_index_set(const Value& obj, const Value& idx, Value val, int line) {
+    if (obj.t == VT::List) {
+        long long k = to_int_num(idx, line);
+        long long sz = static_cast<long long>(obj.list->size());
+        if (k < 0) k += sz;
+        if (k < 0 || k >= sz) throw RuntimeErr("Indeks daftar di luar batas", line);
+        (*obj.list)[static_cast<size_t>(k)] = val;
+        return val;
+    }
+    if (obj.t == VT::Map) {
+        std::string key = (idx.t == VT::Str) ? idx.s : to_str(idx);
+        for (auto& kv : *obj.map) if (kv.first == key) { kv.second = val; return val; }
+        obj.map->push_back({key, val});
+        return val;
+    }
+    throw RuntimeErr("Target indeks tidak dapat diubah", line);
+}
+
+inline Value val_method_call(const Value& obj, const std::string& prop, std::vector<Value> args, int line) {
+    if (obj.t == VT::Inst) {
+        auto m = obj.inst->cls->lookupMethod(prop, obj.inst->cls);
+        if (m.first) return m.first(obj.inst, args, line);
+        if (Value* fv = obj.inst->findField(prop)) return val_call(*fv, std::move(args), line);
+        throw RuntimeErr("Objek '" + obj.inst->cls->name + "' tidak memiliki metode '" + prop + "'", line);
+    }
+    if (obj.t == VT::Super) {
+        if (!obj.cls) throw RuntimeErr("Kelas ini tidak memiliki induk", line);
+        auto m = obj.cls->lookupMethod(prop, obj.cls);
+        if (!m.first) throw RuntimeErr("Metode induk '" + prop + "' tidak ditemukan", line);
+        return m.first(obj.inst, args, line);
+    }
+    if (obj.t == VT::Mod) {
+        auto it = obj.mod->members.find(prop);
+        if (it == obj.mod->members.end())
+            throw RuntimeErr("Modul '" + obj.mod->name + "' tidak memiliki metode '" + prop + "'", line);
+        return val_call(it->second, std::move(args), line);
+    }
+    if (obj.t == VT::List) {
+        auto& vec = *obj.list;
+        if (prop == "push" || prop == "tambah" || prop == "append") {
+            for (const auto& a : args) vec.push_back(a);
+            return Value::integer(static_cast<long long>(vec.size()));
+        }
+        if (prop == "pop" || prop == "hapusTerakhir") {
+            if (vec.empty()) throw RuntimeErr("Daftar kosong tidak bisa di-pop", line);
+            Value last = vec.back(); vec.pop_back(); return last;
+        }
+        if (prop == "panjang" || prop == "length") return Value::integer(static_cast<long long>(vec.size()));
+        if (prop == "join" || prop == "gabung") {
+            std::string sep = args.empty() ? "," : to_str(args[0]);
+            std::string out;
+            for (size_t k = 0; k < vec.size(); ++k) { if (k) out += sep; out += to_str(vec[k]); }
+            return Value::str(out);
+        }
+        if (prop == "includes" || prop == "mengandung" || prop == "ada") {
+            if (args.size() != 1) throw RuntimeErr("includes() butuh 1 argumen", line);
+            for (const auto& it : vec) if (val_eq(it, args[0])) return Value::boolean(true);
+            return Value::boolean(false);
+        }
+        if (prop == "indexOf" || prop == "indeks") {
+            if (args.size() != 1) throw RuntimeErr("indexOf() butuh 1 argumen", line);
+            for (size_t k = 0; k < vec.size(); ++k) if (val_eq(vec[k], args[0])) return Value::integer(static_cast<long long>(k));
+            return Value::integer(-1);
+        }
+        if (prop == "slice" || prop == "potong") {
+            long long sz = static_cast<long long>(vec.size());
+            long long st = args.empty() ? 0 : to_int_num(args[0], line);
+            long long en = (args.size() >= 2) ? to_int_num(args[1], line) : sz;
+            if (st < 0) st = std::max(0LL, sz + st);
+            if (en < 0) en = std::max(0LL, sz + en);
+            st = std::min(st, sz); en = std::min(en, sz);
+            ValueList out;
+            for (long long k = st; k < en; ++k) out.push_back(vec[static_cast<size_t>(k)]);
+            return Value::listOf(std::move(out));
+        }
+        if (prop == "map" || prop == "peta") {
+            if (args.size() != 1) throw RuntimeErr("peta() butuh 1 fungsi", line);
+            ValueList out;
+            for (const auto& it : vec) out.push_back(val_call(args[0], {it}, line));
+            return Value::listOf(std::move(out));
+        }
+        if (prop == "filter" || prop == "saring") {
+            if (args.size() != 1) throw RuntimeErr("saring() butuh 1 fungsi", line);
+            ValueList out;
+            for (const auto& it : vec) if (is_truthy(val_call(args[0], {it}, line))) out.push_back(it);
+            return Value::listOf(std::move(out));
+        }
+        if (prop == "reduce" || prop == "lipat") {
+            if (args.empty() || args.size() > 2) throw RuntimeErr("lipat() butuh 1 atau 2 argumen", line);
+            size_t startIdx = 0; Value acc;
+            if (args.size() == 2) acc = args[1];
+            else { if (vec.empty()) throw RuntimeErr("lipat() pada daftar kosong butuh nilai awal", line); acc = vec[0]; startIdx = 1; }
+            for (size_t k = startIdx; k < vec.size(); ++k) acc = val_call(args[0], {acc, vec[k]}, line);
+            return acc;
+        }
+        if (prop == "forEach" || prop == "setiap") {
+            if (args.size() != 1) throw RuntimeErr("setiap() butuh 1 fungsi", line);
+            for (const auto& it : vec) val_call(args[0], {it}, line);
+            return Value::null();
+        }
+        if (prop == "reverse" || prop == "balik") {
+            ValueList out = vec; std::reverse(out.begin(), out.end()); return Value::listOf(std::move(out));
+        }
+        if (prop == "sort" || prop == "urut") {
+            ValueList out = vec;
+            if (args.size() == 1) {
+                std::stable_sort(out.begin(), out.end(), [&](const Value& a, const Value& b) {
+                    return to_double(val_call(args[0], {a, b}, line), line) < 0.0;
+                });
+            } else {
+                std::stable_sort(out.begin(), out.end(), [&](const Value& a, const Value& b) {
+                    return val_cmp(a, b, line) < 0;
+                });
+            }
+            return Value::listOf(std::move(out));
+        }
+        if (prop == "flat" || prop == "ratakan") {
+            ValueList out;
+            for (const auto& it : vec) {
+                if (it.t == VT::List) out.insert(out.end(), it.list->begin(), it.list->end());
+                else out.push_back(it);
+            }
+            return Value::listOf(std::move(out));
+        }
+        throw RuntimeErr("Daftar tidak memiliki metode '" + prop + "'", line);
+    }
+    if (obj.t == VT::Str) {
+        const std::string& s = obj.s;
+        if (prop == "upper" || prop == "hurufBesar") {
+            std::string out = s;
+            for (char& c : out) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            return Value::str(out);
+        }
+        if (prop == "lower" || prop == "hurufKecil") {
+            std::string out = s;
+            for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            return Value::str(out);
+        }
+        if (prop == "trim" || prop == "rapikan") {
+            size_t a = 0; while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
+            size_t b = s.size(); while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+            return Value::str(s.substr(a, b - a));
+        }
+        if (prop == "split" || prop == "pisah") {
+            std::string sep = args.empty() ? " " : to_str(args[0]);
+            ValueList out;
+            if (sep.empty()) {
+                for (const auto& ch : split_utf8(s)) out.push_back(Value::str(ch));
+            } else {
+                size_t pos = 0;
+                while (true) {
+                    size_t f = s.find(sep, pos);
+                    if (f == std::string::npos) { out.push_back(Value::str(s.substr(pos))); break; }
+                    out.push_back(Value::str(s.substr(pos, f - pos)));
+                    pos = f + sep.size();
+                }
+            }
+            return Value::listOf(std::move(out));
+        }
+        if (prop == "replace" || prop == "ganti") {
+            if (args.size() != 2) throw RuntimeErr("ganti() butuh 2 argumen", line);
+            std::string from = to_str(args[0]), to = to_str(args[1]);
+            if (from.empty()) return Value::str(s);
+            std::string out; size_t pos = 0;
+            while (true) {
+                size_t f = s.find(from, pos);
+                if (f == std::string::npos) { out += s.substr(pos); break; }
+                out += s.substr(pos, f - pos) + to;
+                pos = f + from.size();
+            }
+            return Value::str(out);
+        }
+        if (prop == "includes" || prop == "mengandung") {
+            if (args.size() != 1) throw RuntimeErr("mengandung() butuh 1 argumen", line);
+            return Value::boolean(s.find(to_str(args[0])) != std::string::npos);
+        }
+        if (prop == "startsWith" || prop == "diawali") {
+            if (args.size() != 1) throw RuntimeErr("diawali() butuh 1 argumen", line);
+            std::string pfx = to_str(args[0]);
+            return Value::boolean(s.size() >= pfx.size() && s.compare(0, pfx.size(), pfx) == 0);
+        }
+        if (prop == "endsWith" || prop == "diakhiri") {
+            if (args.size() != 1) throw RuntimeErr("diakhiri() butuh 1 argumen", line);
+            std::string sfx = to_str(args[0]);
+            return Value::boolean(s.size() >= sfx.size() && s.compare(s.size() - sfx.size(), sfx.size(), sfx) == 0);
+        }
+        if (prop == "indexOf" || prop == "indeks") {
+            if (args.size() != 1) throw RuntimeErr("indeks() butuh 1 argumen", line);
+            size_t f = s.find(to_str(args[0]));
+            return Value::integer(f == std::string::npos ? -1 : static_cast<long long>(f));
+        }
+        if (prop == "slice" || prop == "potong") {
+            auto chars = split_utf8(s);
+            long long sz = static_cast<long long>(chars.size());
+            long long st = args.empty() ? 0 : to_int_num(args[0], line);
+            long long en = (args.size() >= 2) ? to_int_num(args[1], line) : sz;
+            if (st < 0) st = std::max(0LL, sz + st);
+            if (en < 0) en = std::max(0LL, sz + en);
+            st = std::min(st, sz); en = std::min(en, sz);
+            std::string out;
+            for (long long k = st; k < en; ++k) out += chars[static_cast<size_t>(k)];
+            return Value::str(out);
+        }
+        if (prop == "repeat" || prop == "ulangi") {
+            long long n = args.empty() ? 0 : std::max(0LL, to_int_num(args[0], line));
+            std::string out; for (long long k = 0; k < n; ++k) out += s;
+            return Value::str(out);
+        }
+        if (prop == "chars" || prop == "karakter") {
+            ValueList out; for (const auto& c : split_utf8(s)) out.push_back(Value::str(c));
+            return Value::listOf(std::move(out));
+        }
+        throw RuntimeErr("String tidak memiliki metode '" + prop + "'", line);
+    }
+    if (obj.t == VT::Map) {
+        for (const auto& kv : *obj.map) {
+            if (kv.first == prop && (kv.second.t == VT::Func || kv.second.t == VT::Class))
+                return val_call(kv.second, std::move(args), line);
+        }
+        if (prop == "keys" || prop == "kunci") {
+            ValueList out; for (const auto& kv : *obj.map) out.push_back(Value::str(kv.first));
+            return Value::listOf(std::move(out));
+        }
+        if (prop == "values" || prop == "nilai") {
+            ValueList out; for (const auto& kv : *obj.map) out.push_back(kv.second);
+            return Value::listOf(std::move(out));
+        }
+        if (prop == "entries" || prop == "entri") {
+            ValueList out;
+            for (const auto& kv : *obj.map) out.push_back(Value::listOf({Value::str(kv.first), kv.second}));
+            return Value::listOf(std::move(out));
+        }
+        if (prop == "has" || prop == "punya") {
+            if (args.size() != 1) throw RuntimeErr("punya() butuh 1 kunci", line);
+            std::string k = to_str(args[0]);
+            for (const auto& kv : *obj.map) if (kv.first == k) return Value::boolean(true);
+            return Value::boolean(false);
+        }
+        if (prop == "delete" || prop == "hapus") {
+            if (args.size() != 1) throw RuntimeErr("hapus() butuh 1 kunci", line);
+            std::string k = to_str(args[0]);
+            for (auto it = obj.map->begin(); it != obj.map->end(); ++it)
+                if (it->first == k) { obj.map->erase(it); return Value::boolean(true); }
+            return Value::boolean(false);
+        }
+        if (prop == "size" || prop == "ukuran") return Value::integer(static_cast<long long>(obj.map->size()));
+        throw RuntimeErr("Peta tidak memiliki metode '" + prop + "'", line);
+    }
+    throw RuntimeErr("Tipe " + type_name(obj) + " tidak memiliki metode '" + prop + "'", line);
+}
+
+inline std::string sha256_hex(const std::string& msg) {
+    static const uint32_t K[64] = {
+        0x428a2f98u,0x71374491u,0xb5c0fbcfu,0xe9b5dba5u,0x3956c25bu,0x59f111f1u,0x923f82a4u,0xab1c5ed5u,
+        0xd807aa98u,0x12835b01u,0x243185beu,0x550c7dc3u,0x72be5d74u,0x80deb1feu,0x9bdc06a7u,0xc19bf174u,
+        0xe49b69c1u,0xefbe4786u,0x0fc19dc6u,0x240ca1ccu,0x2de92c6fu,0x4a7484aau,0x5cb0a9dcu,0x76f988dau,
+        0x983e5152u,0xa831c66du,0xb00327c8u,0xbf597fc7u,0xc6e00bf3u,0xd5a79147u,0x06ca6351u,0x14292967u,
+        0x27b70a85u,0x2e1b2138u,0x4d2c6dfcu,0x53380d13u,0x650a7354u,0x766a0abbu,0x81c2c92eu,0x92722c85u,
+        0xa2bfe8a1u,0xa81a664bu,0xc24b8b70u,0xc76c51a3u,0xd192e819u,0xd6990624u,0xf40e3585u,0x106aa070u,
+        0x19a4c116u,0x1e376c08u,0x2748774cu,0x34b0bcb5u,0x391c0cb3u,0x4ed8aa4au,0x5b9cca4fu,0x682e6ff3u,
+        0x748f82eeu,0x78a5636fu,0x84c87814u,0x8cc70208u,0x90befffau,0xa4506cebu,0xbef9a3f7u,0xc67178f2u
+    };
+    auto rotr = [](uint32_t x, uint32_t n) -> uint32_t { return (x >> n) | (x << (32 - n)); };
+    uint32_t H[8] = {
+        0x6a09e667u,0xbb67ae85u,0x3c6ef372u,0xa54ff53au,
+        0x510e527fu,0x9b05688cu,0x1f83d9abu,0x5be0cd19u
+    };
+    std::vector<uint8_t> buf(msg.begin(), msg.end());
+    uint64_t bitLen = static_cast<uint64_t>(buf.size()) * 8ULL;
+    buf.push_back(0x80u);
+    while ((buf.size() % 64) != 56) buf.push_back(0x00u);
+    for (int i = 7; i >= 0; --i) buf.push_back(static_cast<uint8_t>((bitLen >> (i * 8)) & 0xFFu));
+    for (size_t off = 0; off < buf.size(); off += 64) {
+        uint32_t w[64];
+        for (int i = 0; i < 16; ++i) {
+            w[i] = (static_cast<uint32_t>(buf[off + i * 4]) << 24) |
+                   (static_cast<uint32_t>(buf[off + i * 4 + 1]) << 16) |
+                   (static_cast<uint32_t>(buf[off + i * 4 + 2]) << 8) |
+                   (static_cast<uint32_t>(buf[off + i * 4 + 3]));
+        }
+        for (int i = 16; i < 64; ++i) {
+            uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+            uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+        }
+        uint32_t a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+        for (int i = 0; i < 64; ++i) {
+            uint32_t S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+            uint32_t ch = (e & f) ^ ((~e) & g);
+            uint32_t t1 = h + S1 + ch + K[i] + w[i];
+            uint32_t S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+            uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+            uint32_t t2 = S0 + maj;
+            h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
+        }
+        H[0] += a; H[1] += b; H[2] += c; H[3] += d;
+        H[4] += e; H[5] += f; H[6] += g; H[7] += h;
+    }
+    char out[65];
+    for (int i = 0; i < 8; ++i) std::snprintf(out + i * 8, 9, "%08x", H[i]);
+    return std::string(out, 64);
+}
+
+inline std::string base64_encode(const std::string& in) {
+    static const char* T = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    int val = 0, valb = -6;
+    for (unsigned char c : in) {
+        val = (val << 8) + c; valb += 8;
+        while (valb >= 0) { out.push_back(T[(val >> valb) & 0x3F]); valb -= 6; }
+    }
+    if (valb > -6) out.push_back(T[((val << 8) >> (valb + 8)) & 0x3F]);
+    while (out.size() % 4) out.push_back('=');
+    return out;
+}
+
+inline std::string base64_decode(const std::string& in) {
+    static std::vector<int> T(256, -1);
+    static bool init = false;
+    if (!init) {
+        const char* A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        for (int i = 0; i < 64; ++i) T[static_cast<unsigned char>(A[i])] = i;
+        init = true;
+    }
+    std::string out; int val = 0, valb = -8;
+    for (unsigned char c : in) {
+        if (T[c] == -1) { if (c == '=') break; continue; }
+        val = (val << 6) + T[c]; valb += 6;
+        if (valb >= 0) { out.push_back(static_cast<char>((val >> valb) & 0xFF)); valb -= 8; }
+    }
+    return out;
+}
+
+inline std::string json_stringify(const Value& v, int indent = 0, int depth = 0) {
+    if (v.t == VT::Null) return "null";
+    if (v.t == VT::Bool) return v.b ? "true" : "false";
+    if (v.t == VT::Int) return std::to_string(v.i);
+    if (v.t == VT::Float) {
+        if (!std::isfinite(v.d)) throw RuntimeErr("Float non-finite tidak valid di JSON", 0);
+        char buf[64]; std::snprintf(buf, sizeof(buf), "%.15g", v.d);
+        std::string s(buf);
+        if (s.find('.') == std::string::npos && s.find('e') == std::string::npos && s.find('E') == std::string::npos)
+            s += ".0";
+        return s;
+    }
+    if (v.t == VT::Str) return json_quote(v.s);
+    if (v.t == VT::List) {
+        if (v.list->empty()) return "[]";
+        std::string out = "[";
+        for (size_t i = 0; i < v.list->size(); ++i) {
+            if (i) out += (indent > 0 ? ",\n" : ", ");
+            else if (indent > 0) out += "\n";
+            if (indent > 0) out += std::string((depth + 1) * indent, ' ');
+            out += json_stringify((*v.list)[i], indent, depth + 1);
+        }
+        if (indent > 0) out += "\n" + std::string(depth * indent, ' ');
+        return out + "]";
+    }
+    if (v.t == VT::Map) {
+        if (v.map->empty()) return "{}";
+        std::string out = "{";
+        for (size_t i = 0; i < v.map->size(); ++i) {
+            if (i) out += (indent > 0 ? ",\n" : ", ");
+            else if (indent > 0) out += "\n";
+            if (indent > 0) out += std::string((depth + 1) * indent, ' ');
+            out += json_quote((*v.map)[i].first) + ": " + json_stringify((*v.map)[i].second, indent, depth + 1);
+        }
+        if (indent > 0) out += "\n" + std::string(depth * indent, ' ');
+        return out + "}";
+    }
+    throw RuntimeErr("Nilai tidak dapat diserialisasi ke JSON", 0);
+}
+
+struct JsonParser {
+    const std::string& s; size_t i = 0;
+    explicit JsonParser(const std::string& str) : s(str) {}
+    void ws() { while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) ++i; }
+    char peek() { ws(); return i < s.size() ? s[i] : '\0'; }
+    void expect(char c) { ws(); if (i >= s.size() || s[i] != c) throw RuntimeErr("JSON tidak valid", 0); ++i; }
+    unsigned int hex4() {
+        if (i + 4 > s.size()) throw RuntimeErr("JSON \\u tidak lengkap", 0);
+        unsigned int v = 0;
+        for (int k = 0; k < 4; ++k) {
+            char c = s[i++]; v <<= 4;
+            if (c >= '0' && c <= '9') v |= static_cast<unsigned int>(c - '0');
+            else if (c >= 'a' && c <= 'f') v |= static_cast<unsigned int>(c - 'a' + 10);
+            else if (c >= 'A' && c <= 'F') v |= static_cast<unsigned int>(c - 'A' + 10);
+            else throw RuntimeErr("JSON hex buruk", 0);
+        }
+        return v;
+    }
+    std::string parseStr() {
+        expect('"'); std::string out;
+        while (i < s.size() && s[i] != '"') {
+            char c = s[i++];
+            if (c == '\\') {
+                if (i >= s.size()) throw RuntimeErr("JSON escape tak selesai", 0);
+                char e = s[i++];
+                switch (e) {
+                    case '"': out += '"'; break; case '\\': out += '\\'; break; case '/': out += '/'; break;
+                    case 'b': out += '\b'; break; case 'f': out += '\f'; break; case 'n': out += '\n'; break;
+                    case 'r': out += '\r'; break; case 't': out += '\t'; break;
+                    case 'u': {
+                        unsigned int cp = hex4();
+                        if (cp < 0x80) out += static_cast<char>(cp);
+                        else if (cp < 0x800) { out += static_cast<char>(0xC0 | (cp >> 6)); out += static_cast<char>(0x80 | (cp & 0x3F)); }
+                        else { out += static_cast<char>(0xE0 | (cp >> 12)); out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F)); out += static_cast<char>(0x80 | (cp & 0x3F)); }
+                        break;
+                    }
+                    default: out += e;
+                }
+            } else out += c;
+        }
+        expect('"'); return out;
+    }
+    Value parseVal() {
+        char c = peek();
+        if (c == '"') return Value::str(parseStr());
+        if (c == '[') {
+            ++i; ValueList arr;
+            if (peek() != ']') { while (true) { arr.push_back(parseVal()); if (peek() == ',') { ++i; continue; } break; } }
+            expect(']'); return Value::listOf(std::move(arr));
+        }
+        if (c == '{') {
+            ++i; ValueMap obj;
+            if (peek() != '}') {
+                while (true) {
+                    std::string k = parseStr(); expect(':'); Value v = parseVal();
+                    obj.push_back({k, v});
+                    if (peek() == ',') { ++i; continue; }
+                    break;
+                }
+            }
+            expect('}'); return Value::mapOf(std::move(obj));
+        }
+        if (s.compare(i, 4, "true") == 0) { i += 4; return Value::boolean(true); }
+        if (s.compare(i, 5, "false") == 0) { i += 5; return Value::boolean(false); }
+        if (s.compare(i, 4, "null") == 0) { i += 4; return Value::null(); }
+        size_t st = i; bool isF = false;
+        if (i < s.size() && s[i] == '-') ++i;
+        while (i < s.size() && std::isdigit(static_cast<unsigned char>(s[i]))) ++i;
+        if (i < s.size() && s[i] == '.') { isF = true; ++i; while (i < s.size() && std::isdigit(static_cast<unsigned char>(s[i]))) ++i; }
+        if (i < s.size() && (s[i] == 'e' || s[i] == 'E')) { isF = true; ++i; if (i < s.size() && (s[i] == '+' || s[i] == '-')) ++i; while (i < s.size() && std::isdigit(static_cast<unsigned char>(s[i]))) ++i; }
+        std::string num = s.substr(st, i - st);
+        if (num.empty()) throw RuntimeErr("JSON tidak valid", 0);
+        if (!isF) return Value::integer(std::stoll(num));
+        return Value::floating(std::stod(num));
+    }
+};
+
+inline Value json_parse(const std::string& text) {
+    JsonParser p(text);
+    Value v = p.parseVal();
+    p.ws();
+    if (p.i != text.size()) throw RuntimeErr("JSON tidak valid: sisa karakter", 0);
+    return v;
+}
+
+inline double peak_memory_mb() {
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS pmc{};
+    if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc)))
+        return static_cast<double>(pmc.PeakWorkingSetSize) / (1024.0 * 1024.0);
+    return 0.0;
+#else
+    struct rusage ru{};
+    if (getrusage(RUSAGE_SELF, &ru) == 0) return static_cast<double>(ru.ru_maxrss) / 1024.0;
+    return 0.0;
+#endif
+}
+
+inline std::mt19937_64& rng_engine() {
+    static std::mt19937_64 r{std::random_device{}()};
+    return r;
+}
+
+struct Globals {
+    std::unordered_map<std::string, CellP> map;
+
+    CellP get(const std::string& name) {
+        auto it = map.find(name);
+        if (it != map.end()) return it->second;
+        return nullptr;
+    }
+
+    Globals() {
+        auto reg = [&](std::initializer_list<const char*> names, FnBody fn) {
+            for (const char* n : names) map[n] = mk_cell(Value::funcOf(n, fn), false);
+        };
+        map["PI"] = mk_cell(Value::floating(3.14159265358979323846), true);
+        map["E"]  = mk_cell(Value::floating(2.71828182845904523536), true);
+
+        reg({"cetak", "print", "tampilkan", "tulis", "ucapkan", "bilang"},
+            [](std::vector<Value>& args, int) -> Value {
+                for (size_t i = 0; i < args.size(); ++i) { if (i) std::cout << ' '; std::cout << to_str(args[i]); }
+                std::cout << '\n';
+                return Value::null();
+            });
+        reg({"masukan", "input", "tanya"}, [](std::vector<Value>& args, int) -> Value {
+            if (!args.empty()) std::cout << to_str(args[0]) << std::flush;
+            std::string ln;
+            if (!std::getline(std::cin, ln)) return Value::str("");
+            if (!ln.empty() && ln.back() == '\r') ln.pop_back();
+            return Value::str(ln);
+        });
+        reg({"panjang", "len"}, [](std::vector<Value>& args, int ln) -> Value {
+            if (args.size() != 1) throw RuntimeErr("panjang() butuh 1 argumen", ln);
+            if (args[0].t == VT::Str) return Value::integer(static_cast<long long>(split_utf8(args[0].s).size()));
+            if (args[0].t == VT::List) return Value::integer(static_cast<long long>(args[0].list->size()));
+            if (args[0].t == VT::Map) return Value::integer(static_cast<long long>(args[0].map->size()));
+            throw RuntimeErr("panjang() tidak mendukung tipe " + type_name(args[0]), ln);
+        });
+        reg({"tipe", "type"}, [](std::vector<Value>& args, int ln) -> Value {
+            if (args.size() != 1) throw RuntimeErr("tipe() butuh 1 argumen", ln);
+            return Value::str(type_name(args[0]));
+        });
+        reg({"teks", "str"}, [](std::vector<Value>& args, int) -> Value {
+            return args.empty() ? Value::str("") : Value::str(to_str(args[0]));
+        });
+        reg({"bulat", "int"}, [](std::vector<Value>& args, int ln) -> Value {
+            if (args.size() != 1) throw RuntimeErr("bulat() butuh 1 argumen", ln);
+            const auto& v = args[0];
+            if (v.t == VT::Int) return v;
+            if (v.t == VT::Float) return Value::integer(static_cast<long long>(v.d));
+            if (v.t == VT::Bool) return Value::integer(v.b ? 1 : 0);
+            if (v.t == VT::Str) {
+                try { return Value::integer(std::stoll(v.s)); } catch (...) {
+                    try { return Value::integer(static_cast<long long>(std::stod(v.s))); }
+                    catch (...) { throw RuntimeErr("Tidak dapat mengubah '" + v.s + "' menjadi bulat", ln); }
+                }
+            }
+            throw RuntimeErr("bulat() tidak mendukung tipe " + type_name(v), ln);
+        });
+        reg({"desimal", "float", "angka", "num"}, [](std::vector<Value>& args, int ln) -> Value {
+            if (args.size() != 1) throw RuntimeErr("angka() butuh 1 argumen", ln);
+            const auto& v = args[0];
+            if (v.t == VT::Float) return v;
+            if (v.t == VT::Int) return Value::floating(static_cast<double>(v.i));
+            if (v.t == VT::Bool) return Value::floating(v.b ? 1.0 : 0.0);
+            if (v.t == VT::Str) {
+                try { return Value::floating(std::stod(v.s)); }
+                catch (...) { throw RuntimeErr("Tidak dapat mengubah '" + v.s + "' menjadi angka", ln); }
+            }
+            throw RuntimeErr("angka() tidak mendukung tipe " + type_name(v), ln);
+        });
+        reg({"logika", "bool"}, [](std::vector<Value>& args, int) -> Value {
+            return Value::boolean(args.empty() ? false : is_truthy(args[0]));
+        });
+        reg({"rentang", "range"}, [](std::vector<Value>& args, int ln) -> Value {
+            long long s = 0, e = 0, st = 1;
+            if (args.size() == 1) e = to_int_num(args[0], ln);
+            else if (args.size() == 2) { s = to_int_num(args[0], ln); e = to_int_num(args[1], ln); }
+            else if (args.size() == 3) { s = to_int_num(args[0], ln); e = to_int_num(args[1], ln); st = to_int_num(args[2], ln); }
+            else throw RuntimeErr("rentang() butuh 1..3 argumen", ln);
+            if (st == 0) throw RuntimeErr("Langkah rentang() tidak boleh 0", ln);
+            ValueList out;
+            for (long long k = s; st > 0 ? k < e : k > e; k += st) out.push_back(Value::integer(k));
+            return Value::listOf(std::move(out));
+        });
+        reg({"peta", "map"}, [](std::vector<Value>& args, int ln) -> Value {
+            if (args.size() != 2 || args[0].t != VT::List) throw RuntimeErr("peta(daftar, fn)", ln);
+            ValueList out; for (const auto& it : *args[0].list) out.push_back(val_call(args[1], {it}, ln));
+            return Value::listOf(std::move(out));
+        });
+        reg({"saring", "filter"}, [](std::vector<Value>& args, int ln) -> Value {
+            if (args.size() != 2 || args[0].t != VT::List) throw RuntimeErr("saring(daftar, fn)", ln);
+            ValueList out; for (const auto& it : *args[0].list) if (is_truthy(val_call(args[1], {it}, ln))) out.push_back(it);
+            return Value::listOf(std::move(out));
+        });
+        reg({"lipat", "reduce"}, [](std::vector<Value>& args, int ln) -> Value {
+            if (args.size() < 2 || args.size() > 3 || args[0].t != VT::List) throw RuntimeErr("lipat(daftar, fn[, awal])", ln);
+            const auto& vec = *args[0].list;
+            size_t st = 0; Value acc;
+            if (args.size() == 3) acc = args[2];
+            else { if (vec.empty()) throw RuntimeErr("lipat() daftar kosong", ln); acc = vec[0]; st = 1; }
+            for (size_t k = st; k < vec.size(); ++k) acc = val_call(args[1], {acc, vec[k]}, ln);
+            return acc;
+        });
+        reg({"abs", "mutlak"}, [](std::vector<Value>& args, int ln) -> Value {
+            if (args.size() != 1) throw RuntimeErr("abs() butuh 1 angka", ln);
+            if (args[0].t == VT::Int) return Value::integer(std::llabs(args[0].i));
+            return Value::floating(std::fabs(to_double(args[0], ln)));
+        });
+        reg({"akar", "sqrt"}, [](std::vector<Value>& args, int ln) -> Value {
+            return Value::floating(std::sqrt(to_double(args.at(0), ln)));
+        });
+        reg({"pangkat", "pow"}, [](std::vector<Value>& args, int ln) -> Value {
+            return val_bin("**", args.at(0), args.at(1), ln);
+        });
+        reg({"min"}, [](std::vector<Value>& args, int ln) -> Value {
+            const ValueList* src = &args;
+            if (args.size() == 1 && args[0].t == VT::List) src = args[0].list.get();
+            if (src->empty()) throw RuntimeErr("min() kosong", ln);
+            Value best = (*src)[0];
+            for (size_t k = 1; k < src->size(); ++k) if (val_cmp((*src)[k], best, ln) < 0) best = (*src)[k];
+            return best;
+        });
+        reg({"maks", "max"}, [](std::vector<Value>& args, int ln) -> Value {
+            const ValueList* src = &args;
+            if (args.size() == 1 && args[0].t == VT::List) src = args[0].list.get();
+            if (src->empty()) throw RuntimeErr("maks() kosong", ln);
+            Value best = (*src)[0];
+            for (size_t k = 1; k < src->size(); ++k) if (val_cmp((*src)[k], best, ln) > 0) best = (*src)[k];
+            return best;
+        });
+        reg({"bulatkan", "round"}, [](std::vector<Value>& args, int ln) -> Value {
+            double v = to_double(args.at(0), ln);
+            if (args.size() == 2) {
+                double f = std::pow(10.0, to_int_num(args[1], ln));
+                return Value::floating(std::round(v * f) / f);
+            }
+            return Value::integer(static_cast<long long>(std::llround(v)));
+        });
+        reg({"lantai", "floor"}, [](std::vector<Value>& args, int ln) -> Value {
+            return Value::integer(static_cast<long long>(std::floor(to_double(args.at(0), ln))));
+        });
+        reg({"langit", "ceil"}, [](std::vector<Value>& args, int ln) -> Value {
+            return Value::integer(static_cast<long long>(std::ceil(to_double(args.at(0), ln))));
+        });
+        reg({"sin"}, [](std::vector<Value>& args, int ln) -> Value { return Value::floating(std::sin(to_double(args.at(0), ln))); });
+        reg({"cos"}, [](std::vector<Value>& args, int ln) -> Value { return Value::floating(std::cos(to_double(args.at(0), ln))); });
+        reg({"tan"}, [](std::vector<Value>& args, int ln) -> Value { return Value::floating(std::tan(to_double(args.at(0), ln))); });
+        reg({"log"}, [](std::vector<Value>& args, int ln) -> Value { return Value::floating(std::log(to_double(args.at(0), ln))); });
+        reg({"acak", "random"}, [](std::vector<Value>&, int) -> Value {
+            std::uniform_real_distribution<double> dist(0.0, 1.0);
+            return Value::floating(dist(rng_engine()));
+        });
+        reg({"acakBulat", "randInt"}, [](std::vector<Value>& args, int ln) -> Value {
+            long long a = to_int_num(args.at(0), ln), b = to_int_num(args.at(1), ln);
+            std::uniform_int_distribution<long long> dist(a, b);
+            return Value::integer(dist(rng_engine()));
+        });
+        reg({"urut", "sort", "sorted"}, [](std::vector<Value>& args, int ln) -> Value {
+            if (args.empty() || args[0].t != VT::List) throw RuntimeErr("urut() butuh daftar", ln);
+            return val_method_call(args[0], "urut", args.size() > 1 ? std::vector<Value>{args[1]} : std::vector<Value>{}, ln);
+        });
+        reg({"balik", "reverse"}, [](std::vector<Value>& args, int ln) -> Value {
+            if (args.size() != 1) throw RuntimeErr("balik() butuh 1 argumen", ln);
+            if (args[0].t == VT::List) return val_method_call(args[0], "balik", {}, ln);
+            if (args[0].t == VT::Str) {
+                auto ch = split_utf8(args[0].s); std::reverse(ch.begin(), ch.end());
+                std::string out; for (const auto& c : ch) out += c; return Value::str(out);
+            }
+            throw RuntimeErr("balik() butuh daftar atau string", ln);
+        });
+        reg({"jumlah", "sum"}, [](std::vector<Value>& args, int ln) -> Value {
+            if (args.size() != 1 || args[0].t != VT::List) throw RuntimeErr("jumlah() butuh daftar", ln);
+            Value acc = Value::integer(0);
+            for (const auto& it : *args[0].list) acc = val_add(acc, it, ln);
+            return acc;
+        });
+        reg({"kunci", "keys"}, [](std::vector<Value>& args, int ln) -> Value {
+            return val_method_call(args.at(0), "kunci", {}, ln);
+        });
+        reg({"nilai", "values"}, [](std::vector<Value>& args, int ln) -> Value {
+            return val_method_call(args.at(0), "nilai", {}, ln);
+        });
+        reg({"adalah", "isinstance"}, [](std::vector<Value>& args, int ln) -> Value {
+            if (args.size() != 2) throw RuntimeErr("adalah(obj, Kelas) butuh 2 argumen", ln);
+            if (args[1].t != VT::Class) throw RuntimeErr("Argumen kedua adalah() harus berupa kelas", ln);
+            return Value::boolean(args[0].t == VT::Inst && args[0].inst->cls->isSubclassOf(args[1].cls.get()));
+        });
+        reg({"intiCPU", "cpuCount"}, [](std::vector<Value>&, int) -> Value {
+            unsigned hc = std::thread::hardware_concurrency();
+            return Value::integer(hc ? static_cast<long long>(hc) : 1LL);
+        });
+        reg({"memoriMB", "memoryMB"}, [](std::vector<Value>&, int) -> Value {
+            return Value::floating(peak_memory_mb());
+        });
+        reg({"cekTabrakan", "tabrakan"}, [](std::vector<Value>& args, int ln) -> Value {
+            if (args.size() == 8) {
+                double ax = to_double(args[0], ln), ay = to_double(args[1], ln), aw = to_double(args[2], ln), ah = to_double(args[3], ln);
+                double bx = to_double(args[4], ln), by = to_double(args[5], ln), bw = to_double(args[6], ln), bh = to_double(args[7], ln);
+                return Value::boolean(ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by);
+            }
+            if (args.size() == 2) {
+                auto g = [&](const Value& o, const char* k) { return to_double(val_member_get(o, k, ln), ln); };
+                double ax = g(args[0], "x"), ay = g(args[0], "y"), aw = g(args[0], "w"), ah = g(args[0], "h");
+                double bx = g(args[1], "x"), by = g(args[1], "y"), bw = g(args[1], "w"), bh = g(args[1], "h");
+                return Value::boolean(ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by);
+            }
+            throw RuntimeErr("cekTabrakan() butuh 2 objek atau 8 angka", ln);
+        });
+        reg({"keluar", "exit"}, [](std::vector<Value>& args, int ln) -> Value {
+            int code = args.empty() ? 0 : static_cast<int>(to_int_num(args[0], ln));
+            std::exit(code);
+        });
+
+        // Modul Berkas / File
+        auto berkas = std::make_shared<Mod>();
+        berkas->name = "Berkas";
+        auto addM = [](const std::shared_ptr<Mod>& m, std::initializer_list<const char*> names, FnBody fn) {
+            for (const char* n : names) m->members[n] = Value::funcOf(n, fn);
+        };
+        addM(berkas, {"bacaTeks", "readText"}, [](std::vector<Value>& args, int ln) -> Value {
+            std::ifstream f(u8p(to_str(args.at(0))), std::ios::binary);
+            if (!f) throw RuntimeErr("Gagal membaca berkas: " + to_str(args[0]), ln);
+            std::ostringstream ss; ss << f.rdbuf();
+            std::string d = ss.str();
+            if (d.size() >= 3 && (unsigned char)d[0] == 0xEF && (unsigned char)d[1] == 0xBB && (unsigned char)d[2] == 0xBF) d.erase(0, 3);
+            return Value::str(d);
+        });
+        addM(berkas, {"tulisTeks", "writeText"}, [](std::vector<Value>& args, int ln) -> Value {
+            fs::path p = u8p(to_str(args.at(0)));
+            std::error_code ec; if (p.has_parent_path()) fs::create_directories(p.parent_path(), ec);
+            std::ofstream f(p, std::ios::binary);
+            if (!f) throw RuntimeErr("Gagal menulis berkas: " + to_str(args[0]), ln);
+            f << to_str(args.at(1));
+            return Value::boolean(true);
+        });
+        addM(berkas, {"tambahTeks", "appendText"}, [](std::vector<Value>& args, int ln) -> Value {
+            fs::path p = u8p(to_str(args.at(0)));
+            std::ofstream f(p, std::ios::binary | std::ios::app);
+            if (!f) throw RuntimeErr("Gagal menambah berkas: " + to_str(args[0]), ln);
+            f << to_str(args.at(1));
+            return Value::boolean(true);
+        });
+        addM(berkas, {"bacaJSON", "readJSON"}, [](std::vector<Value>& args, int ln) -> Value {
+            std::ifstream f(u8p(to_str(args.at(0))), std::ios::binary);
+            if (!f) throw RuntimeErr("Gagal membaca berkas JSON: " + to_str(args[0]), ln);
+            std::ostringstream ss; ss << f.rdbuf();
+            return json_parse(ss.str());
+        });
+        addM(berkas, {"tulisJSON", "writeJSON"}, [](std::vector<Value>& args, int ln) -> Value {
+            fs::path p = u8p(to_str(args.at(0)));
+            std::error_code ec; if (p.has_parent_path()) fs::create_directories(p.parent_path(), ec);
+            std::ofstream f(p, std::ios::binary);
+            if (!f) throw RuntimeErr("Gagal menulis berkas JSON: " + to_str(args[0]), ln);
+            f << json_stringify(args.at(1), 2);
+            return Value::boolean(true);
+        });
+        addM(berkas, {"ada", "exists"}, [](std::vector<Value>& args, int) -> Value {
+            std::error_code ec; return Value::boolean(fs::exists(u8p(to_str(args.at(0))), ec));
+        });
+        addM(berkas, {"hapus", "remove", "delete"}, [](std::vector<Value>& args, int) -> Value {
+            std::error_code ec; return Value::boolean(fs::remove(u8p(to_str(args.at(0))), ec));
+        });
+        addM(berkas, {"daftarFile", "listFiles", "daftar"}, [](std::vector<Value>& args, int ln) -> Value {
+            fs::path dir = args.empty() ? fs::current_path() : u8p(to_str(args[0]));
+            std::error_code ec; if (!fs::is_directory(dir, ec)) throw RuntimeErr("Direktori tidak ditemukan", ln);
+            std::vector<std::string> nm;
+            for (const auto& e : fs::directory_iterator(dir, ec)) nm.push_back(p2u8(e.path().filename()));
+            std::sort(nm.begin(), nm.end());
+            ValueList out; for (const auto& x : nm) out.push_back(Value::str(x));
+            return Value::listOf(std::move(out));
+        });
+        addM(berkas, {"gabungPath", "joinPath"}, [](std::vector<Value>& args, int) -> Value {
+            fs::path p; for (const auto& a : args) p /= u8p(to_str(a));
+            return Value::str(p2u8(p));
+        });
+        addM(berkas, {"env", "ambilEnv", "getEnv"}, [](std::vector<Value>& args, int) -> Value {
+            const char* v = std::getenv(to_str(args.at(0)).c_str());
+            if (v) return Value::str(v);
+            return args.size() >= 2 ? args[1] : Value::null();
+        });
+        addM(berkas, {"direktoriKerja", "currentDir"}, [](std::vector<Value>&, int) -> Value {
+            return Value::str(p2u8(fs::current_path()));
+        });
+        map["Berkas"] = mk_cell(Value::modOf(berkas), false);
+        map["File"]   = mk_cell(Value::modOf(berkas), false);
+
+        // Modul Waktu / Time
+        auto waktu = std::make_shared<Mod>();
+        waktu->name = "Waktu";
+        addM(waktu, {"sekarang", "now"}, [](std::vector<Value>&, int) -> Value {
+            return Value::floating(std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count());
+        });
+        addM(waktu, {"ms"}, [](std::vector<Value>&, int) -> Value {
+            return Value::floating(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count());
+        });
+        addM(waktu, {"tidur", "sleep"}, [](std::vector<Value>& args, int ln) -> Value {
+            double s = to_double(args.at(0), ln);
+            if (s > 0) std::this_thread::sleep_for(std::chrono::duration<double>(s));
+            return Value::null();
+        });
+        addM(waktu, {"ukur", "measure"}, [](std::vector<Value>& args, int ln) -> Value {
+            auto t0 = std::chrono::steady_clock::now();
+            Value r = val_call(args.at(0), {}, ln);
+            double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            return Value::mapOf({{"hasil", r}, {"ms", Value::floating(ms)}, {"detik", Value::floating(ms / 1000.0)}});
+        });
+        map["Waktu"] = mk_cell(Value::modOf(waktu), false);
+        map["Time"]  = mk_cell(Value::modOf(waktu), false);
+
+        // Modul JSON
+        auto jmod = std::make_shared<Mod>();
+        jmod->name = "JSON";
+        addM(jmod, {"urai", "parse"}, [](std::vector<Value>& args, int ln) -> Value {
+            if (args.size() != 1 || args[0].t != VT::Str) throw RuntimeErr("JSON.urai() butuh string", ln);
+            return json_parse(args[0].s);
+        });
+        addM(jmod, {"teks", "stringify"}, [](std::vector<Value>& args, int) -> Value {
+            int ind = (args.size() >= 2 && is_truthy(args[1])) ? 2 : 0;
+            return Value::str(json_stringify(args.at(0), ind));
+        });
+        map["JSON"] = mk_cell(Value::modOf(jmod), false);
+
+        // Modul Kripto / Crypto
+        auto kmod = std::make_shared<Mod>();
+        kmod->name = "Kripto";
+        addM(kmod, {"sha256"}, [](std::vector<Value>& args, int) -> Value {
+            return Value::str(sha256_hex(to_str(args.at(0))));
+        });
+        addM(kmod, {"base64Enkode", "base64Encode"}, [](std::vector<Value>& args, int) -> Value {
+            return Value::str(base64_encode(to_str(args.at(0))));
+        });
+        addM(kmod, {"base64Dekode", "base64Decode"}, [](std::vector<Value>& args, int) -> Value {
+            return Value::str(base64_decode(to_str(args.at(0))));
+        });
+        map["Kripto"] = mk_cell(Value::modOf(kmod), false);
+        map["Crypto"] = mk_cell(Value::modOf(kmod), false);
+    }
+};
+
+inline Globals& G() {
+    static Globals inst;
+    return inst;
+}
+
+} // namespace mhd_rt
+)MHD_RT_EOF";
+}
+
+// ---------------------------------------------------------------------
+// AST -> C++23 Emitter
+// ---------------------------------------------------------------------
+class CppEmitter {
+    struct Scope {
+        std::unordered_map<std::string, std::string> vars;
+        std::unordered_set<std::string> initialized;
+    };
+
+    std::vector<Scope> scopes_;
+    std::ostringstream modDecls_;
+    std::ostringstream modDefs_;
+    std::ostringstream out_;
+    std::unordered_map<std::string, std::string> compiledMods_; // canonPath -> fnName
+    std::unordered_set<std::string> activeMods_;
+    std::vector<fs::path> dirStack_;
+    int nextId_ = 0;
+    int indent_ = 1;
+    int matchDepth_ = 0;
+    bool inMethod_ = false;
+
+    std::string fresh(const std::string& pfx) { return pfx + std::to_string(++nextId_); }
+    std::string ind() const { return std::string(static_cast<size_t>(indent_ * 4), ' '); }
+
+    std::string lookupVar(const std::string& name) const {
+        for (int i = static_cast<int>(scopes_.size()) - 1; i >= 0; --i) {
+            auto it = scopes_[static_cast<size_t>(i)].vars.find(name);
+            if (it != scopes_[static_cast<size_t>(i)].vars.end()) return it->second;
+        }
+        return "";
+    }
+
+    std::string defineVar(const std::string& name) {
+        auto& top = scopes_.back().vars;
+        auto it = top.find(name);
+        if (it != top.end()) return it->second;
+        std::string cpp = fresh("v_");
+        top[name] = cpp;
+        return cpp;
+    }
+
+    std::string varCellExpr(const std::string& name) {
+        std::string loc = lookupVar(name);
+        if (!loc.empty()) return loc;
+        return "mhd_rt::G().get(" + cpp_str_lit(name) + ")";
+    }
+
+    static std::string importAliasOf(const Stmt& st) {
+        if (!st.name.empty()) return st.name;
+        return path_to_u8(u8path_mohede(st.importPath).stem());
+    }
+
+    std::string ensureModuleCompiled(const Stmt& st) {
+        fs::path baseDir = dirStack_.empty() ? fs::current_path() : dirStack_.back();
+        auto resolved = resolve_import_path(st.importPath, baseDir);
+        if (!resolved) {
+            throw RuntimeError2("File/paket impor tidak ditemukan saat build: '" + st.importPath + "'", st.line);
+        }
+        std::string canon = path_to_u8(*resolved);
+        if (auto it = compiledMods_.find(canon); it != compiledMods_.end()) {
+            return it->second;
+        }
+        if (activeMods_.count(canon)) {
+            throw RuntimeError2("Impor melingkar terdeteksi saat build: " + canon, st.line);
+        }
+        std::string fnName = fresh("mhd_mod_");
+        compiledMods_[canon] = fnName;
+        activeMods_.insert(canon);
+
+        modDecls_ << "static mhd_rt::Value " << fnName << "(const std::string& defName);\n";
+
+        std::string src = read_text_file(*resolved);
+        Lexer lx(src, canon);
+        auto subProg = Parser(lx.tokenize(), canon, lx.normalizedSource()).parse();
+
+        // Simpan state stream & scopes agar modul terkompilasi dalam ruang nama global bersih
+        std::ostringstream savedOut = std::move(out_);
+        out_ = std::ostringstream();
+        auto savedScopes = std::move(scopes_);
+        scopes_.clear();
+        int savedIndent = indent_;
+        int savedMatch = matchDepth_;
+        bool savedMethod = inMethod_;
+        indent_ = 1;
+        matchDepth_ = 0;
+        inMethod_ = false;
+        dirStack_.push_back(resolved->parent_path());
+
+        out_ << "static mhd_rt::Value " << fnName << "(const std::string& defName) {\n";
+        out_ << "    static std::shared_ptr<mhd_rt::Mod> _cached;\n";
+        out_ << "    if (!_cached) {\n";
+        out_ << "        _cached = std::make_shared<mhd_rt::Mod>();\n";
+        indent_ = 2;
+        scopes_.push_back({});
+        emitBlockBody(subProg->body, /*isModuleExport=*/true);
+        scopes_.pop_back();
+        out_ << "    }\n";
+        out_ << "    auto copy = std::make_shared<mhd_rt::Mod>(*_cached);\n";
+        out_ << "    copy->name = defName;\n";
+        out_ << "    return mhd_rt::Value::modOf(copy);\n";
+        out_ << "}\n\n";
+
+        modDefs_ << out_.str();
+
+        dirStack_.pop_back();
+        activeMods_.erase(canon);
+        out_ = std::move(savedOut);
+        scopes_ = std::move(savedScopes);
+        indent_ = savedIndent;
+        matchDepth_ = savedMatch;
+        inMethod_ = savedMethod;
+        return fnName;
+    }
+
+    void predeclareBlock(const std::vector<StmtP>& stmts) {
+        std::unordered_set<std::string> seen;
+        for (const auto& st : stmts) {
+            if (!st) continue;
+            std::string nm;
+            if (st->kind == StmtKind::Let || st->kind == StmtKind::Const ||
+                st->kind == StmtKind::FnDecl || st->kind == StmtKind::ClassDecl) {
+                nm = st->name;
+            } else if (st->kind == StmtKind::Import) {
+                nm = importAliasOf(*st);
+            }
+            if (!nm.empty() && !seen.count(nm)) {
+                seen.insert(nm);
+                std::string cpp = defineVar(nm);
+                out_ << ind() << "mhd_rt::CellP " << cpp << " = mhd_rt::mk_uninit();\n";
+            }
+        }
+    }
+
+    void emitBlockBody(const std::vector<StmtP>& stmts, bool isModuleExport = false) {
+        predeclareBlock(stmts);
+        // Hoist FnDecl sebelum pernyataan lain (paritas VM)
+        for (const auto& st : stmts) {
+            if (st && st->kind == StmtKind::FnDecl) emitFnDecl(*st);
+        }
+        for (const auto& st : stmts) {
+            if (!st || st->kind == StmtKind::FnDecl) continue;
+            emitStmt(*st);
+        }
+        if (isModuleExport) {
+            for (const auto& kv : scopes_.back().vars) {
+                out_ << ind() << "if (" << kv.second << "->defined) _cached->members["
+                     << cpp_str_lit(kv.first) << "] = " << kv.second << "->v;\n";
+            }
+        }
+    }
+
+    void emitFunctionBodyLambda(const std::string& fnName,
+                                const std::vector<ParamSpec>& params,
+                                const ExprP& syarat,
+                                const ExprP& jamin,
+                                bool bodyIsBlock,
+                                const ExprP& exprBody,
+                                const std::vector<StmtP>& bodyStmts,
+                                bool isMethod,
+                                const std::string& clsVarName,
+                                int line) {
+        size_t req = 0;
+        for (const auto& p : params) if (!p.defaultExpr) ++req;
+
+        if (isMethod) {
+            out_ << "[=](std::shared_ptr<mhd_rt::Inst> _self, std::vector<mhd_rt::Value>& _args, int _ln) -> mhd_rt::Value {\n";
+        } else {
+            out_ << "[=](std::vector<mhd_rt::Value>& _args, int _ln) -> mhd_rt::Value {\n";
+        }
+        ++indent_;
+        out_ << ind() << "(void)_ln;\n";
+        out_ << ind() << "if (_args.size() < " << req << " || _args.size() > " << params.size() << ") "
+             << "throw mhd_rt::RuntimeErr(" << cpp_str_lit("Fungsi '" + fnName + "' butuh " +
+                std::to_string(req) + ".." + std::to_string(params.size()) + " argumen")
+             << ", _ln);\n";
+
+        scopes_.push_back({});
+        int savedMatch = matchDepth_;
+        bool savedMethod = inMethod_;
+        matchDepth_ = 0;
+        inMethod_ = isMethod;
+
+        if (isMethod) {
+            std::string iniVar = defineVar("ini");
+            scopes_.back().vars["this"] = iniVar;
+            scopes_.back().vars["self"] = iniVar;
+            out_ << ind() << "mhd_rt::CellP " << iniVar << " = mhd_rt::mk_cell(mhd_rt::Value::instOf(_self), false);\n";
+            std::string indukVar = defineVar("induk");
+            scopes_.back().vars["super"] = indukVar;
+            out_ << ind() << "mhd_rt::CellP " << indukVar << " = mhd_rt::mk_cell(mhd_rt::Value::superOf(_self, "
+                 << clsVarName << "->parent), false);\n";
+        }
+
+        for (size_t k = 0; k < params.size(); ++k) {
+            std::string pv = defineVar(params[k].name);
+            out_ << ind() << "mhd_rt::CellP " << pv << " = mhd_rt::mk_cell((_args.size() > " << k
+                 << ") ? _args[" << k << "] : ";
+            if (params[k].defaultExpr) out_ << emitExpr(*params[k].defaultExpr);
+            else out_ << "mhd_rt::Value::null()";
+            out_ << ", false);\n";
+        }
+
+        if (syarat) {
+            out_ << ind() << "if (!mhd_rt::is_truthy(" << emitExpr(*syarat) << ")) "
+                 << "throw mhd_rt::RuntimeErr(" << cpp_str_lit("Pra-kondisi (syarat) fungsi '" + fnName + "' dilanggar")
+                 << ", " << line << ");\n";
+        }
+
+        if (!bodyIsBlock && exprBody) {
+            out_ << ind() << "mhd_rt::Value _retVal = " << emitExpr(*exprBody) << ";\n";
+        } else {
+            out_ << ind() << "mhd_rt::Value _retVal = [&]() -> mhd_rt::Value {\n";
+            ++indent_;
+            out_ << ind() << "try {\n";
+            ++indent_;
+            scopes_.push_back({});
+            emitBlockBody(bodyStmts, false);
+            scopes_.pop_back();
+            out_ << ind() << "return mhd_rt::Value::null();\n";
+            --indent_;
+            out_ << ind() << "} catch (const mhd_rt::RetSig& _rs) { return _rs.v; }\n";
+            --indent_;
+            out_ << ind() << "}();\n";
+        }
+
+        if (jamin) {
+            scopes_.push_back({});
+            std::string hv = defineVar("hasil");
+            out_ << ind() << "{\n";
+            ++indent_;
+            out_ << ind() << "mhd_rt::CellP " << hv << " = mhd_rt::mk_cell(_retVal, true);\n";
+            out_ << ind() << "if (!mhd_rt::is_truthy(" << emitExpr(*jamin) << ")) "
+                 << "throw mhd_rt::RuntimeErr(" << cpp_str_lit("Pasca-kondisi (jamin) fungsi '" + fnName + "' dilanggar")
+                 << ", " << line << ");\n";
+            --indent_;
+            out_ << ind() << "}\n";
+            scopes_.pop_back();
+        }
+        out_ << ind() << "return _retVal;\n";
+
+        matchDepth_ = savedMatch;
+        inMethod_ = savedMethod;
+        scopes_.pop_back();
+        --indent_;
+        out_ << ind() << "}";
+    }
+
+    void emitFnDecl(const Stmt& st) {
+        std::string cpp = lookupVar(st.name);
+        out_ << ind() << "mhd_rt::decl_cell(" << cpp << ", mhd_rt::Value::funcOf("
+             << cpp_str_lit(st.name) << ", ";
+        emitFunctionBodyLambda(st.name, st.params, st.syarat, st.jamin, true, nullptr, st.body,
+                               false, "", st.line);
+        out_ << "), false);\n";
+    }
+
+    void emitClassDecl(const Stmt& st) {
+        std::string cpp = lookupVar(st.name);
+        std::string clsPtr = fresh("_cls_");
+        out_ << ind() << "{\n";
+        ++indent_;
+        out_ << ind() << "auto " << clsPtr << " = std::make_shared<mhd_rt::Cls>();\n";
+        out_ << ind() << clsPtr << "->name = " << cpp_str_lit(st.name) << ";\n";
+        if (!st.parentName.empty()) {
+            std::string parentValExpr;
+            auto dot = st.parentName.find('.');
+            if (dot != std::string::npos) {
+                std::string m = st.parentName.substr(0, dot);
+                std::string c = st.parentName.substr(dot + 1);
+                parentValExpr = "mhd_rt::val_member_get(mhd_rt::get_cell(" + varCellExpr(m) + ", " +
+                                cpp_str_lit(m) + ", " + std::to_string(st.line) + "), " +
+                                cpp_str_lit(c) + ", " + std::to_string(st.line) + ")";
+            } else {
+                parentValExpr = "mhd_rt::get_cell(" + varCellExpr(st.parentName) + ", " +
+                                cpp_str_lit(st.parentName) + ", " + std::to_string(st.line) + ")";
+            }
+            out_ << ind() << "mhd_rt::Value _pv = " << parentValExpr << ";\n";
+            out_ << ind() << "if (_pv.t != mhd_rt::VT::Class) throw mhd_rt::RuntimeErr("
+                 << cpp_str_lit("Induk kelas '" + st.parentName + "' bukan kelas") << ", " << st.line << ");\n";
+            out_ << ind() << clsPtr << "->parent = _pv.cls;\n";
+        }
+        // Daftarkan kelas sebelum metode agar metode bisa merujuk kelas sendiri
+        out_ << ind() << "mhd_rt::decl_cell(" << cpp << ", mhd_rt::Value::classOf(" << clsPtr << "), false);\n";
+        // Field defaults
+        out_ << ind() << clsPtr << "->initFields = [=](std::shared_ptr<mhd_rt::Inst> _inst) {\n";
+        ++indent_;
+        out_ << ind() << "(void)_inst;\n";
+        for (const auto& f : st.fields) {
+            out_ << ind() << "_inst->setField(" << cpp_str_lit(f->name) << ", "
+                 << (f->value ? emitExpr(*f->value) : "mhd_rt::Value::null()") << ");\n";
+        }
+        --indent_;
+        out_ << ind() << "};\n";
+        // Methods
+        for (const auto& m : st.methods) {
+            out_ << ind() << clsPtr << "->methods[" << cpp_str_lit(m->name) << "] = ";
+            emitFunctionBodyLambda(m->name, m->params, m->syarat, m->jamin, true, nullptr, m->body,
+                                   true, clsPtr, m->line);
+            out_ << ";\n";
+        }
+        --indent_;
+        out_ << ind() << "}\n";
+    }
+
+    void emitStmt(const Stmt& st) {
+        switch (st.kind) {
+            case StmtKind::Let:
+            case StmtKind::Const: {
+                auto& topScope = scopes_.back();
+                std::string cpp = lookupVar(st.name);
+                bool wasInTop = topScope.vars.count(st.name) > 0;
+                bool alreadyInit = topScope.initialized.count(st.name) > 0;
+                std::string savedTopCpp;
+                bool hidTop = false;
+                if (wasInTop && !alreadyInit) {
+                    savedTopCpp = topScope.vars[st.name];
+                    topScope.vars.erase(st.name);
+                    hidTop = true;
+                }
+                std::string valExpr = st.value ? emitExpr(*st.value) : "mhd_rt::Value::null()";
+                if (hidTop) {
+                    topScope.vars[st.name] = savedTopCpp;
+                    cpp = savedTopCpp;
+                }
+                if (cpp.empty() || !wasInTop) {
+                    cpp = defineVar(st.name);
+                    out_ << ind() << "mhd_rt::CellP " << cpp << " = mhd_rt::mk_uninit();\n";
+                }
+                topScope.initialized.insert(st.name);
+                out_ << ind() << "mhd_rt::decl_cell(" << cpp << ", " << valExpr << ", "
+                     << (st.isConst ? "true" : "false") << ");\n";
+                break;
+            }
+            case StmtKind::ExprStmt:
+                if (st.value) out_ << ind() << "(void)(" << emitExpr(*st.value) << ");\n";
+                break;
+            case StmtKind::Block:
+                out_ << ind() << "{\n";
+                ++indent_;
+                scopes_.push_back({});
+                emitBlockBody(st.body, false);
+                scopes_.pop_back();
+                --indent_;
+                out_ << ind() << "}\n";
+                break;
+            case StmtKind::If:
+                out_ << ind() << "if (mhd_rt::is_truthy(" << emitExpr(*st.value) << ")) {\n";
+                ++indent_;
+                scopes_.push_back({});
+                emitBlockBody(st.body, false);
+                scopes_.pop_back();
+                --indent_;
+                out_ << ind() << "}";
+                if (!st.elseBody.empty()) {
+                    out_ << " else {\n";
+                    ++indent_;
+                    scopes_.push_back({});
+                    emitBlockBody(st.elseBody, false);
+                    scopes_.pop_back();
+                    --indent_;
+                    out_ << ind() << "}";
+                }
+                out_ << "\n";
+                break;
+            case StmtKind::While:
+                out_ << ind() << "while (mhd_rt::is_truthy(" << emitExpr(*st.value) << ")) {\n";
+                ++indent_;
+                out_ << ind() << "try {\n";
+                ++indent_;
+                scopes_.push_back({});
+                emitBlockBody(st.body, false);
+                scopes_.pop_back();
+                --indent_;
+                out_ << ind() << "} catch (const mhd_rt::ContSig&) { continue; } catch (const mhd_rt::BrkSig&) { break; }\n";
+                --indent_;
+                out_ << ind() << "}\n";
+                break;
+            case StmtKind::Repeat: {
+                std::string nVar = fresh("_rep_");
+                std::string kVar = fresh("_rk_");
+                out_ << ind() << "{\n";
+                ++indent_;
+                out_ << ind() << "long long " << nVar << " = mhd_rt::to_int_num(" << emitExpr(*st.value) << ", " << st.line << ");\n";
+                out_ << ind() << "if (" << nVar << " < 0) throw mhd_rt::RuntimeErr(\"'ulangi' butuh jumlah >= 0\", " << st.line << ");\n";
+                out_ << ind() << "for (long long " << kVar << " = 0; " << kVar << " < " << nVar << "; ++" << kVar << ") {\n";
+                ++indent_;
+                out_ << ind() << "try {\n";
+                ++indent_;
+                scopes_.push_back({});
+                emitBlockBody(st.body, false);
+                scopes_.pop_back();
+                --indent_;
+                out_ << ind() << "} catch (const mhd_rt::ContSig&) { continue; } catch (const mhd_rt::BrkSig&) { break; }\n";
+                --indent_;
+                out_ << ind() << "}\n";
+                --indent_;
+                out_ << ind() << "}\n";
+                break;
+            }
+            case StmtKind::ForRange: {
+                // Fast unboxed long long ForRange loop!
+                std::string sV = fresh("_rs_"), eV = fresh("_re_"), stV = fresh("_rst_"), curV = fresh("_rc_");
+                out_ << ind() << "{\n";
+                ++indent_;
+                out_ << ind() << "long long " << sV << " = mhd_rt::to_int_num(" << emitExpr(*st.value) << ", " << st.line << ");\n";
+                out_ << ind() << "long long " << eV << " = mhd_rt::to_int_num(" << emitExpr(*st.rangeEnd) << ", " << st.line << ");\n";
+                if (st.rangeStep) {
+                    out_ << ind() << "long long " << stV << " = mhd_rt::to_int_num(" << emitExpr(*st.rangeStep) << ", " << st.line << ");\n";
+                    out_ << ind() << "if (" << stV << " == 0) throw mhd_rt::RuntimeErr(\"'langkah' pada perulangan tidak boleh 0\", " << st.line << ");\n";
+                } else {
+                    out_ << ind() << "long long " << stV << " = (" << sV << " <= " << eV << ") ? 1LL : -1LL;\n";
+                }
+                out_ << ind() << "for (long long " << curV << " = " << sV << "; (" << stV << " > 0 ? "
+                     << curV << " <= " << eV << " : " << curV << " >= " << eV << "); " << curV << " += " << stV << ") {\n";
+                ++indent_;
+                scopes_.push_back({});
+                std::string loopVar = defineVar(st.name);
+                out_ << ind() << "mhd_rt::CellP " << loopVar << " = mhd_rt::mk_cell(mhd_rt::Value::integer(" << curV << "), false);\n";
+                out_ << ind() << "try {\n";
+                ++indent_;
+                scopes_.push_back({});
+                emitBlockBody(st.body, false);
+                scopes_.pop_back();
+                --indent_;
+                out_ << ind() << "} catch (const mhd_rt::ContSig&) { continue; } catch (const mhd_rt::BrkSig&) { break; }\n";
+                scopes_.pop_back();
+                --indent_;
+                out_ << ind() << "}\n";
+                --indent_;
+                out_ << ind() << "}\n";
+                break;
+            }
+            case StmtKind::ForIn: {
+                std::string itV = fresh("_iter_"), itemsV = fresh("_items_"), elV = fresh("_el_");
+                out_ << ind() << "{\n";
+                ++indent_;
+                out_ << ind() << "mhd_rt::Value " << itV << " = " << emitExpr(*st.value) << ";\n";
+                out_ << ind() << "mhd_rt::ValueList " << itemsV << ";\n";
+                out_ << ind() << "if (" << itV << ".t == mhd_rt::VT::List) " << itemsV << " = *" << itV << ".list;\n";
+                out_ << ind() << "else if (" << itV << ".t == mhd_rt::VT::Map) { for (const auto& _kv : *" << itV
+                     << ".map) " << itemsV << ".push_back(mhd_rt::Value::str(_kv.first)); }\n";
+                out_ << ind() << "else if (" << itV << ".t == mhd_rt::VT::Str) { for (const auto& _ch : mhd_rt::split_utf8("
+                     << itV << ".s)) " << itemsV << ".push_back(mhd_rt::Value::str(_ch)); }\n";
+                out_ << ind() << "else throw mhd_rt::RuntimeErr(\"Tidak dapat mengiterasi tipe \" + mhd_rt::type_name("
+                     << itV << "), " << st.line << ");\n";
+                out_ << ind() << "for (const auto& " << elV << " : " << itemsV << ") {\n";
+                ++indent_;
+                scopes_.push_back({});
+                std::string loopVar = defineVar(st.name);
+                out_ << ind() << "mhd_rt::CellP " << loopVar << " = mhd_rt::mk_cell(" << elV << ", false);\n";
+                out_ << ind() << "try {\n";
+                ++indent_;
+                scopes_.push_back({});
+                emitBlockBody(st.body, false);
+                scopes_.pop_back();
+                --indent_;
+                out_ << ind() << "} catch (const mhd_rt::ContSig&) { continue; } catch (const mhd_rt::BrkSig&) { break; }\n";
+                scopes_.pop_back();
+                --indent_;
+                out_ << ind() << "}\n";
+                --indent_;
+                out_ << ind() << "}\n";
+                break;
+            }
+            case StmtKind::ForC: {
+                std::string firstV = fresh("_fc_");
+                out_ << ind() << "{\n";
+                ++indent_;
+                scopes_.push_back({});
+                if (st.forInit) emitStmt(*st.forInit);
+                out_ << ind() << "for (bool " << firstV << " = true; ; " << firstV << " = false) {\n";
+                ++indent_;
+                if (st.forStep) out_ << ind() << "if (!" << firstV << ") { (void)(" << emitExpr(*st.forStep) << "); }\n";
+                if (st.value) out_ << ind() << "if (!mhd_rt::is_truthy(" << emitExpr(*st.value) << ")) break;\n";
+                out_ << ind() << "try {\n";
+                ++indent_;
+                scopes_.push_back({});
+                emitBlockBody(st.body, false);
+                scopes_.pop_back();
+                --indent_;
+                out_ << ind() << "} catch (const mhd_rt::ContSig&) { continue; } catch (const mhd_rt::BrkSig&) { break; }\n";
+                --indent_;
+                out_ << ind() << "}\n";
+                scopes_.pop_back();
+                --indent_;
+                out_ << ind() << "}\n";
+                break;
+            }
+            case StmtKind::Try: {
+                std::string errV = fresh("_err_");
+                out_ << ind() << "try {\n";
+                ++indent_;
+                scopes_.push_back({});
+                emitBlockBody(st.body, false);
+                scopes_.pop_back();
+                --indent_;
+                out_ << ind() << "} catch (const mhd_rt::RuntimeErr& " << errV << ") {\n";
+                ++indent_;
+                scopes_.push_back({});
+                if (!st.name.empty()) {
+                    std::string cv = defineVar(st.name);
+                    out_ << ind() << "mhd_rt::CellP " << cv << " = mhd_rt::mk_cell(mhd_rt::Value::str("
+                         << errV << ".message + \" (baris \" + std::to_string(" << errV << ".line) + \", kolom \" + std::to_string(" << errV << ".col) + \")\"), false);\n";
+                } else {
+                    out_ << ind() << "(void)" << errV << ";\n";
+                }
+                emitBlockBody(st.elseBody, false);
+                scopes_.pop_back();
+                --indent_;
+                out_ << ind() << "}\n";
+                break;
+            }
+            case StmtKind::Return: {
+                std::string val = st.value ? emitExpr(*st.value) : "mhd_rt::Value::null()";
+                if (matchDepth_ > 0) out_ << ind() << "throw mhd_rt::RetSig{" << val << "};\n";
+                else out_ << ind() << "return " << val << ";\n";
+                break;
+            }
+            case StmtKind::Break:
+                if (matchDepth_ > 0) out_ << ind() << "throw mhd_rt::BrkSig{};\n";
+                else out_ << ind() << "break;\n";
+                break;
+            case StmtKind::Continue:
+                if (matchDepth_ > 0) out_ << ind() << "throw mhd_rt::ContSig{};\n";
+                else out_ << ind() << "continue;\n";
+                break;
+            case StmtKind::FnDecl:
+                emitFnDecl(st);
+                break;
+            case StmtKind::ClassDecl:
+                emitClassDecl(st);
+                break;
+            case StmtKind::Import: {
+                std::string alias = importAliasOf(st);
+                std::string defName = path_to_u8(u8path_mohede(st.importPath).stem());
+                std::string fnName = ensureModuleCompiled(st);
+                std::string cpp = lookupVar(alias);
+                out_ << ind() << "mhd_rt::decl_cell(" << cpp << ", " << fnName << "("
+                     << cpp_str_lit(defName) << "), false);\n";
+                break;
+            }
+        }
+    }
+
+    std::string emitExpr(const Expr& e) {
+        switch (e.kind) {
+            case ExprKind::NumInt:
+                return "mhd_rt::Value::integer(" + std::to_string(e.i) + "LL)";
+            case ExprKind::NumFloat:
+                return "mhd_rt::Value::floating(" + cpp_double_lit(e.d) + ")";
+            case ExprKind::BoolLit:
+                return e.b ? "mhd_rt::Value::boolean(true)" : "mhd_rt::Value::boolean(false)";
+            case ExprKind::NullLit:
+                return "mhd_rt::Value::null()";
+            case ExprKind::StrLit: {
+                if (e.parts.empty()) return "mhd_rt::Value::str(\"\")";
+                if (e.parts.size() == 1 && !e.parts[0].isExpr) {
+                    return "mhd_rt::Value::str(" + cpp_str_lit(e.parts[0].text) + ")";
+                }
+                std::ostringstream ss;
+                ss << "[&]() -> mhd_rt::Value { std::string _s;";
+                for (const auto& p : e.parts) {
+                    if (!p.isExpr) ss << " _s += " << cpp_str_lit(p.text) << ";";
+                    else ss << " _s += mhd_rt::to_str(" << emitExpr(*p.expr) << ");";
+                }
+                ss << " return mhd_rt::Value::str(_s); }()";
+                return ss.str();
+            }
+            case ExprKind::Var: {
+                std::string loc = lookupVar(e.name);
+                if (!loc.empty()) {
+                    return "mhd_rt::get_cell(" + loc + ", " + cpp_str_lit(e.name) + ", " + std::to_string(e.line) + ")";
+                }
+                return "mhd_rt::get_cell(mhd_rt::G().get(" + cpp_str_lit(e.name) + "), " +
+                       cpp_str_lit(e.name) + ", " + std::to_string(e.line) + ")";
+            }
+            case ExprKind::ListLit: {
+                std::ostringstream ss;
+                ss << "[&]() -> mhd_rt::Value { mhd_rt::ValueList _l;";
+                for (const auto& item : e.args) {
+                    if (item->kind == ExprKind::Spread) {
+                        ss << " { mhd_rt::Value _sp = " << emitExpr(*item->left)
+                           << "; if (_sp.t != mhd_rt::VT::List) throw mhd_rt::RuntimeErr(\"Spread ... butuh daftar\", "
+                           << item->line << "); _l.insert(_l.end(), _sp.list->begin(), _sp.list->end()); }";
+                    } else {
+                        ss << " _l.push_back(" << emitExpr(*item) << ");";
+                    }
+                }
+                ss << " return mhd_rt::Value::listOf(std::move(_l)); }()";
+                return ss.str();
+            }
+            case ExprKind::MapLit: {
+                std::ostringstream ss;
+                ss << "[&]() -> mhd_rt::Value { mhd_rt::ValueMap _m;";
+                for (const auto& ent : e.mapEntries) {
+                    if (ent.isSpread) {
+                        ss << " { mhd_rt::Value _sp = " << emitExpr(*ent.valExpr)
+                           << "; if (_sp.t != mhd_rt::VT::Map) throw mhd_rt::RuntimeErr(\"Spread objek ... butuh peta\", "
+                           << e.line << "); for (const auto& _kv : *_sp.map) { bool _f=false; for (auto& _x : _m) if (_x.first==_kv.first){_x.second=_kv.second;_f=true;break;} if(!_f) _m.push_back(_kv); } }";
+                    } else {
+                        ss << " { std::string _k = mhd_rt::to_str(" << emitExpr(*ent.keyExpr)
+                           << "); mhd_rt::Value _v = " << emitExpr(*ent.valExpr)
+                           << "; bool _f=false; for (auto& _x : _m) if (_x.first==_k){_x.second=_v;_f=true;break;} if(!_f) _m.push_back({_k, _v}); }";
+                    }
+                }
+                ss << " return mhd_rt::Value::mapOf(std::move(_m)); }()";
+                return ss.str();
+            }
+            case ExprKind::Spread:
+                return emitExpr(*e.left);
+            case ExprKind::Unary:
+                if (e.name == "-") return "mhd_rt::val_neg(" + emitExpr(*e.left) + ", " + std::to_string(e.line) + ")";
+                if (e.name == "!") return "mhd_rt::Value::boolean(!mhd_rt::is_truthy(" + emitExpr(*e.left) + "))";
+                return emitExpr(*e.left);
+            case ExprKind::Binary:
+                return "mhd_rt::val_bin(" + cpp_str_lit(e.name) + ", " + emitExpr(*e.left) + ", " +
+                       emitExpr(*e.right) + ", " + std::to_string(e.line) + ", " + std::to_string(e.col) + ")";
+            case ExprKind::Logical: {
+                std::ostringstream ss;
+                ss << "[&]() -> mhd_rt::Value { mhd_rt::Value _l = " << emitExpr(*e.left) << "; ";
+                if (e.name == "&&") ss << "return mhd_rt::is_truthy(_l) ? " << emitExpr(*e.right) << " : _l; }()";
+                else ss << "return mhd_rt::is_truthy(_l) ? _l : " << emitExpr(*e.right) << "; }()";
+                return ss.str();
+            }
+            case ExprKind::Ternary:
+                return "(mhd_rt::is_truthy(" + emitExpr(*e.left) + ") ? (" + emitExpr(*e.right) +
+                       ") : (" + emitExpr(*e.third) + "))";
+            case ExprKind::Index:
+                return "mhd_rt::val_index_get(" + emitExpr(*e.left) + ", " + emitExpr(*e.right) +
+                       ", " + std::to_string(e.line) + ")";
+            case ExprKind::Member:
+                return "mhd_rt::val_member_get(" + emitExpr(*e.left) + ", " + cpp_str_lit(e.name) +
+                       ", " + std::to_string(e.line) + ")";
+            case ExprKind::Call: {
+                std::ostringstream argsCode;
+                argsCode << "[&]() -> std::vector<mhd_rt::Value> { std::vector<mhd_rt::Value> _a;";
+                for (const auto& a : e.args) {
+                    if (a->kind == ExprKind::Spread) {
+                        argsCode << " { mhd_rt::Value _sp = " << emitExpr(*a->left)
+                                 << "; if (_sp.t != mhd_rt::VT::List) throw mhd_rt::RuntimeErr(\"Spread argumen butuh daftar\", "
+                                 << a->line << "); _a.insert(_a.end(), _sp.list->begin(), _sp.list->end()); }";
+                    } else {
+                        argsCode << " _a.push_back(" << emitExpr(*a) << ");";
+                    }
+                }
+                argsCode << " return _a; }()";
+                if (e.left->kind == ExprKind::Member) {
+                    return "mhd_rt::val_method_call(" + emitExpr(*e.left->left) + ", " +
+                           cpp_str_lit(e.left->name) + ", " + argsCode.str() + ", " + std::to_string(e.line) + ")";
+                }
+                return "mhd_rt::val_call(" + emitExpr(*e.left) + ", " + argsCode.str() + ", " +
+                       std::to_string(e.line) + ")";
+            }
+            case ExprKind::Assign: {
+                const Expr& tgt = *e.left;
+                std::string rhs = emitExpr(*e.right);
+                std::string binOp;
+                if (e.name == "+=") binOp = "+";
+                else if (e.name == "-=") binOp = "-";
+                else if (e.name == "*=") binOp = "*";
+                else if (e.name == "/=") binOp = "/";
+                else if (e.name == "%=") binOp = "%";
+
+                if (tgt.kind == ExprKind::Var) {
+                    std::string cell = varCellExpr(tgt.name);
+                    if (binOp.empty()) {
+                        return "mhd_rt::set_cell(" + cell + ", " + rhs + ", " + cpp_str_lit(tgt.name) +
+                               ", " + std::to_string(e.line) + ")";
+                    }
+                    return "[&]() -> mhd_rt::Value { auto _c = " + cell + "; mhd_rt::Value _old = mhd_rt::get_cell(_c, " +
+                           cpp_str_lit(tgt.name) + ", " + std::to_string(e.line) + "); return mhd_rt::set_cell(_c, mhd_rt::val_bin(" +
+                           cpp_str_lit(binOp) + ", _old, " + rhs + ", " + std::to_string(e.line) + "), " +
+                           cpp_str_lit(tgt.name) + ", " + std::to_string(e.line) + "); }()";
+                }
+                if (tgt.kind == ExprKind::Index) {
+                    std::ostringstream ss;
+                    ss << "[&]() -> mhd_rt::Value { mhd_rt::Value _o = " << emitExpr(*tgt.left)
+                       << "; mhd_rt::Value _k = " << emitExpr(*tgt.right) << "; ";
+                    if (binOp.empty()) {
+                        ss << "return mhd_rt::val_index_set(_o, _k, " << rhs << ", " << e.line << "); }()";
+                    } else {
+                        ss << "mhd_rt::Value _old = mhd_rt::val_index_get(_o, _k, " << e.line
+                           << "); return mhd_rt::val_index_set(_o, _k, mhd_rt::val_bin(" << cpp_str_lit(binOp)
+                           << ", _old, " << rhs << ", " << e.line << "), " << e.line << "); }()";
+                    }
+                    return ss.str();
+                }
+                if (tgt.kind == ExprKind::Member) {
+                    std::ostringstream ss;
+                    ss << "[&]() -> mhd_rt::Value { mhd_rt::Value _o = " << emitExpr(*tgt.left) << "; ";
+                    if (binOp.empty()) {
+                        ss << "return mhd_rt::val_member_set(_o, " << cpp_str_lit(tgt.name) << ", " << rhs << ", " << e.line << "); }()";
+                    } else {
+                        ss << "mhd_rt::Value _old = mhd_rt::val_member_get(_o, " << cpp_str_lit(tgt.name) << ", " << e.line
+                           << "); return mhd_rt::val_member_set(_o, " << cpp_str_lit(tgt.name) << ", mhd_rt::val_bin("
+                           << cpp_str_lit(binOp) << ", _old, " << rhs << ", " << e.line << "), " << e.line << "); }()";
+                    }
+                    return ss.str();
+                }
+                return "mhd_rt::Value::null()";
+            }
+            case ExprKind::Update: {
+                const Expr& tgt = *e.left;
+                std::string delta = (e.name == "++") ? "1LL" : "-1LL";
+                std::string ret = e.prefix ? "_nv" : "_ov";
+                if (tgt.kind == ExprKind::Var) {
+                    std::string cell = varCellExpr(tgt.name);
+                    return "[&]() -> mhd_rt::Value { auto _c = " + cell + "; mhd_rt::Value _ov = mhd_rt::get_cell(_c, " +
+                           cpp_str_lit(tgt.name) + ", " + std::to_string(e.line) +
+                           "); mhd_rt::Value _nv = mhd_rt::val_bin(\"+\", _ov, mhd_rt::Value::integer(" + delta + "), " +
+                           std::to_string(e.line) + "); mhd_rt::set_cell(_c, _nv, " + cpp_str_lit(tgt.name) + ", " +
+                           std::to_string(e.line) + "); return " + ret + "; }()";
+                }
+                if (tgt.kind == ExprKind::Index) {
+                    return "[&]() -> mhd_rt::Value { mhd_rt::Value _o = " + emitExpr(*tgt.left) +
+                           "; mhd_rt::Value _k = " + emitExpr(*tgt.right) +
+                           "; mhd_rt::Value _ov = mhd_rt::val_index_get(_o, _k, " + std::to_string(e.line) +
+                           "); mhd_rt::Value _nv = mhd_rt::val_bin(\"+\", _ov, mhd_rt::Value::integer(" + delta + "), " +
+                           std::to_string(e.line) + "); mhd_rt::val_index_set(_o, _k, _nv, " + std::to_string(e.line) +
+                           "); return " + ret + "; }()";
+                }
+                if (tgt.kind == ExprKind::Member) {
+                    return "[&]() -> mhd_rt::Value { mhd_rt::Value _o = " + emitExpr(*tgt.left) +
+                           "; mhd_rt::Value _ov = mhd_rt::val_member_get(_o, " + cpp_str_lit(tgt.name) + ", " +
+                           std::to_string(e.line) + "); mhd_rt::Value _nv = mhd_rt::val_bin(\"+\", _ov, mhd_rt::Value::integer(" +
+                           delta + "), " + std::to_string(e.line) + "); mhd_rt::val_member_set(_o, " +
+                           cpp_str_lit(tgt.name) + ", _nv, " + std::to_string(e.line) + "); return " + ret + "; }()";
+                }
+                return "mhd_rt::Value::null()";
+            }
+            case ExprKind::Lambda: {
+                std::ostringstream saved = std::move(out_);
+                out_ = std::ostringstream();
+                out_ << "mhd_rt::Value::funcOf(\"<anon>\", ";
+                emitFunctionBodyLambda("<anon>", e.params, nullptr, nullptr, e.bodyIsBlock,
+                                       e.lambdaBody, e.lambdaBlock, false, "", e.line);
+                out_ << ")";
+                std::string code = out_.str();
+                out_ = std::move(saved);
+                return code;
+            }
+            case ExprKind::Match: {
+                std::ostringstream saved = std::move(out_);
+                out_ = std::ostringstream();
+                ++matchDepth_;
+                out_ << "[&]() -> mhd_rt::Value {\n";
+                ++indent_;
+                std::string subjV = fresh("_subj_");
+                out_ << ind() << "mhd_rt::Value " << subjV << " = " << emitExpr(*e.left) << ";\n";
+                for (const auto& arm : e.matchArms) {
+                    out_ << ind() << "{\n";
+                    ++indent_;
+                    out_ << ind() << "bool _m = false;\n";
+                    if (arm.isDefault) {
+                        out_ << ind() << "_m = true;\n";
+                    } else {
+                        for (const auto& pat : arm.patterns) {
+                            if (pat.kind == MatchPattern::Kind::Wildcard || pat.kind == MatchPattern::Kind::Bind) {
+                                out_ << ind() << "_m = true;\n";
+                            } else if (pat.kind == MatchPattern::Kind::Literal) {
+                                out_ << ind() << "if (!_m && mhd_rt::val_eq(" << subjV << ", "
+                                     << emitExpr(*pat.litExpr) << ")) _m = true;\n";
+                            } else if (pat.kind == MatchPattern::Kind::Range) {
+                                out_ << ind() << "if (!_m && " << subjV << ".isNumber()) {\n";
+                                ++indent_;
+                                out_ << ind() << "mhd_rt::Value _lo = " << emitExpr(*pat.rangeStart) << ";\n";
+                                out_ << ind() << "mhd_rt::Value _hi = " << emitExpr(*pat.rangeEnd) << ";\n";
+                                out_ << ind() << "if (_lo.isNumber() && _hi.isNumber() && mhd_rt::val_cmp("
+                                     << subjV << ", _lo, " << pat.line << ") >= 0 && mhd_rt::val_cmp("
+                                     << subjV << ", _hi, " << pat.line << ") <= 0) _m = true;\n";
+                                --indent_;
+                                out_ << ind() << "}\n";
+                            }
+                        }
+                    }
+                    out_ << ind() << "if (_m) {\n";
+                    ++indent_;
+                    scopes_.push_back({});
+                    std::unordered_set<std::string> bound;
+                    for (const auto& pat : arm.patterns) {
+                        if (pat.kind == MatchPattern::Kind::Bind && !bound.count(pat.bindName)) {
+                            bound.insert(pat.bindName);
+                            std::string bv = defineVar(pat.bindName);
+                            out_ << ind() << "mhd_rt::CellP " << bv << " = mhd_rt::mk_cell(" << subjV << ", false);\n";
+                        }
+                    }
+                    if (arm.guard) {
+                        out_ << ind() << "if (mhd_rt::is_truthy(" << emitExpr(*arm.guard) << ")) {\n";
+                        ++indent_;
+                    }
+                    if (!arm.bodyIsBlock && arm.bodyExpr) {
+                        out_ << ind() << "return " << emitExpr(*arm.bodyExpr) << ";\n";
+                    } else {
+                        predeclareBlock(arm.bodyStmts);
+                        for (const auto& s : arm.bodyStmts) {
+                            if (s && s->kind == StmtKind::FnDecl) emitFnDecl(*s);
+                        }
+                        bool returnedLast = false;
+                        for (size_t k = 0; k < arm.bodyStmts.size(); ++k) {
+                            const auto& s = arm.bodyStmts[k];
+                            if (!s || s->kind == StmtKind::FnDecl) continue;
+                            if (k + 1 == arm.bodyStmts.size() && s->kind == StmtKind::ExprStmt && s->value) {
+                                out_ << ind() << "return " << emitExpr(*s->value) << ";\n";
+                                returnedLast = true;
+                            } else {
+                                emitStmt(*s);
+                            }
+                        }
+                        if (!returnedLast) out_ << ind() << "return mhd_rt::Value::null();\n";
+                    }
+                    if (arm.guard) {
+                        --indent_;
+                        out_ << ind() << "}\n";
+                    }
+                    scopes_.pop_back();
+                    --indent_;
+                    out_ << ind() << "}\n";
+                    --indent_;
+                    out_ << ind() << "}\n";
+                }
+                out_ << ind() << "return mhd_rt::Value::null();\n";
+                --indent_;
+                out_ << ind() << "}()";
+                --matchDepth_;
+                std::string code = out_.str();
+                out_ = std::move(saved);
+                return code;
+            }
+        }
+        return "mhd_rt::Value::null()";
+    }
+
+public:
+    std::string transpile(const Program& prog, const fs::path& sourcePath) {
+        std::error_code ec;
+        fs::path baseDir = fs::current_path();
+        if (!sourcePath.empty() && fs::exists(sourcePath, ec)) {
+            baseDir = fs::weakly_canonical(sourcePath, ec).parent_path();
+        }
+        dirStack_.push_back(baseDir);
+
+        scopes_.push_back({});
+        indent_ = 2;
+        emitBlockBody(prog.body, false);
+        scopes_.pop_back();
+
+        std::ostringstream full;
+        full << emitted_runtime_header() << "\n";
+        full << modDecls_.str() << "\n";
+        full << modDefs_.str() << "\n";
+        full << "int main() {\n";
+        full << "#ifdef _WIN32\n";
+        full << "    SetConsoleOutputCP(CP_UTF8);\n";
+        full << "    SetConsoleCP(CP_UTF8);\n";
+        full << "#endif\n";
+        full << "    std::ios::sync_with_stdio(false);\n";
+        full << "    try {\n";
+        full << out_.str();
+        full << "    } catch (const mhd_rt::RuntimeErr& e) {\n";
+        full << "        std::cerr << \"Error Runtime pada baris \" << e.line << \": \" << e.message << \"\\n\";\n";
+        full << "        return 1;\n";
+        full << "    } catch (const std::exception& e) {\n";
+        full << "        std::cerr << \"Error: \" << e.what() << \"\\n\";\n";
+        full << "        return 1;\n";
+        full << "    }\n";
+        full << "    return 0;\n";
+        full << "}\n";
+        return full.str();
+    }
+};
+
+struct TempBuildDirGuard {
+    fs::path buildRoot;
+    fs::path dir;
+    ~TempBuildDirGuard() {
+        std::error_code ec;
+        if (!dir.empty()) fs::remove_all(dir, ec);
+        if (!buildRoot.empty() && fs::is_directory(buildRoot, ec) && fs::is_empty(buildRoot, ec)) {
+            fs::remove(buildRoot, ec);
+        }
+    }
+};
+
+} // namespace build_detail
+
+inline void build_standalone_exe(const fs::path& sourcePath, const fs::path& outExePath) {
+    std::string src = read_text_file(sourcePath);
+    std::string fname = path_to_u8(sourcePath);
+    Lexer lx(src, fname);
+    auto prog = Parser(lx.tokenize(), fname, lx.normalizedSource()).parse();
+
+    // Pemindaian statis pra-kompilasi: fitur Python-only jatuh ke mohede.py build
+    scan_for_python_only_features(*prog, sourcePath);
+
+    build_detail::CppEmitter emitter;
+    std::string cppCode = emitter.transpile(*prog, sourcePath);
+
+    static std::atomic<unsigned long> seq{0};
+    fs::path buildRoot = fs::current_path() / ".mohede_build";
+    fs::path tmpDir = buildRoot / ("native-" + std::to_string(proc_detail::current_pid()) +
+                                   "-" + std::to_string(++seq));
+    build_detail::TempBuildDirGuard guard{buildRoot, tmpDir};
+
+    std::error_code ec;
+    fs::create_directories(tmpDir, ec);
+    if (ec) throw RuntimeError2("Gagal membuat direktori sementara build: " + path_to_u8(tmpDir), 1);
+
+    fs::path tmpCpp = tmpDir / "main.cpp";
+    {
+        std::ofstream out(tmpCpp, std::ios::binary);
+        if (!out) throw RuntimeError2("Gagal menulis berkas C++ sementara", 1);
+        out << cppCode;
+    }
+
+    if (outExePath.has_parent_path()) {
+        fs::create_directories(outExePath.parent_path(), ec);
+    }
+
+    std::vector<std::string> cmd = {
+        "g++", "-O3", "-std=c++23", "-static", "-pthread",
+        "-o", path_to_u8(outExePath), path_to_u8(tmpCpp)
+    };
+#ifdef _WIN32
+    cmd.push_back("-lpsapi");
+#endif
+    int rc = proc_detail::run_subprocess(cmd);
+    if (rc != 0) {
+        throw RuntimeError2("Kompilasi C++23 via g++ gagal (exit code " + std::to_string(rc) +
+                            "). Pastikan MinGW-w64 g++ (C++23) terpasang di PATH.", 1);
+    }
+}
+
+} // namespace mohede

@@ -608,7 +608,7 @@ inline std::string json_stringify(const Value& v, int indent = 0, int depth = 0)
         if (v.list->empty()) return "[]";
         std::string out = "[";
         for (size_t i = 0; i < v.list->size(); ++i) {
-            if (i) out += (indent > 0 ? ",\n" : ",");
+            if (i) out += (indent > 0 ? ",\n" : ", ");
             else if (indent > 0) out += "\n";
             if (indent > 0) out += std::string((depth + 1) * indent, ' ');
             out += json_stringify((*v.list)[i], indent, depth + 1);
@@ -620,10 +620,10 @@ inline std::string json_stringify(const Value& v, int indent = 0, int depth = 0)
         if (v.map->empty()) return "{}";
         std::string out = "{";
         for (size_t i = 0; i < v.map->size(); ++i) {
-            if (i) out += (indent > 0 ? ",\n" : ",");
+            if (i) out += (indent > 0 ? ",\n" : ", ");
             else if (indent > 0) out += "\n";
             if (indent > 0) out += std::string((depth + 1) * indent, ' ');
-            out += json_quote((*v.map)[i].first) + (indent > 0 ? ": " : ":") +
+            out += json_quote((*v.map)[i].first) + ": " +
                    json_stringify((*v.map)[i].second, indent, depth + 1);
         }
         if (indent > 0) out += "\n" + std::string(depth * indent, ' ');
@@ -1243,7 +1243,8 @@ public:
                     auto catchEnv = Environment::makeChild(env);
                     if (!st.name.empty()) {
                         catchEnv->vars[st.name] = Value::str(err.message + " (baris " +
-                                                             std::to_string(err.line) + ")");
+                                                             std::to_string(err.line) + ", kolom " +
+                                                             std::to_string(err.col) + ")");
                     }
                     execStatements(st.elseBody, catchEnv);
                 }
@@ -1679,10 +1680,11 @@ public:
         throw RuntimeError2("Operator '+' tidak mendukung tipe " + typeName(l) + " dan " + typeName(r), line);
     }
 
-    Value evalBinaryOp(const std::string& op, const Value& l, const Value& r, int line) const {
+    Value evalBinaryOp(const std::string& op, const Value& l, const Value& r,
+                       int line, int col = 1) const {
         if (op == "+") return addValues(l, r, line);
         if (op == "-") {
-            if (!l.isNumber() || !r.isNumber()) throw RuntimeError2("Operator '-' membutuhkan angka", line);
+            if (!l.isNumber() || !r.isNumber()) throw RuntimeError2("Operator '-' membutuhkan angka", line, col);
             if (l.t == VT::Int && r.t == VT::Int) return Value::integer(l.i - r.i);
             return Value::floating(toDouble(l, line) - toDouble(r, line));
         }
@@ -1694,31 +1696,31 @@ public:
                 for (long long k = 0; k < n; ++k) out += l.s;
                 return Value::str(out);
             }
-            if (l.t == VT::Int && r.t == VT::Str) return evalBinaryOp("*", r, l, line);
+            if (l.t == VT::Int && r.t == VT::Str) return evalBinaryOp("*", r, l, line, col);
             if (l.t == VT::List && r.t == VT::Int) {
                 ValueList out; long long n = std::max(0LL, r.i);
                 for (long long k = 0; k < n; ++k) out.insert(out.end(), l.list->begin(), l.list->end());
                 return Value::listOf(std::move(out));
             }
-            if (l.t == VT::Int && r.t == VT::List) return evalBinaryOp("*", r, l, line);
-            throw RuntimeError2("Operator '*' tidak mendukung tipe " + typeName(l) + " dan " + typeName(r), line);
+            if (l.t == VT::Int && r.t == VT::List) return evalBinaryOp("*", r, l, line, col);
+            throw RuntimeError2("Operator '*' tidak mendukung tipe " + typeName(l) + " dan " + typeName(r), line, col);
         }
         if (op == "/") {
-            if (!l.isNumber() || !r.isNumber()) throw RuntimeError2("Pembagian membutuhkan angka", line);
+            if (!l.isNumber() || !r.isNumber()) throw RuntimeError2("Pembagian membutuhkan angka", line, col);
             double rd = toDouble(r, line);
-            if (rd == 0.0) throw RuntimeError2("Pembagian dengan nol", line);
+            if (rd == 0.0) throw RuntimeError2("Pembagian dengan nol", line, col);
             return Value::floating(toDouble(l, line) / rd);
         }
         if (op == "%") {
-            if (!l.isNumber() || !r.isNumber()) throw RuntimeError2("Modulo membutuhkan angka", line);
+            if (!l.isNumber() || !r.isNumber()) throw RuntimeError2("Modulo membutuhkan angka", line, col);
             if (l.t == VT::Int && r.t == VT::Int) {
-                if (r.i == 0) throw RuntimeError2("Modulo dengan nol", line);
+                if (r.i == 0) throw RuntimeError2("Modulo dengan nol", line, col);
                 long long m = l.i % r.i;
                 if (m != 0 && ((m < 0) != (r.i < 0))) m += r.i;
                 return Value::integer(m);
             }
             double x = toDouble(l, line), y = toDouble(r, line);
-            if (y == 0.0) throw RuntimeError2("Modulo dengan nol", line);
+            if (y == 0.0) throw RuntimeError2("Modulo dengan nol", line, col);
             double m = std::fmod(x, y);
             if (m != 0.0 && ((m < 0.0) != (y < 0.0))) m += y;
             return Value::floating(m);
@@ -1831,7 +1833,7 @@ public:
                     if (detail::is_python_only_global(e.name)) {
                         throw NeedsPythonFallback("modul/fungsi khusus Python '" + e.name + "'");
                     }
-                    throw RuntimeError2("Variabel '" + e.name + "' belum didefinisikan", e.line);
+                    throw RuntimeError2("Variabel '" + e.name + "' belum didefinisikan", e.line, e.col);
                 }
                 return owner->vars[e.name];
             }
@@ -1891,20 +1893,30 @@ public:
             case ExprKind::Binary: {
                 Value l = evalExpr(*e.left, env);
                 Value r = evalExpr(*e.right, env);
-                return evalBinaryOp(e.name, l, r, e.line);
+                return evalBinaryOp(e.name, l, r, e.line, e.col);
             }
             case ExprKind::Call: {
+                auto evalArgs = [&](const std::vector<ExprP>& rawArgs) {
+                    std::vector<Value> args;
+                    args.reserve(rawArgs.size());
+                    for (const auto& a : rawArgs) {
+                        if (a->kind == ExprKind::Spread) {
+                            Value sp = evalExpr(*a->left, env);
+                            if (sp.t != VT::List) throw RuntimeError2("Spread argumen ... membutuhkan daftar", a->line, a->col);
+                            for (const auto& it : *sp.list) args.push_back(it);
+                        } else {
+                            args.push_back(evalExpr(*a, env));
+                        }
+                    }
+                    return args;
+                };
                 if (e.left->kind == ExprKind::Member) {
                     Value obj = evalExpr(*e.left->left, env);
-                    std::vector<Value> args;
-                    args.reserve(e.args.size());
-                    for (const auto& a : e.args) args.push_back(evalExpr(*a, env));
+                    auto args = evalArgs(e.args);
                     return evalMethodCall(obj, e.left->name, args, e.line);
                 }
                 Value callee = evalExpr(*e.left, env);
-                std::vector<Value> args;
-                args.reserve(e.args.size());
-                for (const auto& a : e.args) args.push_back(evalExpr(*a, env));
+                auto args = evalArgs(e.args);
                 return callValue(callee, args, e.line);
             }
             case ExprKind::Index: {
