@@ -137,6 +137,20 @@ app.jalankan(8000)
 
 ## Perintah CLI & Modul Bawaan Mohede
 
+### Perintah Super Singkat `jalan.kode` (100% Mandiri C++23 Tanpa Python)
+```powershell
+# Bangun binary mandiri bin\mohede.exe (sekali saja):
+powershell -ExecutionPolicy Bypass -File native_cli\build_cli.ps1
+
+# Jalankan dari terminal PowerShell maupun CMD:
+jalan.kode                                 # otomatis jalankan mohede.toml / utama.mhd / 1 file .mhd / REPL
+jalan.kode examples\09_gaya_kertas_anak.mhd
+jalan.kode periksa utama.mhd --ketat       # cek tipe ketat mandiri (--tanpa-python)
+jalan.kode rapikan .                       # rapikan 4 spasi secara atomik
+jalan.kode build utama.mhd -o app.exe      # bangun .exe mandiri bebas Python & DLL
+jalan.kode versi                           # Mohede 2.2.0 (Native Standalone C++23)
+```
+
 ### Perintah CLI (`mohede.py` / `mohede.bat`)
 ```powershell
 python mohede.py init proyekku --template web              # buat proyek baru (cli/web/api/game)

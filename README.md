@@ -23,7 +23,7 @@ streaming video **HTTP 206 + ETag + Gzip**, 10 modul bawaan zero-`pip` (`Layanan
 
 - Ekstensi file resmi: **`.mhd`** *(kompatibel mundur dengan `.ns`)*
 - Versi: **2.2.0**
-- CLI utama: `python mohede.py` / `.\mohede.bat` / `.\mohede.cmd`
+- CLI utama: `jalan.kode` (`bin/mohede.exe` C++23 mandiri tanpa Python) / `python mohede.py` / `.\mohede.bat` / `.\mohede.cmd`
 - Panduan Agent AI & Roadmap: [`AGENTS.md`](AGENTS.md) & [`ROADMAP_KALAHKAN_PYTHON.md`](ROADMAP_KALAHKAN_PYTHON.md)
 - UI contoh & pesan error: Bahasa Indonesia
 
@@ -57,6 +57,28 @@ Syarat: **Python 3.10+** (proyek ini diuji dengan Python 3.15.2). Tidak ada
 paket yang perlu di-install.
 
 Dari folder proyek (`D:\bahasa_baru`), jalankan:
+
+### Menjalankan Langsung dengan `jalan.kode` (100% Mandiri Tanpa Python)
+
+Cukup ketik **`jalan.kode`** di terminal PowerShell maupun CMD dari folder mana saja (selama `D:\bahasa_baru` ada di Windows `PATH`):
+
+```powershell
+# 1. Bangun binary mandiri bin\mohede.exe sekali saja (C++23 static, 0 DLL, 0 Python):
+powershell -ExecutionPolicy Bypass -File native_cli\build_cli.ps1
+
+# 2. Jalankan langsung dari terminal mana saja:
+jalan.kode examples\09_gaya_kertas_anak.mhd
+jalan.kode examples\08_ketat_pola_native_oop.mhd
+jalan.kode                              # otomatis jalankan entry mohede.toml / utama.mhd / 1 file .mhd / buka REPL
+jalan.kode periksa utama.mhd --ketat    # pemeriksa tipe statis gradual mandiri
+jalan.kode rapikan .                    # formatter 4 spasi atomik mandiri
+jalan.kode build utama.mhd -o app.exe   # kompilasi .exe mandiri bebas Python & bebas DLL
+jalan.kode versi                        # -> Mohede 2.2.0 (Native Standalone C++23)
+```
+
+> **Auto-Fallback Cerdas & `--tanpa-python`:** Seluruh sintaks inti v2.2.0, Gaya Kertas, `cocokkan`, OOP `kelas`/`warisi`/`induk`, multi-file `impor`, `syarat`/`jamin`, `Berkas`, `Waktu`, `JSON`, dan `Kripto.sha256` berjalan **100% di `bin\mohede.exe` tanpa Python**. Jika berkas memakai modul web/DB/game/GUI (`Layanan`, `Tampilan`, `BasisData`, `Permainan`, `Jendela`, `Akal`), `jalan.kode` mendeteksinya **sebelum eksekusi** (0 side-effect ganda) dan meneruskannya ke `mohede.py` — atau gunakan flag `--tanpa-python` untuk menolak fallback secara tegas.
+
+Atau jalankan lewat CLI Python (`mohede.py`):
 
 ```powershell
 python mohede.py run examples\01_dasar.mhd

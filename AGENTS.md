@@ -11,6 +11,7 @@ Dokumen ini otomatis dibaca oleh Agent AI (Antigravity, Claude Code, Codex, Curs
 ## 2. Peta Arsitektur (`D:\bahasa_baru`)
 | Jalur | Peran |
 |---|---|
+| `jalan.kode.cmd`, `native_cli/` (`mohede_*.hpp`, `mohede_main.cpp`, `build_cli.ps1`) → `bin/mohede.exe` | **Toolchain CLI C++23 mandiri v2.2.0** (0 Python, 0 DLL via `-static -pthread`): parser/VM Gaya Kertas, OOP, `cocokkan`, `impor`, `check --ketat`, `rapikan` atomik, `build` `.exe`, REPL, smart entry `jalan.kode`, + auto-fallback statis pra-eksekusi ke `mohede.py` (dapat dimatikan via `--tanpa-python`) |
 | `mohede.py`, `mohede.bat`, `mohede.cmd` | CLI utama: `run`, `dev`, `build`, `bench`, `check`, `repl`, `init` (+`mohede.toml`), `paket`, `tambah`, `lepas`, `rekam`, `putar`, `lsp`, `fmt`, `uji`, `version` |
 | `mohede/__init__.py` | Versi resmi (`__version__`) |
 | `mohede/lexer.py` | Tokenizer dwibahasa (kata kunci utama Bahasa Indonesia + alias Inggris), raw/multi-line string |
@@ -32,7 +33,7 @@ Dokumen ini otomatis dibaca oleh Agent AI (Antigravity, Claude Code, Codex, Curs
 | `mohede/stdlib_game.py` | `Permainan` 2D desktop (tkinter Canvas + mode headless `MOHEDE_HEADLESS=1`) |
 | `vscode-mohede/` | Ekstensi VS Code resmi (`mohede.mohede`): `package.json`, `extension.js` (Real-Time Diagnostics + IntelliSense/Hover/Signature Help), `languageData.js`, `syntaxes/mohede.tmLanguage.json`, `snippets/mohede.json`, `images/*`, `README.md`, `CHANGELOG.md` |
 | `examples/*.mhd` | Contoh program terverifikasi |
-| `tests/` | Suite unit test (`test_nusascript.py`, `test_v2.py`, `test_v3.py`, `test_v4.py`, `test_v5.py`, `test_v11.py`, `test_v20.py`, `test_v201.py`) |
+| `tests/` | Suite unit test (`test_nusascript.py`, `test_v2.py`, `test_v3.py`, `test_v4.py`, `test_v5.py`, `test_v11.py`, `test_v20.py`, `test_v201.py`, `test_v210.py`, `test_v220.py`, `test_native_cli.py`) |
 | `nusascript/`, `nusa.py` | Wrapper kompatibilitas tipis (jangan edit logika di sini; semua logika di `mohede/`) |
 
 ## 3. Aturan Keras (Non-Negotiable)
