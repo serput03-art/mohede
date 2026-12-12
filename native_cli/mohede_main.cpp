@@ -105,8 +105,6 @@ std::optional<fs::path> locate_mohede_py(const fs::path& exeDir) {
     if (fs::is_regular_file(c1, ec)) return fs::weakly_canonical(c1, ec);
     fs::path c2 = exeDir.parent_path() / "mohede.py";
     if (fs::is_regular_file(c2, ec)) return fs::weakly_canonical(c2, ec);
-    fs::path c3 = fs::current_path() / "mohede.py";
-    if (fs::is_regular_file(c3, ec)) return fs::weakly_canonical(c3, ec);
     return std::nullopt;
 }
 
@@ -535,11 +533,11 @@ int main(int argc, char** argv) {
         }
         // Jika pengguna eksplisit meminta --dump-ast atau --native (transpiler Python), teruskan
         for (const auto& fl : extra) {
-            if (fl == "--dump-ast") {
+            if (fl == "--dump-ast" || fl == "--native") {
                 std::vector<std::string> pyArgs = {"run"};
                 for (const auto& x : extra) pyArgs.push_back(x);
                 pyArgs.push_back(file);
-                return exec_python_fallback(exeDir, pyArgs, noPython, "flag --dump-ast");
+                return exec_python_fallback(exeDir, pyArgs, noPython, "flag " + fl);
             }
         }
         return run_file(u8path_mohede(file), exeDir, noPython, extra);

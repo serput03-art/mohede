@@ -230,7 +230,7 @@ struct Program {
 // Runtime Value & OOP Structures
 // ---------------------------------------------------------------------
 enum class VT {
-    Null, Int, Float, Bool, Str, List, Map, Func, Native, Class, Instance, Module
+    Null, Int, Float, Bool, Str, List, Map, Func, Native, Class, Instance, Module, Super
 };
 
 struct Value {
@@ -280,6 +280,10 @@ struct Value {
     }
     static Value moduleOf(std::shared_ptr<ModuleObj> m) {
         Value x; x.t = VT::Module; x.mod = std::move(m);
+        return x;
+    }
+    static Value superOf(std::shared_ptr<InstanceObj> obj, std::shared_ptr<ClassObj> parentCls) {
+        Value x; x.t = VT::Super; x.inst = std::move(obj); x.cls = std::move(parentCls);
         return x;
     }
     bool isNumber() const { return t == VT::Int || t == VT::Float; }

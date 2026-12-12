@@ -191,7 +191,7 @@ private:
         auto cur = sub;
         int guard = 0;
         while (cur && guard++ < 64) {
-            if (cur == target || cur->name == target->name) return true;
+            if (cur == target) return true;
             cur = cur->parentInfo ? cur->parentInfo : lookupClass(cur->parentName);
         }
         return false;

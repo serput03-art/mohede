@@ -1575,9 +1575,10 @@ private:
         while (i < toks_.size() && toks_[i].type == TT::Newline) ++i;
         if (i >= toks_.size()) return false;
         TT t1 = toks_[i].type;
-        if (t1 == TT::Rbrace) return true;
+        if (t1 == TT::Rbrace) return false;
         if (t1 == TT::Spread) return true;
-        if (t1 == TT::Str || t1 == TT::Ident || isKeywordToken(t1)) {
+        if (t1 == TT::Str || t1 == TT::Int || t1 == TT::Float ||
+            t1 == TT::Ident || isKeywordToken(t1)) {
             size_t j = i + 1;
             while (j < toks_.size() && toks_[j].type == TT::Newline) ++j;
             if (j < toks_.size() && toks_[j].type == TT::Colon) return true;
@@ -1910,6 +1911,12 @@ private:
                             advance();
                             auto ke = std::make_shared<Expr>();
                             ke->kind = ExprKind::NumInt; ke->i = kt.i;
+                            ke->line = kt.line; ke->col = kt.col;
+                            keyExpr = ke;
+                        } else if (check(TT::Float)) {
+                            advance();
+                            auto ke = std::make_shared<Expr>();
+                            ke->kind = ExprKind::NumFloat; ke->d = kt.d;
                             ke->line = kt.line; ke->col = kt.col;
                             keyExpr = ke;
                         } else {

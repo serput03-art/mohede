@@ -114,17 +114,38 @@ inline double peak_memory_mb() {
 // ---------------------------------------------------------------------
 // Resolusi impor / gunakan (paritas mohede/module_resolver.py)
 // ---------------------------------------------------------------------
+inline std::string strip_toml_inline_comment(const std::string& s) {
+    char q = 0;
+    for (size_t i = 0; i < s.size(); ++i) {
+        char c = s[i];
+        if (q) {
+            if (c == '\\' && q == '"' && i + 1 < s.size()) { ++i; continue; }
+            if (c == q) q = 0;
+        } else {
+            if (c == '"' || c == '\'') q = c;
+            else if (c == '#') return s.substr(0, i);
+        }
+    }
+    return s;
+}
+
 inline std::optional<std::string> parse_toml_entry(const fs::path& tomlPath) {
     if (!fs::is_regular_file(tomlPath)) return std::nullopt;
     std::ifstream f(tomlPath, std::ios::binary);
     if (!f) return std::nullopt;
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    std::string raw = ss.str();
+    strip_utf8_bom(raw);
+    raw = normalize_newlines(raw);
+    std::istringstream iss(raw);
     std::string line;
     bool inProyek = false;
-    while (std::getline(f, line)) {
-        std::string t = trim_str(line);
-        if (t.empty() || t[0] == '#') continue;
-        if (t.front() == '[') {
-            inProyek = (t == "[proyek]");
+    while (std::getline(iss, line)) {
+        std::string t = trim_str(strip_toml_inline_comment(line));
+        if (t.empty()) continue;
+        if (t.front() == '[' && t.back() == ']') {
+            inProyek = (trim_str(t.substr(1, t.size() - 2)) == "proyek");
             continue;
         }
         if (inProyek) {
@@ -162,11 +183,16 @@ inline std::optional<fs::path> resolve_import_path(const std::string& raw, const
     if (rel.is_absolute()) {
         direct.push_back(rel);
     } else {
-        direct.push_back(baseDir / rel);
-        if (!rel.has_extension()) {
-            direct.push_back(baseDir / u8path_mohede(raw + ".mhd"));
-            direct.push_back(baseDir / u8path_mohede(raw + ".ns"));
-        }
+        auto addFrom = [&](const fs::path& root) {
+            direct.push_back(root / rel);
+            if (!rel.has_extension()) {
+                direct.push_back(root / u8path_mohede(raw + ".mhd"));
+                direct.push_back(root / u8path_mohede(raw + ".ns"));
+            }
+        };
+        addFrom(baseDir);
+        fs::path cwd = fs::current_path();
+        if (cwd != baseDir) addFrom(cwd);
     }
     for (const auto& c : direct) {
         std::error_code ec;
@@ -175,22 +201,30 @@ inline std::optional<fs::path> resolve_import_path(const std::string& raw, const
             if (auto r = resolve_package_dir(c, path_to_u8(c.filename()))) return r;
         }
     }
-    // Cari di paket_mohede/ dan paket/ naik dari baseDir
-    fs::path cur = baseDir;
-    for (int depth = 0; depth < 8; ++depth) {
-        for (const char* folder : {"paket_mohede", "paket"}) {
-            fs::path pdir = cur / folder / rel;
-            std::error_code ec;
-            if (fs::is_regular_file(pdir, ec)) return fs::weakly_canonical(pdir, ec);
-            if (fs::is_regular_file(cur / folder / u8path_mohede(raw + ".mhd"), ec)) {
-                return fs::weakly_canonical(cur / folder / u8path_mohede(raw + ".mhd"), ec);
+    // Cari di paket_mohede/ dan paket/ naik dari baseDir lalu dari CWD
+    auto searchPkgUp = [&](fs::path startDir) -> std::optional<fs::path> {
+        fs::path cur = std::move(startDir);
+        for (int depth = 0; depth < 8; ++depth) {
+            for (const char* folder : {"paket_mohede", "paket"}) {
+                fs::path pdir = cur / folder / rel;
+                std::error_code ec;
+                if (fs::is_regular_file(pdir, ec)) return fs::weakly_canonical(pdir, ec);
+                if (fs::is_regular_file(cur / folder / u8path_mohede(raw + ".mhd"), ec)) {
+                    return fs::weakly_canonical(cur / folder / u8path_mohede(raw + ".mhd"), ec);
+                }
+                if (fs::is_directory(pdir, ec)) {
+                    if (auto r = resolve_package_dir(pdir, raw)) return r;
+                }
             }
-            if (fs::is_directory(pdir, ec)) {
-                if (auto r = resolve_package_dir(pdir, raw)) return r;
-            }
+            if (!cur.has_parent_path() || cur.parent_path() == cur) break;
+            cur = cur.parent_path();
         }
-        if (!cur.has_parent_path() || cur.parent_path() == cur) break;
-        cur = cur.parent_path();
+        return std::nullopt;
+    };
+    if (auto r = searchPkgUp(baseDir)) return r;
+    fs::path cwd = fs::current_path();
+    if (cwd != baseDir) {
+        if (auto r = searchPkgUp(cwd)) return r;
     }
     return std::nullopt;
 }
@@ -544,13 +578,18 @@ inline std::string base64_encode(const std::string& in) {
 }
 
 inline std::string base64_decode(const std::string& in) {
-    static const std::string B = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::vector<int> T(256, -1);
-    for (int i = 0; i < 64; ++i) T[static_cast<unsigned char>(B[i])] = i;
+    static const std::vector<int> T = [] {
+        std::vector<int> t(256, -1);
+        const char* B = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        for (int i = 0; i < 64; ++i) t[static_cast<unsigned char>(B[i])] = i;
+        return t;
+    }();
     std::string out;
     int val = 0, valb = -8;
     for (unsigned char c : in) {
-        if (T[c] == -1) break;
+        if (std::isspace(c)) continue;
+        if (c == '=') break;
+        if (T[c] == -1) throw RuntimeError2("Input Base64 tidak valid", 0);
         val = (val << 6) + T[c];
         valb += 6;
         if (valb >= 0) {
@@ -861,6 +900,7 @@ public:
             case VT::Class: return "class";
             case VT::Instance: return v.inst->cls->name;
             case VT::Module: return "module";
+            case VT::Super: return "super";
         }
         return "unknown";
     }
@@ -924,6 +964,7 @@ public:
             case VT::Class: return "<kelas " + v.cls->name + ">";
             case VT::Instance: return "<" + v.inst->cls->name + ">";
             case VT::Module: return "<modul " + v.mod->name + ">";
+            case VT::Super: return "<induk>";
         }
         return "";
     }
@@ -1357,14 +1398,9 @@ public:
             callEnv->vars["this"] = Value::instanceOf(effSelf);
             callEnv->vars["self"] = Value::instanceOf(effSelf);
             if (effOwner && effOwner->parent) {
-                // Proxy induk disimpan sebagai ModuleObj khusus bertanda
-                auto superMod = std::make_shared<ModuleObj>();
-                superMod->name = "__induk__";
-                superMod->env = Environment::makeChild(nullptr);
-                superMod->env->vars["__inst__"] = Value::instanceOf(effSelf);
-                superMod->env->vars["__parent__"] = Value::classOf(effOwner->parent);
-                callEnv->vars["induk"] = Value::moduleOf(superMod);
-                callEnv->vars["super"] = Value::moduleOf(superMod);
+                Value sp = Value::superOf(effSelf, effOwner->parent);
+                callEnv->vars["induk"] = sp;
+                callEnv->vars["super"] = sp;
             }
         }
         for (size_t k = 0; k < fn->params.size(); ++k) {
@@ -1409,15 +1445,13 @@ public:
 
     Value evalMethodCall(Value obj, const std::string& mname,
                          std::vector<Value>& args, int line) {
+        if (obj.t == VT::Super) {
+            if (!obj.cls) throw RuntimeError2("Kelas ini tidak memiliki induk", line);
+            auto res = obj.cls->lookupMethod(mname, obj.cls);
+            if (!res.first) throw RuntimeError2("Metode induk '" + mname + "' tidak ditemukan", line);
+            return callUserFunc(res.first, args, line, obj.inst, res.second);
+        }
         if (obj.t == VT::Module) {
-            // Proxy `induk.metode(...)`
-            if (obj.mod->name == "__induk__") {
-                auto inst = obj.mod->env->vars["__inst__"].inst;
-                auto pcls = obj.mod->env->vars["__parent__"].cls;
-                auto res = pcls->lookupMethod(mname, pcls);
-                if (!res.first) throw RuntimeError2("Metode induk '" + mname + "' tidak ditemukan", line);
-                return callUserFunc(res.first, args, line, inst, res.second);
-            }
             auto it = obj.mod->env->vars.find(mname);
             if (it == obj.mod->env->vars.end()) {
                 // Cek fallback method parsial
@@ -1726,11 +1760,16 @@ public:
             return Value::floating(m);
         }
         if (op == "**") {
-            if (!l.isNumber() || !r.isNumber()) throw RuntimeError2("Pangkat membutuhkan angka", line);
+            if (!l.isNumber() || !r.isNumber()) throw RuntimeError2("Pangkat membutuhkan angka", line, col);
             if (l.t == VT::Int && r.t == VT::Int && r.i >= 0) {
-                long long out = 1, base = l.i, exp = r.i;
-                while (exp > 0) { if (exp & 1) out *= base; base *= base; exp >>= 1; }
-                return Value::integer(out);
+                uint64_t out = 1, base = static_cast<uint64_t>(l.i);
+                long long exp = r.i;
+                while (exp > 0) {
+                    if (exp & 1) out *= base;
+                    exp >>= 1;
+                    if (exp > 0) base *= base;
+                }
+                return Value::integer(static_cast<long long>(out));
             }
             return Value::floating(std::pow(toDouble(l, line), toDouble(r, line)));
         }
@@ -1961,6 +2000,17 @@ public:
                     }
                     throw RuntimeError2("Properti '" + e.name + "' tidak ditemukan pada kelas '" + obj.inst->cls->name + "'", e.line);
                 }
+                if (obj.t == VT::Super) {
+                    if (!obj.cls) throw RuntimeError2("Kelas ini tidak memiliki induk", e.line, e.col);
+                    auto res = obj.cls->lookupMethod(e.name, obj.cls);
+                    if (res.first) {
+                        auto bound = std::make_shared<UserFunction>(*res.first);
+                        bound->boundSelf = obj.inst;
+                        bound->ownerClass = res.second;
+                        return Value::funcOf(bound);
+                    }
+                    throw RuntimeError2("Metode induk '" + e.name + "' tidak ditemukan", e.line, e.col);
+                }
                 if (obj.t == VT::Module) {
                     auto it = obj.mod->env->vars.find(e.name);
                     if (it != obj.mod->env->vars.end()) return it->second;
@@ -2163,24 +2213,47 @@ public:
             const auto& v = args[0];
             if (v.t == VT::Int) return v;
             if (v.t == VT::Float) return Value::integer(static_cast<long long>(v.d));
-            if (v.t == VT::Bool) return Value::integer(v.b ? 1 : 0);
             if (v.t == VT::Str) {
-                try { return Value::integer(std::stoll(trim_str(v.s))); }
-                catch (...) { throw RuntimeError2("Tidak dapat mengonversi ke int: " + v.s, ln); }
+                std::string raw = trim_str(v.s);
+                std::string cleaned;
+                for (char c : raw) if (c != '_') cleaned += c;
+                if (cleaned.empty()) throw RuntimeError2("Tidak dapat mengubah string '" + v.s + "' menjadi int", ln);
+                try {
+                    size_t pos = 0;
+                    if (cleaned.find('.') == std::string::npos &&
+                        cleaned.find('e') == std::string::npos &&
+                        cleaned.find('E') == std::string::npos) {
+                        long long iv = std::stoll(cleaned, &pos);
+                        if (pos == cleaned.size()) return Value::integer(iv);
+                    }
+                    pos = 0;
+                    double dv = std::stod(cleaned, &pos);
+                    if (pos == cleaned.size() && std::isfinite(dv)) {
+                        return Value::integer(static_cast<long long>(dv));
+                    }
+                } catch (...) {}
+                throw RuntimeError2("Tidak dapat mengubah string '" + v.s + "' menjadi int", ln);
             }
-            throw RuntimeError2("int() tidak mendukung tipe " + typeName(v), ln);
+            throw RuntimeError2("int tidak dapat mengubah " + typeName(v), ln);
         });
         addFn({"float"}, [](std::vector<Value>& args, int ln) -> Value {
             if (args.size() != 1) throw RuntimeError2("float() butuh 1 argumen", ln);
             const auto& v = args[0];
             if (v.t == VT::Float) return v;
             if (v.t == VT::Int) return Value::floating(static_cast<double>(v.i));
-            if (v.t == VT::Bool) return Value::floating(v.b ? 1.0 : 0.0);
             if (v.t == VT::Str) {
-                try { return Value::floating(std::stod(trim_str(v.s))); }
-                catch (...) { throw RuntimeError2("Tidak dapat mengonversi ke float: " + v.s, ln); }
+                std::string raw = trim_str(v.s);
+                std::string cleaned;
+                for (char c : raw) if (c != '_') cleaned += c;
+                if (cleaned.empty()) throw RuntimeError2("Tidak dapat mengubah string '" + v.s + "' menjadi float", ln);
+                try {
+                    size_t pos = 0;
+                    double dv = std::stod(cleaned, &pos);
+                    if (pos == cleaned.size()) return Value::floating(dv);
+                } catch (...) {}
+                throw RuntimeError2("Tidak dapat mengubah string '" + v.s + "' menjadi float", ln);
             }
-            throw RuntimeError2("float() tidak mendukung tipe " + typeName(v), ln);
+            throw RuntimeError2("float tidak dapat mengubah " + typeName(v), ln);
         });
         addFn({"bool"}, [](std::vector<Value>& args, int ln) -> Value {
             if (args.size() != 1) throw RuntimeError2("bool() butuh 1 argumen", ln);
@@ -2385,6 +2458,8 @@ public:
         addM(berkasEnv, {"tambahTeks", "appendText"}, [](std::vector<Value>& args, int ln) -> Value {
             if (args.size() != 2) throw RuntimeError2("Berkas.tambahTeks() butuh path dan isi", ln);
             fs::path p = u8path_mohede(activeVM()->stringifyFlat(args[0]));
+            std::error_code ec;
+            if (p.has_parent_path()) fs::create_directories(p.parent_path(), ec);
             std::ofstream f(p, std::ios::binary | std::ios::app);
             if (!f) throw RuntimeError2("Gagal membuka berkas: " + path_to_u8(p), ln);
             f << activeVM()->stringifyFlat(args[1]);
@@ -2410,8 +2485,11 @@ public:
         });
         addM(berkasEnv, {"hapus", "remove", "delete"}, [](std::vector<Value>& args, int ln) -> Value {
             if (args.size() != 1) throw RuntimeError2("Berkas.hapus() butuh path", ln);
+            fs::path p = u8path_mohede(activeVM()->stringifyFlat(args[0]));
             std::error_code ec;
-            return Value::boolean(fs::remove(u8path_mohede(activeVM()->stringifyFlat(args[0])), ec));
+            if (!fs::exists(p, ec)) throw RuntimeError2("File tidak ditemukan: '" + path_to_u8(p) + "'", ln);
+            if (!fs::remove(p, ec) || ec) throw RuntimeError2("Gagal menghapus '" + path_to_u8(p) + "'", ln);
+            return Value::boolean(true);
         });
         addM(berkasEnv, {"daftarFile", "listFiles", "daftar"}, [](std::vector<Value>& args, int ln) -> Value {
             fs::path dir = args.empty() ? fs::current_path() : u8path_mohede(activeVM()->stringifyFlat(args[0]));
@@ -2433,7 +2511,7 @@ public:
             if (args.empty()) throw RuntimeError2("Berkas.env() butuh nama variabel", ln);
             const char* v = std::getenv(activeVM()->stringifyFlat(args[0]).c_str());
             if (v) return Value::str(v);
-            return args.size() >= 2 ? args[1] : Value::null();
+            return args.size() >= 2 ? Value::str(activeVM()->stringifyFlat(args[1])) : Value::str("");
         });
         addM(berkasEnv, {"direktoriKerja", "currentDir"}, [](std::vector<Value>&, int) -> Value {
             return Value::str(path_to_u8(fs::current_path()));

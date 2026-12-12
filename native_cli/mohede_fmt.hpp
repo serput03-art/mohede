@@ -389,7 +389,18 @@ inline int run_format_command(const fs::path& target, bool cekOnly) {
                 std::cout << "Perlu diformat: " << path_to_u8(item.fp) << "\n";
             } else {
                 std::ofstream out(item.fp, std::ios::binary);
+                if (!out) {
+                    std::cerr << "Error: gagal membuka berkas untuk menulis: "
+                              << path_to_u8(item.fp) << "\n";
+                    return 1;
+                }
                 out << item.formatted;
+                out.flush();
+                if (!out.good()) {
+                    std::cerr << "Error: gagal menulis hasil format ke: "
+                              << path_to_u8(item.fp) << "\n";
+                    return 1;
+                }
                 std::cout << "Diformat: " << path_to_u8(item.fp) << "\n";
             }
         }

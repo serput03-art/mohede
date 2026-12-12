@@ -385,6 +385,237 @@ class TestNativeCliDanJalanKode(unittest.TestCase):
             self.assertEqual(r_repl.returncode, 0, r_repl.stderr)
             self.assertIn("3", r_repl.stdout)
 
+    # 8. Keamanan CWE-426: binary standalone tidak boleh mengeksekusi mohede.py dari CWD
+    def test_cwe426_standalone_tidak_eksekusi_mohede_py_di_cwd(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            solo_dir = base / "solo_dist" / "bin"
+            solo_dir.mkdir(parents=True)
+            solo_exe = solo_dir / "mohede.exe"
+            shutil.copy2(BIN_EXE, solo_exe)
+
+            untrusted = base / "untrusted_cwd"
+            untrusted.mkdir()
+            marker = untrusted / "HIJACKED.txt"
+            (untrusted / "mohede.py").write_text(
+                f"from pathlib import Path\nPath({str(marker)!r}).write_text('pwned', encoding='utf-8')\n",
+                encoding="utf-8",
+            )
+            script = untrusted / "pakai_db.mhd"
+            script.write_text('buat db = BasisData.buka(":memory:")\ndb.tutup()\n', encoding="utf-8")
+
+            proc = subprocess.run(
+                [str(solo_exe), "run", str(script)],
+                cwd=str(untrusted), capture_output=True, text=True, encoding="utf-8", timeout=30,
+            )
+            self.assertNotEqual(proc.returncode, 0, "Standalone mohede.exe harus menolak tanpa mohede.py resmi")
+            self.assertFalse(marker.exists(), "CWE-426: mohede.exe mengeksekusi mohede.py dari CWD!")
+
+    # 9. Matriks paritas penuh 3-mesin: Python interpreter == C++ VM == C++ build .exe
+    def test_matriks_paritas_vm_build_dan_python(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            norm_json = base / "data.json"
+            norm_json.write_text('{"k": 7, "k": 9}', encoding="utf-8")
+            bom_json = base / "bom.json"
+            bom_json.write_bytes(b'\xef\xbb\xbf{"k": 7, "k": 9}')
+            sub_log = base / "nested" / "sub" / "catatan.txt"
+            missing_f = base / "tidak_ada_sama_sekali.txt"
+
+            code = f'''
+// 1. Block-scope shadowing
+buat x = 10
+jika benar {{
+    tulis "shadow1", x
+    buat x = 20
+    tulis "shadow2", x
+}}
+tulis "shadow3", x
+
+// 2. ++/-- pada string harus error (tertangkap coba/tangkap)
+buat s = "halo"
+coba {{
+    s++
+    tulis "GAGAL_INC"
+}} tangkap e {{
+    tulis "INC_ERR_OK"
+}}
+
+// 3. Arity error & missing key/field harus tertangkap coba/tangkap (bukan crash std::out_of_range)
+coba {{
+    akar()
+    tulis "GAGAL_AKAR"
+}} tangkap e {{
+    tulis "AKAR_ERR_OK"
+}}
+
+buat mp = {{ a: 1, b: 2 }}
+tulis "get", mp.get("a", 0), mp.get("z", 99), mp.contains("b"), mp.len()
+coba {{
+    buat v = mp.hilang
+    tulis "GAGAL_MAP_DOT", v
+}} tangkap e {{
+    tulis "MAP_DOT_ERR_OK"
+}}
+coba {{
+    buat v = mp["hilang"]
+    tulis "GAGAL_MAP_IDX", v
+}} tangkap e {{
+    tulis "MAP_IDX_ERR_OK"
+}}
+
+// 4. Runtime type check & const redeclaration
+coba {{
+    buat n: bulat = "salah"
+    tulis "GAGAL_TYPE", n
+}} tangkap e {{
+    tulis "TYPE_ERR_OK"
+}}
+coba {{
+    tetap C1 = 1
+    C1 = 2
+    tulis "GAGAL_CONST"
+}} tangkap e {{
+    tulis "CONST_ERR_OK"
+}}
+
+// 5. Koleksi, string, & builtin parity
+buat xs = [3, 1, 2]
+tulis "push", xs.push(4)
+tulis "pop0", xs.pop(0), xs
+tulis "urut", xs.urut(n => -n)
+tulis "join", xs.join()
+tulis "lmeta", xs.contains(2), xs.index(4), xs.irisan(0, 2), xs.jumlah(), xs.len()
+
+buat kata = "  satu   dua  tiga "
+tulis "str", kata.trim().split(), kata.trim().startswith("satu"), kata.trim().endswith("tiga"), kata.contains("dua"), kata.len()
+tulis "b_str", upper("ab"), lower("CD"), trim(" hi "), split("a b"), join(["x", "y"], "-")
+tulis "b_math", minimum(9, 2, 5), maksimum(9, 2, 5), tip(123), 2 ** 62
+assert(benar, "ok")
+tulis "int_ok", int(" 1_000 "), int("3.9")
+coba {{
+    tulis int("12abc")
+}} tangkap e {{
+    tulis "INT_STR_ERR_OK"
+}}
+coba {{
+    tulis int(benar)
+}} tangkap e {{
+    tulis "INT_BOOL_ERR_OK"
+}}
+
+// 6. Parser looksLikeMapLiteral: lambda blok kosong & map ber-kunci angka di cocokkan
+buat kosongFn = a => {{}}
+tulis "empty_lambda", kosongFn(1)
+buat mAngka = cocokkan 1 {{
+    pola 1 => {{ 1: "satu" }}
+    lainnya => {{}}
+}}
+tulis "map_num_key", mAngka[1]
+
+// 7. induk sebagai bound method value
+kelas Dasar {{
+    tugas salam() {{ kembalikan "halo-dasar" }}
+}}
+kelas Turunan warisi Dasar {{
+    tugas ujiInduk() {{
+        buat fnS = induk.salam
+        kembalikan fnS() + "!"
+    }}
+}}
+buat tr = Turunan()
+tulis "induk_val", tr.ujiInduk()
+
+// 8. JSON duplicate key, surrogate pair, & Berkas parity
+buat j1 = JSON.urai("{{\\"a\\": 1, \\"a\\": 2, \\"e\\": \\"\\\\uD83D\\\\uDE00\\"}}")
+tulis "json_dup", j1.a, panjang(j1.e)
+buat jb = Berkas.bacaJSON({str(norm_json).replace(chr(92), "/")!r})
+tulis "norm_json", jb.k
+tulis "env_empty", Berkas.env("MOHEDE_ENV_TIDAK_ADA_XYZ_999") == ""
+Berkas.tambahTeks({str(sub_log).replace(chr(92), "/")!r}, "baris1")
+tulis "tambah_ok", Berkas.baca({str(sub_log).replace(chr(92), "/")!r})
+coba {{
+    Berkas.hapus({str(missing_f).replace(chr(92), "/")!r})
+    tulis "GAGAL_HAPUS"
+}} tangkap e {{
+    tulis "HAPUS_ERR_OK"
+}}
+'''
+            src = base / "matriks.mhd"
+            src.write_text(code, encoding="utf-8")
+
+            py_res = self._run_py_interpret(src, cwd=base)
+            self.assertEqual(py_res.returncode, 0, py_res.stderr)
+
+            if sub_log.exists():
+                sub_log.unlink()
+            vm_res = self._run_native("run", "--tanpa-python", str(src), cwd=base)
+            self.assertEqual(vm_res.returncode, 0, vm_res.stderr)
+            self.assertEqual(vm_res.stdout, py_res.stdout, "Selisih VM C++ vs Python interpreter")
+
+            if sub_log.exists():
+                sub_log.unlink()
+            out_exe = base / "matriks.exe"
+            bld = self._run_native("build", "--tanpa-python", str(src), "-o", str(out_exe), cwd=base, timeout=120)
+            self.assertEqual(bld.returncode, 0, bld.stdout + bld.stderr)
+            exe_res = subprocess.run([str(out_exe)], cwd=str(base), capture_output=True, text=True, encoding="utf-8", timeout=60)
+            self.assertEqual(exe_res.returncode, 0, exe_res.stderr)
+            self.assertEqual(exe_res.stdout, py_res.stdout, "Selisih built .exe vs Python interpreter")
+
+            # Verifikasi BOM pada Berkas.bacaJSON ditangani bersih oleh C++ VM & build .exe
+            bom_src = base / "bom_uji.mhd"
+            bom_src.write_text(f'tulis Berkas.bacaJSON({str(bom_json).replace(chr(92), "/")!r}).k\n', encoding="utf-8")
+            r_bvm = self._run_native("run", "--tanpa-python", str(bom_src), cwd=base)
+            self.assertEqual(r_bvm.returncode, 0, r_bvm.stderr)
+            self.assertEqual(r_bvm.stdout.splitlines(), ["9"])
+            bom_exe = base / "bom_uji.exe"
+            r_bb = self._run_native("build", "--tanpa-python", str(bom_src), "-o", str(bom_exe), cwd=base, timeout=120)
+            self.assertEqual(r_bb.returncode, 0, r_bb.stderr)
+            r_be = subprocess.run([str(bom_exe)], cwd=str(base), capture_output=True, text=True, encoding="utf-8", timeout=60)
+            self.assertEqual(r_be.returncode, 0, r_be.stderr)
+            self.assertEqual(r_be.stdout.splitlines(), ["9"])
+
+    # 10. Perbaikan edge case: same-named class beda modul di --ketat, mohede.toml BOM+komentar, & --native flag
+    def test_perbaikan_checker_toml_dan_cli_edge_cases(self):
+        env = _env_with_root_on_path()
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+
+            # (a) Dua modul punya kelas bernama sama ("Item") -> M1.Item != M2.Item
+            (base / "m1.mhd").write_text("kelas Item {\n    buat x: bulat = 1\n}\n", encoding="utf-8")
+            (base / "m2.mhd").write_text("kelas Item {\n    buat y: teks = \"a\"\n}\n", encoding="utf-8")
+            main_cls = base / "uji_cls.mhd"
+            main_cls.write_text(
+                'impor "m1.mhd" sebagai M1\n'
+                'impor "m2.mhd" sebagai M2\n'
+                'buat a: M1.Item = M2.Item()\n',
+                encoding="utf-8",
+            )
+            chk = self._run_native("check", "--ketat", "--tanpa-python", str(main_cls), cwd=base)
+            self.assertNotEqual(chk.returncode, 0, "M1.Item dan M2.Item dari modul berbeda tidak boleh dianggap sama!")
+
+            # (b) mohede.toml dengan UTF-8 BOM + komentar inline
+            d_bom = base / "proj_bom_toml"
+            d_bom.mkdir()
+            (d_bom / "mohede.toml").write_bytes(
+                b'\xef\xbb\xbf[proyek] # header\r\nentry = "mulai.mhd" # komentar\r\n'
+            )
+            (d_bom / "mulai.mhd").write_text('tulis "TOML_BOM_OK"\n', encoding="utf-8")
+            (d_bom / "lain.mhd").write_text('tulis "SALAH"\n', encoding="utf-8")
+            r_bom = subprocess.run(
+                ["cmd", "/c", "jalan.kode --tanpa-python"],
+                cwd=str(d_bom), env=env, capture_output=True, text=True, encoding="utf-8", timeout=30,
+            )
+            self.assertEqual(r_bom.returncode, 0, r_bom.stdout + r_bom.stderr)
+            self.assertEqual(r_bom.stdout.splitlines(), ["TOML_BOM_OK"])
+
+            # (c) --native pada run harus meneruskan ke transpiler Python (ditolak bersih bila --tanpa-python)
+            p_simple = base / "halo.mhd"
+            p_simple.write_text('tulis "halo"\n', encoding="utf-8")
+            r_nat = self._run_native("run", "--native", "--tanpa-python", str(p_simple), cwd=base)
+            self.assertNotEqual(r_nat.returncode, 0, "--native dengan --tanpa-python harus ditolak bersih, bukan diam-diam diabaikan")
+            self.assertIn("--tanpa-python", r_nat.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
