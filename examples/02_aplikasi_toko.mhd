@@ -1,0 +1,124 @@
+// ============================================================
+// 02_aplikasi_toko.mhd — Kerangka aplikasi kasir (Bahasa Indonesia)
+// Memakai: impor modul, komponen dengan state, daftar-peta,
+// tugas bisnis, percabangan, perulangan, dan interpolasi teks.
+// Jalankan: python nusa.py run examples/02_aplikasi_toko.mhd
+// ============================================================
+
+impor "helper_diskon.mhd" sebagai Diskon
+
+// ---------- Data aplikasi (daftar berisi peta) ----------
+buat PRODUK = [
+    { nama: "Kopi Arabika 1kg", harga: 95000, stok: 25 },
+    { nama: "Teh Melati",       harga: 45000, stok: 40 },
+    { nama: "Gula Pasir 1kg",   harga: 18000, stok: 8 },
+    { nama: "Susu Bubuk",       harga: 65000, stok: 0 }
+]
+
+// ---------- Komponen keranjang belanja ----------
+komponen Keranjang {
+    buat items = []
+
+    tugas tambah(nama, harga, jumlah) {
+        items.push({ nama, harga, jumlah })
+    }
+
+    tugas subtotal() {
+        buat total = 0
+        untuk setiap item dari items {
+            total += item.harga * item.jumlah
+        }
+        kembalikan total
+    }
+
+    tugas jumlahItem() {
+        kembalikan panjang(items)
+    }
+
+    tugas kosongkan() {
+        items = []
+    }
+}
+
+// ---------- Logika bisnis ----------
+tugas cariProduk(namaDicari) {
+    untuk setiap produk dari PRODUK {
+        jika produk.nama == namaDicari {
+            kembalikan produk
+        }
+    }
+    kembalikan kosong
+}
+
+tugas beli(namaProduk, jumlah, isMember) {
+    buat produk = cariProduk(namaProduk)
+    jika produk == kosong {
+        cetak("Produk '${namaProduk}' tidak ditemukan.")
+        kembalikan salah
+    }
+    jika jumlah > produk.stok {
+        cetak("Stok ${namaProduk} tidak cukup (tersisa ${produk.stok}).")
+        kembalikan salah
+    }
+    produk.stok -= jumlah
+    Keranjang.tambah(produk.nama, produk.harga, jumlah)
+    cetak("Ditambahkan: ${produk.nama} x${jumlah}")
+    kembalikan benar
+}
+
+tugas tampilkanInventaris(judul) {
+    cetak(judul)
+    untuk setiap produk dari PRODUK {
+        buat status = "tersedia"
+        jika produk.stok == 0 {
+            status = "HABIS"
+        }
+        cetak("  - ${produk.nama}: Rp${Diskon.formatRupiah(produk.harga)} " +
+              "(stok ${produk.stok}, ${status})")
+    }
+}
+
+// ---------- Alur aplikasi ----------
+cetak("=" * 44)
+cetak("TOKO MOHEDE — APLIKASI KASIR")
+cetak("=" * 44)
+
+tampilkanInventaris("Inventaris awal:")
+
+cetak("\nTransaksi pelanggan member:")
+beli("Kopi Arabika 1kg", 2, benar)
+beli("Teh Melati", 2, benar)
+beli("Gula Pasir 1kg", 3, benar)
+beli("Susu Bubuk", 1, benar)          // stok habis -> ditolak
+beli("Produk Gaib", 1, benar)         // tidak ada -> ditolak
+
+buat subtotal = Keranjang.subtotal()
+buat diskon = Diskon.hitungDiskon(subtotal, benar)
+buat setelahDiskon = subtotal - diskon
+buat totalBayar = Diskon.hargaSetelahPajak(setelahDiskon)
+buat pajak = totalBayar - setelahDiskon
+
+cetak("\n" + "-" * 44)
+cetak("STRUK PEMBELIAN")
+cetak("-" * 44)
+untuk setiap item dari Keranjang.items {
+    cetak("${item.nama} x${item.jumlah} = " +
+          "Rp${Diskon.formatRupiah(item.harga * item.jumlah)}")
+}
+cetak("-" * 44)
+cetak("Subtotal (${Keranjang.jumlahItem()} jenis item): " +
+      "Rp${Diskon.formatRupiah(subtotal)}")
+cetak("Diskon member: -Rp${Diskon.formatRupiah(diskon)}")
+cetak("PPN 11%: Rp${Diskon.formatRupiah(pajak)}")
+cetak("TOTAL BAYAR: Rp${Diskon.formatRupiah(totalBayar)}")
+cetak("=" * 44)
+
+tampilkanInventaris("\nInventaris setelah transaksi:")
+
+buat diskonNonMember = Diskon.hitungDiskon(subtotal, salah)
+cetak("\nCatatan: diskon non-member untuk belanja ini adalah " +
+      "Rp${Diskon.formatRupiah(diskonNonMember)}")
+
+Keranjang.kosongkan()
+cetak("Keranjang dikosongkan. Sisa item: ${panjang(Keranjang.items)}")
+cetak("Aplikasi toko selesai dijalankan.")

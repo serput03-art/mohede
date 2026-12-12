@@ -1,0 +1,501 @@
+{
+  "Variabel buat": {
+    "prefix": ["buat", "let", "variabel"],
+    "body": [
+      "buat ${1:nama}: ${2:teks} = ${3:\"nilai\"}$0"
+    ],
+    "description": "Deklarasi variabel v3 Bahasa Indonesia: buat nama: tipe = nilai"
+  },
+  "Variabel sederhana": {
+    "prefix": ["buatv", "var"],
+    "body": [
+      "buat ${1:nama} = ${2:nilai}$0"
+    ],
+    "description": "Deklarasi variabel ringkas: buat nama = nilai"
+  },
+  "Konstanta tetap": {
+    "prefix": ["tetap", "konstanta", "const"],
+    "body": [
+      "tetap ${1:NAMA} = ${2:nilai}$0"
+    ],
+    "description": "Deklarasi konstanta v3: tetap NAMA = nilai"
+  },
+  "Tugas (Fungsi)": {
+    "prefix": ["tugas", "fn", "fungsi", "func"],
+    "body": [
+      "tugas ${1:namaTugas}(${2:parameter}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Deklarasi fungsi / tugas NusaScript v3"
+  },
+  "Fungsi lambda panah": {
+    "prefix": ["lambda", "panah", "tugaspanah"],
+    "body": [
+      "buat ${1:nama} = (${2:param}) => $0"
+    ],
+    "description": "Fungsi panah (lambda) satu baris"
+  },
+  "Komponen aplikasi": {
+    "prefix": ["komponen", "component"],
+    "body": [
+      "komponen ${1:NamaKomponen} {",
+      "\tbuat ${2:data} = ${3:[]}",
+      "",
+      "\ttugas ${4:mulai}() {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "Komponen aplikasi dengan state dan tugas (v3)"
+  },
+  "Modul inline": {
+    "prefix": ["modul", "module"],
+    "body": [
+      "modul ${1:NamaModul} {",
+      "\ttetap ${2:VERSI} = ${3:1}",
+      "",
+      "\ttugas ${4:hitung}(${5:x}) {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "Modul inline pengelompok tugas dan konstanta (v3)"
+  },
+  "Impor modul": {
+    "prefix": ["impor", "import"],
+    "body": [
+      "impor \"${1:file.ns}\" sebagai ${2:Alias}"
+    ],
+    "description": "Impor file .ns lain sebagai namespace (v3)"
+  },
+  "Percabangan jika": {
+    "prefix": ["jika", "if"],
+    "body": [
+      "jika ${1:kondisi} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Percabangan jika"
+  },
+  "Percabangan selain jika": {
+    "prefix": ["selainjika", "elseif"],
+    "body": [
+      "selain jika ${1:kondisi} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Cabang alternatif selain jika"
+  },
+  "Percabangan jika selainnya": {
+    "prefix": ["jikaelse", "jikaselainnya", "ifelse"],
+    "body": [
+      "jika ${1:kondisi} {",
+      "\t${2:cetak(\"Benar\")}",
+      "} selainnya {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Percabangan jika / selainnya"
+  },
+  "Ulangi N kali": {
+    "prefix": ["ulangi", "ulangikali", "repeat"],
+    "body": [
+      "ulangi ${1:10} kali {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Perulangan ringkas v3: ulangi N kali { ... }"
+  },
+  "Untuk setiap dari": {
+    "prefix": ["untuksetiap", "setiap", "untuk", "for", "forin"],
+    "body": [
+      "untuk setiap ${1:item} dari ${2:koleksi} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Perulangan kalimat v3: untuk setiap item dari koleksi"
+  },
+  "Perulangan untuk rentang angka": {
+    "prefix": ["untukrentang", "forrange"],
+    "body": [
+      "untuk setiap ${1:i} dari range(${2:0}, ${3:5}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Perulangan untuk setiap angka pada range"
+  },
+  "Perulangan untuk gaya C": {
+    "prefix": ["untukc", "forc"],
+    "body": [
+      "untuk (buat ${1:i} = 0; ${1:i} < ${2:10}; ${1:i}++) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Perulangan gaya C: untuk (buat i = 0; i < N; i++)"
+  },
+  "Perulangan selama": {
+    "prefix": ["selama", "saat", "while"],
+    "body": [
+      "selama ${1:kondisi} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Perulangan bersyarat v3: selama kondisi { ... }"
+  },
+  "Coba tangkap": {
+    "prefix": ["coba", "tangkap", "try"],
+    "body": [
+      "coba {",
+      "\t$0",
+      "} tangkap ${1:gagal} {",
+      "\tcetak(\"Error: \\${${1:gagal}}\")",
+      "}"
+    ],
+    "description": "Penanganan error v3: coba { ... } tangkap gagal { ... }"
+  },
+  "Cetak teks": {
+    "prefix": ["cetak", "tampilkan", "print"],
+    "body": [
+      "cetak(${1:\"Halo Nusantara!\"})"
+    ],
+    "description": "Cetak teks ke terminal"
+  },
+  "Daftar (List)": {
+    "prefix": ["daftar", "list"],
+    "body": [
+      "buat ${1:daftarItem}: daftar = [${2:\"item1\", \"item2\"}]"
+    ],
+    "description": "Deklarasi daftar (list)"
+  },
+  "Peta (Map objek)": {
+    "prefix": ["peta", "objek", "map"],
+    "body": [
+      "buat ${1:data}: objek = { ${2:kunci}: ${3:\"nilai\"} }"
+    ],
+    "description": "Deklarasi peta / objek kunci-nilai"
+  },
+  "Kerangka aplikasi": {
+    "prefix": ["aplikasi", "app", "main"],
+    "body": [
+      "// Aplikasi NusaScript v3",
+      "impor \"${1:helper.ns}\" sebagai ${2:Bantuan}",
+      "",
+      "komponen ${3:Aplikasi} {",
+      "\tbuat ${4:data} = ${5:[]}",
+      "",
+      "\ttugas mulai() {",
+      "\t\t$0",
+      "\t}",
+      "}",
+      "",
+      "${3:Aplikasi}.mulai()"
+    ],
+    "description": "Kerangka aplikasi v3: impor modul + komponen"
+  },
+  "Layanan Backend API": {
+    "prefix": ["layanan", "server", "backend", "apiserver"],
+    "body": [
+      "buat app = Layanan.buat(\"${1:Nama Aplikasi}\")",
+      "",
+      "app.dapatkan(\"${2:/}\", tugas(req, res) {",
+      "\tres.json({ pesan: \"${3:Halo dari NusaScript v3}\" })",
+      "})",
+      "",
+      "app.tambah(\"${4:/api/items}\", tugas(req, res) {",
+      "\tbuat data = req.json",
+      "\t$0",
+      "})",
+      "",
+      "app.jalankan(${5:8000})"
+    ],
+    "description": "Kerangka Backend HTTP Server v3 dengan Layanan"
+  },
+  "Aplikasi Fullstack (Layanan + Tampilan + BasisData)": {
+    "prefix": ["fullstack", "webfullstack"],
+    "body": [
+      "buat db = BasisData.buka(\"${1:aplikasi.db}\")",
+      "db.eksekusi(\"CREATE TABLE IF NOT EXISTS ${2:items} (id INTEGER PRIMARY KEY AUTOINCREMENT, nama TEXT NOT NULL)\")",
+      "",
+      "buat app = Layanan.buat(\"${3:Aplikasi Fullstack}\")",
+      "",
+      "app.dapatkan(\"/\", tugas(req, res) {",
+      "\tbuat daftarItem = db.query(\"SELECT id, nama FROM ${2:items} ORDER BY id\")",
+      "\tbuat form = Tampilan.formAksi(\"/api/${2:items}\",",
+      "\t\tTampilan.input(\"nama\", \"Nama\", \"text\") +",
+      "\t\t\"<p>\" + Tampilan.tombol(\"Simpan\") + \"</p>\")",
+      "\tbuat isi = Tampilan.kartu(\"Tambah Data\", form) +",
+      "\t\tTampilan.kartu(\"Jumlah Data\", \"<p>Total: \" + panjang(daftarItem) + \"</p>\")",
+      "\tres.html(Tampilan.halaman(\"${3:Aplikasi Fullstack}\", isi))",
+      "})",
+      "",
+      "app.tambah(\"/api/${2:items}\", tugas(req, res) {",
+      "\tbuat data = req.json",
+      "\tdb.eksekusi(\"INSERT INTO ${2:items} (nama) VALUES (?)\", [data.nama])",
+      "\tres.status(201).json({ ok: benar })",
+      "})",
+      "",
+      "app.jalankan(${4:8000})"
+    ],
+    "description": "Kerangka website fullstack 100% .ns (Layanan + Tampilan + BasisData)"
+  },
+  "Route GET (dapatkan)": {
+    "prefix": ["routeget", "getroute", "rutedapatkan"],
+    "body": [
+      "app.dapatkan(\"${1:/api/items/:id}\", tugas(req, res) {",
+      "\t$0",
+      "})"
+    ],
+    "description": "Route HTTP GET dengan Layanan (app.dapatkan)"
+  },
+  "Route POST (tambah)": {
+    "prefix": ["routepost", "postroute", "rutetambah"],
+    "body": [
+      "app.tambah(\"${1:/api/items}\", tugas(req, res) {",
+      "\tbuat data = req.json",
+      "\t$0",
+      "})"
+    ],
+    "description": "Route HTTP POST menerima JSON body (app.tambah)"
+  },
+  "Route PUT (ubah)": {
+    "prefix": ["routeput", "ruteubah"],
+    "body": [
+      "app.ubah(\"${1:/api/items/:id}\", tugas(req, res) {",
+      "\tbuat id = int(req.params.id)",
+      "\tbuat data = req.json",
+      "\t$0",
+      "})"
+    ],
+    "description": "Route HTTP PUT (app.ubah)"
+  },
+  "Route DELETE (hapus)": {
+    "prefix": ["routedelete", "rutehapus"],
+    "body": [
+      "app.hapus(\"${1:/api/items/:id}\", tugas(req, res) {",
+      "\tbuat id = int(req.params.id)",
+      "\t$0",
+      "})"
+    ],
+    "description": "Route HTTP DELETE (app.hapus)"
+  },
+  "Respons JSON": {
+    "prefix": ["resjson"],
+    "body": [
+      "res.json({ ${1:kunci}: ${2:nilai} })"
+    ],
+    "description": "Kirim respons JSON"
+  },
+  "Halaman HTML Tampilan": {
+    "prefix": ["halamanweb", "reshtml", "webhalaman"],
+    "body": [
+      "res.html(Tampilan.halaman(\"${1:Judul Halaman}\",",
+      "\tTampilan.kartu(\"${2:Judul Kartu}\", \"${3:<p>Isi halaman</p>}\")))"
+    ],
+    "description": "Kirim halaman HTML fullstack dengan Tampilan.halaman + Tampilan.kartu"
+  },
+  "Komponen UI Deklaratif (tampilan v4)": {
+    "prefix": ["tampilan", "komptampilan", "view"],
+    "body": [
+      "tampilan ${1:NamaKomponen}(${2:judul}) {",
+      "\tTampilan.bagian(\"${3:bagian}\", [",
+      "\t\tTampilan.elemen(\"h2\", ${2:judul}),",
+      "\t\t$0",
+      "\t])",
+      "}"
+    ],
+    "description": "Komponen UI deklaratif v4.0 yang otomatis menggabungkan fragmen HTML"
+  },
+  "Blok Klien Reaktif (klien v4)": {
+    "prefix": ["klien", "client", "reaktif"],
+    "body": [
+      "buat ${1:skripKlien} = klien {",
+      "\tbuat ${2:hitung} = status(${3:0})",
+      "\tefek(tugas() {",
+      "\t\tbuat el = pilih(\"${4:#nilai}\")",
+      "\t\tjika el { el.textContent = teks(${2:hitung}.ambil()) }",
+      "\t})",
+      "\tdengar(\"${5:#tombol}\", \"click\", tugas() {",
+      "\t\t${2:hitung}.ubah(n => n + 1)",
+      "\t})",
+      "\t$0",
+      "}"
+    ],
+    "description": "Blok klien v4.0 (dikompilasi ke ES2022 JS reaktif dengan status/efek/pilih/dengar)"
+  },
+  "Halaman Web Modern Full-Bleed (v4)": {
+    "prefix": ["halamanpenuh", "webmodern", "monument"],
+    "body": [
+      "Tampilan.halaman(\"${1:Studio Kreatif}\", [",
+      "\t${2:BagianHero()}",
+      "], {",
+      "\ttataLetak: \"penuh\",",
+      "\tfont: [\"${3:Anton}\", \"${4:Inter:wght@400;600}\"],",
+      "\ttema: { utama: \"${5:#760000}\", aksen: \"${6:#f85e34}\" },",
+      "\tanimasiHalus: benar,",
+      "\tgulirHalus: benar,",
+      "\tgaya: r\"\"\"",
+      "\t\t$0",
+      "\t\"\"\",",
+      "\tskrip: klien {",
+      "\t\tcetak(\"Halaman aktif!\")",
+      "\t}",
+      "})"
+    ],
+    "description": "Halaman full-bleed modern v4.0 dengan Google Fonts, tema CSS, animasiHalus, gulirHalus, raw CSS, dan blok klien"
+  },
+  "Panggung Gulir Menempel (v3.2)": {
+    "prefix": ["panggunggulir", "scrollstage", "sticky"],
+    "body": [
+      "Tampilan.panggungGulir(\"${1:about}\", [",
+      "\t$0",
+      "], { tinggi: \"${2:180vh}\", kelas: \"${3:panggung-utama}\" })"
+    ],
+    "description": "Sticky-root scroll choreography dengan variabel CSS --p, --x1..x2, --y1..y5 (v3.2)"
+  },
+  "Akordeon Pita Color-Blocking (v3.3)": {
+    "prefix": ["akordeonpita", "akordeon", "bands"],
+    "body": [
+      "Tampilan.akordeonPita([",
+      "\t{ id: \"${1:band-1}\", judul: \"${2:CONTACT}\", judulPenuh: \"${3:GET IN CONTACT}\", deskripsi: \"${4:Hubungi studio kami}\", cta: \"${5:CONTACT US}\", warnaLatar: \"#760000\", warnaTeks: \"#f85e34\", modal: \"${6:modal-kontak}\", aktif: benar }",
+      "], { grup: \"${7:pita-utama}\" })"
+    ],
+    "description": "Akordeon pita horizontal color-blocking interaktif (v3.3)"
+  },
+  "Grid Vektor & Kursor Kustom (v3.3)": {
+    "prefix": ["gridvektor", "kursor"],
+    "body": [
+      "Tampilan.gridVektor(\"${1:hero-grid}\", { warna: \"${2:rgba(206,31,26,0.65)}\", kelas: \"${3:grid-latar}\" })",
+      "Tampilan.kursorKustom({ warna: \"${4:#f8a351}\", bentuk: \"${5:oktagon}\" })"
+    ],
+    "description": "Kanvas wireframe gridVektor dan kursor oktagonal melayang (v3.3)"
+  },
+  "CSS-in-Nusa (gayaPeta + fluid v3.3)": {
+    "prefix": ["gayapeta", "cssmap", "fluid"],
+    "body": [
+      "buat gaya = Tampilan.gayaPeta({",
+      "\t\"${1:.hero}\": {",
+      "\t\tbackgroundColor: \"${2:#760000}\",",
+      "\t\tfontSize: Tampilan.fluid(${3:2.5}, ${4:7.5}),",
+      "\t\t\"&:hover\": { opacity: 0.95 }",
+      "\t}",
+      "})"
+    ],
+    "description": "CSS-in-Nusa typed map dengan konversi camelCase -> kebab-case dan clamp fluid (v3.3)"
+  },
+  "Video Latar Modern (v3.1)": {
+    "prefix": ["video", "videolatar"],
+    "body": [
+      "Tampilan.video(\"${1:/assets/reel.mp4}\", { putarOtomatis: benar, ulang: benar, bisu: benar, playsinline: benar, poster: \"${2:/assets/poster.jpg}\", kelas: \"${3:hero-vid}\" })"
+    ],
+    "description": "Tag video modern dengan streaming HTTP 206 Range bawaan (v3.1)"
+  },
+  "Raw Multi-line String (v3.1)": {
+    "prefix": ["rawstr", "multibaris", "rawcss"],
+    "body": [
+      "buat ${1:css} = r\"\"\"",
+      "$0",
+      "\"\"\""
+    ],
+    "description": "String mentah multi-baris r\"\"\"...\"\"\" tanpa escape/interpolasi (v3.1)"
+  },
+  "Operator Ternary (v3.3)": {
+    "prefix": ["ternary", "kondisiringkas"],
+    "body": [
+      "${1:kondisi} ? ${2:nilaiBenar} : ${3:nilaiSalah}$0"
+    ],
+    "description": "Ekspresi kondisional ringkas ternary ? : (v3.3)"
+  },
+  "Form Aksi Tampilan": {
+    "prefix": ["formaksi", "webform"],
+    "body": [
+      "Tampilan.formAksi(\"${1:/api/items}\",",
+      "\tTampilan.input(\"${2:nama}\", \"${3:Label}\", \"text\") +",
+      "\t\"<p>\" + Tampilan.tombol(\"${4:Kirim}\") + \"</p>\")"
+    ],
+    "description": "Form interaktif otomatis POST JSON ke backend lalu reload"
+  },
+  "Template Tampilan": {
+    "prefix": ["tampilantemplate", "template"],
+    "body": [
+      "Tampilan.template(\"${1:<p>Halo {{nama}}!</p>}\", { ${2:nama}: ${3:\"Pengunjung\"} })"
+    ],
+    "description": "Render template HTML aman (Tampilan.template)"
+  },
+  "BasisData SQLite": {
+    "prefix": ["basisdata", "db", "database", "sqlite"],
+    "body": [
+      "buat db = BasisData.buka(\"${1:data.db}\")",
+      "db.eksekusi(\"CREATE TABLE IF NOT EXISTS ${2:produk} (\" +",
+      "\t\"id INTEGER PRIMARY KEY AUTOINCREMENT, nama TEXT NOT NULL)\")",
+      "db.eksekusi(\"INSERT INTO ${2:produk} (nama) VALUES (?)\",",
+      "\t[\"${3:Kopi}\"])",
+      "cetak(db.query(\"SELECT * FROM ${2:produk}\"))"
+    ],
+    "description": "Database SQLite v3 dengan BasisData"
+  },
+  "Berkas JSON": {
+    "prefix": ["berkas", "filejson"],
+    "body": [
+      "Berkas.tulisJSON(\"${1:data.json}\", { ${2:kunci}: ${3:\"nilai\"} })",
+      "buat data = Berkas.bacaJSON(\"${1:data.json}\")",
+      "$0"
+    ],
+    "description": "Simpan & muat data JSON persisten dengan Berkas"
+  },
+  "Game 2D Permainan": {
+    "prefix": ["permainan", "game", "kanvas", "game2d"],
+    "body": [
+      "buat g = Permainan.buat(\"${1:Game Nusantara}\", ${2:800}, ${3:600})",
+      "buat pemain = { x: ${4:375}, y: ${5:500}, w: 50, h: 50 }",
+      "",
+      "g.saatUpdate(tugas(dt) {",
+      "\tjika g.tombolDitekan(\"kiri\") { pemain.x -= 240 * dt }",
+      "\tjika g.tombolDitekan(\"kanan\") { pemain.x += 240 * dt }",
+      "\t$0",
+      "})",
+      "",
+      "g.saatGambar(tugas() {",
+      "\tg.bersihkan(\"#0f172a\")",
+      "\tg.gambarKotak(pemain.x, pemain.y, pemain.w, pemain.h, \"biru\")",
+      "\tg.gambarTeks(16, 24, \"Skor: \" + g.ambilSkor(), \"#f8fafc\", 18, \"kiri\")",
+      "})",
+      "",
+      "g.jalankan()"
+    ],
+    "description": "Kerangka Game 2D v3 dengan Permainan (tkinter Canvas)"
+  },
+  "Gambar bentuk Permainan": {
+    "prefix": ["gambar", "draw"],
+    "body": [
+      "g.gambarKotak(${1:x}, ${2:y}, ${3:lebar}, ${4:tinggi}, \"${5:merah}\")",
+      "g.gambarLingkaran(${6:x}, ${7:y}, ${8:radius}, \"${9:emas}\")",
+      "g.gambarTeks(${10:16}, ${11:24}, \"${12:teks}\", \"#f8fafc\", 16, \"kiri\")",
+      "$0"
+    ],
+    "description": "Gambar kotak, lingkaran, dan teks pada kanvas Permainan"
+  },
+  "Cek tabrakan 2D": {
+    "prefix": ["tabrakan", "cek-tabrakan"],
+    "body": [
+      "jika g.cekTabrakan(${1:pemain}, ${2:koin}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Deteksi tabrakan dua objek game 2D"
+  },
+  "Build native .exe": {
+    "prefix": ["buildnative", "buildexe"],
+    "body": [
+      "// Kompilasi native .exe mandiri (tanpa Python): python nusa.py build ${1:file.ns}$0"
+    ],
+    "description": "Komentar perintah build native .exe NusaScript"
+  },
+  "Mode Dev Hot Reload": {
+    "prefix": ["devmode", "hotreload"],
+    "body": [
+      "// Jalankan server web dengan hot-reload otomatis: python nusa.py dev ${1:index.ns} --port ${2:8000}$0"
+    ],
+    "description": "Komentar perintah mode dev hot-reload NusaScript v3.2+"
+  }
+}

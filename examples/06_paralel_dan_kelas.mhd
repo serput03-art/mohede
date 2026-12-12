@@ -1,0 +1,47 @@
+// 06_paralel_dan_kelas.mhd — Fitur Unggulan Mohede v1.1.0
+// Mendemonstrasikan OOP `kelas`/`warisi`/`ini`/`induk`, stdlib modern
+// (`Waktu`, `Kripto`, `Regex`, `JSON`), method fungsional daftar, dan `paralelPeta`.
+//
+// Jalankan: python mohede.py run examples/06_paralel_dan_kelas.mhd
+
+kelas Pengguna {
+    buat peran = "anggota"
+
+    tugas baru(nama, surel) {
+        ini.nama = nama
+        ini.surel = surel
+        ini.id = Kripto.uuid()
+    }
+
+    tugas ringkasan() {
+        kembalikan "${ini.nama} <${ini.surel}> [${ini.peran}]"
+    }
+}
+
+kelas Admin warisi Pengguna {
+    buat peran = "admin"
+
+    tugas baru(nama, surel, level) {
+        induk.baru(nama, surel)
+        ini.level = level
+    }
+
+    tugas ringkasan() {
+        kembalikan induk.ringkasan() + " (Level ${ini.level})"
+    }
+}
+
+buat adm = Admin("Ama Nias", "ama@mohede.id", 9)
+cetak("OOP Kelas :", adm.ringkasan())
+cetak("Cek tipe  :", adalah(adm, Pengguna), adalah(adm, Admin))
+
+// Kripto PBKDF2 & Regex & JSON tanpa pip install
+buat hashSandi = Kripto.sandiHash("rahasia-mohede", 10000)
+cetak("Verif sandi:", Kripto.sandiVerifikasi("rahasia-mohede", hashSandi))
+cetak("Email valid:", Regex.cocok(r"^[\w.-]+@[\w.-]+\.\w+$", adm.surel))
+buat teksJson = JSON.teks({ nama: adm.nama, inti: intiCPU() })
+cetak("JSON       :", teksJson)
+
+// Fungsional & Paralel Multi-Core
+buat hasil = paralelPeta([1, 2, 3, 4], tugas(n) => n * n * n)
+cetak("Kubik      :", hasil, "Jumlah:", hasil.jumlah())

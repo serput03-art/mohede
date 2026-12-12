@@ -1,0 +1,99 @@
+{
+  "name": "mohede",
+  "displayName": "Mohede",
+  "description": "Dukungan resmi bahasa pemrograman Mohede (.mhd) v2.2.0 di VS Code — terinspirasi Bahasa Nias (mohede = bertutur). Gaya Kertas ramah anak tanpa titik koma (`maka ... selesai`, `tulis`, `nama adalah ...`, `hitung ... sampai ...`, `sama dengan`/`lebih besar dari`) 100% kompatibel `{ ... }` & Native C++23, pemeriksa tipe statis gradual (`mohede check --ketat` + LSP), spesialisasi Native C++23 Unboxed (`int64_t`/`double`/`bool` -O3 -march=native -flto, ArenaMohede, latar+saluran bebas GIL), pattern matching `cocokkan`, OOP `kelas`/`warisi`/`induk` & multi-file `impor` native `.exe`, `JSON` & `Kripto.sha256` native, `asinkron`/`tunggu`, kontrak `syarat`/`jamin`, `izin`, `reaktif`/`kekal`, AI `Akal`, GUI `Jendela`, `mohede rapikan`, LSP server nyata, SQLite & Game 2D.",
+  "version": "2.2.0",
+  "publisher": "mohede",
+  "license": "MIT",
+  "icon": "images/mohede-icon.png",
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:mohede"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mohede-lang/mohede-vscode.git"
+  },
+  "galleryBanner": {
+    "color": "#201A26",
+    "theme": "dark"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets",
+    "Education"
+  ],
+  "keywords": [
+    "mohede",
+    "mhd",
+    "nias",
+    "bahasa indonesia",
+    "indonesian",
+    "programming language",
+    "intellisense",
+    "autocomplete",
+    "hover",
+    "fullstack",
+    "backend",
+    "Layanan",
+    "Tampilan",
+    "BasisData",
+    "Permainan",
+    "tampilan",
+    "klien",
+    "reactive",
+    "signals",
+    "hot-reload",
+    "compiler",
+    "transpiler",
+    "exe",
+    "sqlite",
+    "game engine",
+    "web framework",
+    "parallel",
+    "diagnostics",
+    "lsp",
+    "ai",
+    "concurrency",
+    "channels",
+    "design-by-contract",
+    "static typing",
+    "pattern matching",
+    "unboxed"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "mohede",
+        "aliases": [
+          "Mohede",
+          "mohede"
+        ],
+        "extensions": [
+          ".mhd"
+        ],
+        "icon": {
+          "light": "./images/mohede-file-light.svg",
+          "dark": "./images/mohede-file-dark.svg"
+        },
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "mohede",
+        "scopeName": "source.mohede",
+        "path": "./syntaxes/mohede.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "mohede",
+        "path": "./snippets/mohede.json"
+      }
+    ]
+  }
+}

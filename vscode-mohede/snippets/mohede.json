@@ -1,0 +1,735 @@
+{
+  "Variabel buat": {
+    "prefix": ["buat", "let", "variabel"],
+    "body": [
+      "buat ${1:nama}: ${2:teks} = ${3:\"nilai\"}$0"
+    ],
+    "description": "Deklarasi variabel v3 Bahasa Indonesia: buat nama: tipe = nilai"
+  },
+  "Variabel sederhana": {
+    "prefix": ["buatv", "var"],
+    "body": [
+      "buat ${1:nama} = ${2:nilai}$0"
+    ],
+    "description": "Deklarasi variabel ringkas: buat nama = nilai"
+  },
+  "Konstanta tetap": {
+    "prefix": ["tetap", "konstanta", "const"],
+    "body": [
+      "tetap ${1:NAMA} = ${2:nilai}$0"
+    ],
+    "description": "Deklarasi konstanta v3: tetap NAMA = nilai"
+  },
+  "Tugas (Fungsi)": {
+    "prefix": ["tugas", "fn", "fungsi", "func"],
+    "body": [
+      "tugas ${1:namaTugas}(${2:parameter}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Deklarasi fungsi / tugas Mohede v3"
+  },
+  "Fungsi lambda panah": {
+    "prefix": ["lambda", "panah", "tugaspanah"],
+    "body": [
+      "buat ${1:nama} = (${2:param}) => $0"
+    ],
+    "description": "Fungsi panah (lambda) satu baris"
+  },
+  "Komponen aplikasi": {
+    "prefix": ["komponen", "component"],
+    "body": [
+      "komponen ${1:NamaKomponen} {",
+      "\tbuat ${2:data} = ${3:[]}",
+      "",
+      "\ttugas ${4:mulai}() {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "Komponen aplikasi dengan state dan tugas (v3)"
+  },
+  "Modul inline": {
+    "prefix": ["modul", "module"],
+    "body": [
+      "modul ${1:NamaModul} {",
+      "\ttetap ${2:VERSI} = ${3:1}",
+      "",
+      "\ttugas ${4:hitung}(${5:x}) {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "Modul inline pengelompok tugas dan konstanta (v3)"
+  },
+  "Impor modul": {
+    "prefix": ["impor", "import"],
+    "body": [
+      "impor \"${1:file.mhd}\" sebagai ${2:Alias}"
+    ],
+    "description": "Impor file .mhd lain sebagai namespace (v3)"
+  },
+  "Percabangan jika": {
+    "prefix": ["jika", "if"],
+    "body": [
+      "jika ${1:kondisi} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Percabangan jika"
+  },
+  "Percabangan selain jika": {
+    "prefix": ["selainjika", "elseif"],
+    "body": [
+      "selain jika ${1:kondisi} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Cabang alternatif selain jika"
+  },
+  "Percabangan jika selainnya": {
+    "prefix": ["jikaelse", "jikaselainnya", "ifelse"],
+    "body": [
+      "jika ${1:kondisi} {",
+      "\t${2:cetak(\"Benar\")}",
+      "} selainnya {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Percabangan jika / selainnya"
+  },
+  "Ulangi N kali": {
+    "prefix": ["ulangi", "ulangikali", "repeat"],
+    "body": [
+      "ulangi ${1:10} kali {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Perulangan ringkas v3: ulangi N kali { ... }"
+  },
+  "Untuk setiap dari": {
+    "prefix": ["untuksetiap", "setiap", "untuk", "for", "forin"],
+    "body": [
+      "untuk setiap ${1:item} dari ${2:koleksi} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Perulangan kalimat v3: untuk setiap item dari koleksi"
+  },
+  "Perulangan untuk rentang angka": {
+    "prefix": ["untukrentang", "forrange"],
+    "body": [
+      "untuk setiap ${1:i} dari range(${2:0}, ${3:5}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Perulangan untuk setiap angka pada range"
+  },
+  "Perulangan untuk gaya C": {
+    "prefix": ["untukc", "forc"],
+    "body": [
+      "untuk (buat ${1:i} = 0; ${1:i} < ${2:10}; ${1:i}++) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Perulangan gaya C: untuk (buat i = 0; i < N; i++)"
+  },
+  "Perulangan selama": {
+    "prefix": ["selama", "saat", "while"],
+    "body": [
+      "selama ${1:kondisi} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Perulangan bersyarat v3: selama kondisi { ... }"
+  },
+  "Coba tangkap": {
+    "prefix": ["coba", "tangkap", "try"],
+    "body": [
+      "coba {",
+      "\t$0",
+      "} tangkap ${1:gagal} {",
+      "\tcetak(\"Error: \\${${1:gagal}}\")",
+      "}"
+    ],
+    "description": "Penanganan error v3: coba { ... } tangkap gagal { ... }"
+  },
+  "Cetak teks": {
+    "prefix": ["cetak", "tampilkan", "print"],
+    "body": [
+      "cetak(${1:\"Halo Tanö Niha!\"})"
+    ],
+    "description": "Cetak teks ke terminal"
+  },
+  "Daftar (List)": {
+    "prefix": ["daftar", "list"],
+    "body": [
+      "buat ${1:daftarItem}: daftar = [${2:\"item1\", \"item2\"}]"
+    ],
+    "description": "Deklarasi daftar (list)"
+  },
+  "Peta (Map objek)": {
+    "prefix": ["peta", "objek", "map"],
+    "body": [
+      "buat ${1:data}: objek = { ${2:kunci}: ${3:\"nilai\"} }"
+    ],
+    "description": "Deklarasi peta / objek kunci-nilai"
+  },
+  "Kerangka aplikasi": {
+    "prefix": ["aplikasi", "app", "main"],
+    "body": [
+      "// Aplikasi Mohede v3",
+      "impor \"${1:helper.mhd}\" sebagai ${2:Bantuan}",
+      "",
+      "komponen ${3:Aplikasi} {",
+      "\tbuat ${4:data} = ${5:[]}",
+      "",
+      "\ttugas mulai() {",
+      "\t\t$0",
+      "\t}",
+      "}",
+      "",
+      "${3:Aplikasi}.mulai()"
+    ],
+    "description": "Kerangka aplikasi v3: impor modul + komponen"
+  },
+  "Layanan Backend API": {
+    "prefix": ["layanan", "server", "backend", "apiserver"],
+    "body": [
+      "buat app = Layanan.buat(\"${1:Nama Aplikasi}\")",
+      "",
+      "app.dapatkan(\"${2:/}\", tugas(req, res) {",
+      "\tres.json({ pesan: \"${3:Halo dari Mohede v3}\" })",
+      "})",
+      "",
+      "app.tambah(\"${4:/api/items}\", tugas(req, res) {",
+      "\tbuat data = req.json",
+      "\t$0",
+      "})",
+      "",
+      "app.jalankan(${5:8000})"
+    ],
+    "description": "Kerangka Backend HTTP Server v3 dengan Layanan"
+  },
+  "Aplikasi Fullstack (Layanan + Tampilan + BasisData)": {
+    "prefix": ["fullstack", "webfullstack"],
+    "body": [
+      "buat db = BasisData.buka(\"${1:aplikasi.db}\")",
+      "db.eksekusi(\"CREATE TABLE IF NOT EXISTS ${2:items} (id INTEGER PRIMARY KEY AUTOINCREMENT, nama TEXT NOT NULL)\")",
+      "",
+      "buat app = Layanan.buat(\"${3:Aplikasi Fullstack}\")",
+      "",
+      "app.dapatkan(\"/\", tugas(req, res) {",
+      "\tbuat daftarItem = db.query(\"SELECT id, nama FROM ${2:items} ORDER BY id\")",
+      "\tbuat form = Tampilan.formAksi(\"/api/${2:items}\",",
+      "\t\tTampilan.input(\"nama\", \"Nama\", \"text\") +",
+      "\t\t\"<p>\" + Tampilan.tombol(\"Simpan\") + \"</p>\")",
+      "\tbuat isi = Tampilan.kartu(\"Tambah Data\", form) +",
+      "\t\tTampilan.kartu(\"Jumlah Data\", \"<p>Total: \" + panjang(daftarItem) + \"</p>\")",
+      "\tres.html(Tampilan.halaman(\"${3:Aplikasi Fullstack}\", isi))",
+      "})",
+      "",
+      "app.tambah(\"/api/${2:items}\", tugas(req, res) {",
+      "\tbuat data = req.json",
+      "\tdb.eksekusi(\"INSERT INTO ${2:items} (nama) VALUES (?)\", [data.nama])",
+      "\tres.status(201).json({ ok: benar })",
+      "})",
+      "",
+      "app.jalankan(${4:8000})"
+    ],
+    "description": "Kerangka website fullstack 100% .mhd (Layanan + Tampilan + BasisData)"
+  },
+  "Route GET (dapatkan)": {
+    "prefix": ["routeget", "getroute", "rutedapatkan"],
+    "body": [
+      "app.dapatkan(\"${1:/api/items/:id}\", tugas(req, res) {",
+      "\t$0",
+      "})"
+    ],
+    "description": "Route HTTP GET dengan Layanan (app.dapatkan)"
+  },
+  "Route POST (tambah)": {
+    "prefix": ["routepost", "postroute", "rutetambah"],
+    "body": [
+      "app.tambah(\"${1:/api/items}\", tugas(req, res) {",
+      "\tbuat data = req.json",
+      "\t$0",
+      "})"
+    ],
+    "description": "Route HTTP POST menerima JSON body (app.tambah)"
+  },
+  "Route PUT (ubah)": {
+    "prefix": ["routeput", "ruteubah"],
+    "body": [
+      "app.ubah(\"${1:/api/items/:id}\", tugas(req, res) {",
+      "\tbuat id = int(req.params.id)",
+      "\tbuat data = req.json",
+      "\t$0",
+      "})"
+    ],
+    "description": "Route HTTP PUT (app.ubah)"
+  },
+  "Route DELETE (hapus)": {
+    "prefix": ["routedelete", "rutehapus"],
+    "body": [
+      "app.hapus(\"${1:/api/items/:id}\", tugas(req, res) {",
+      "\tbuat id = int(req.params.id)",
+      "\t$0",
+      "})"
+    ],
+    "description": "Route HTTP DELETE (app.hapus)"
+  },
+  "Respons JSON": {
+    "prefix": ["resjson"],
+    "body": [
+      "res.json({ ${1:kunci}: ${2:nilai} })"
+    ],
+    "description": "Kirim respons JSON"
+  },
+  "Halaman HTML Tampilan": {
+    "prefix": ["halamanweb", "reshtml", "webhalaman"],
+    "body": [
+      "res.html(Tampilan.halaman(\"${1:Judul Halaman}\",",
+      "\tTampilan.kartu(\"${2:Judul Kartu}\", \"${3:<p>Isi halaman</p>}\")))"
+    ],
+    "description": "Kirim halaman HTML fullstack dengan Tampilan.halaman + Tampilan.kartu"
+  },
+  "Komponen UI Deklaratif (tampilan v4)": {
+    "prefix": ["tampilan", "komptampilan", "view"],
+    "body": [
+      "tampilan ${1:NamaKomponen}(${2:judul}) {",
+      "\tTampilan.bagian(\"${3:bagian}\", [",
+      "\t\tTampilan.elemen(\"h2\", ${2:judul}),",
+      "\t\t$0",
+      "\t])",
+      "}"
+    ],
+    "description": "Komponen UI deklaratif v4.0 yang otomatis menggabungkan fragmen HTML"
+  },
+  "Blok Klien Reaktif (klien v4)": {
+    "prefix": ["klien", "client", "reaktif"],
+    "body": [
+      "buat ${1:skripKlien} = klien {",
+      "\tbuat ${2:hitung} = status(${3:0})",
+      "\tefek(tugas() {",
+      "\t\tbuat el = pilih(\"${4:#nilai}\")",
+      "\t\tjika el { el.textContent = teks(${2:hitung}.ambil()) }",
+      "\t})",
+      "\tdengar(\"${5:#tombol}\", \"click\", tugas() {",
+      "\t\t${2:hitung}.ubah(n => n + 1)",
+      "\t})",
+      "\t$0",
+      "}"
+    ],
+    "description": "Blok klien v4.0 (dikompilasi ke ES2022 JS reaktif dengan status/efek/pilih/dengar)"
+  },
+  "Halaman Web Modern Full-Bleed (v4)": {
+    "prefix": ["halamanpenuh", "webmodern", "monument"],
+    "body": [
+      "Tampilan.halaman(\"${1:Studio Kreatif}\", [",
+      "\t${2:BagianHero()}",
+      "], {",
+      "\ttataLetak: \"penuh\",",
+      "\tfont: [\"${3:Anton}\", \"${4:Inter:wght@400;600}\"],",
+      "\ttema: { utama: \"${5:#760000}\", aksen: \"${6:#f85e34}\" },",
+      "\tanimasiHalus: benar,",
+      "\tgulirHalus: benar,",
+      "\tgaya: r\"\"\"",
+      "\t\t$0",
+      "\t\"\"\",",
+      "\tskrip: klien {",
+      "\t\tcetak(\"Halaman aktif!\")",
+      "\t}",
+      "})"
+    ],
+    "description": "Halaman full-bleed modern v4.0 dengan Google Fonts, tema CSS, animasiHalus, gulirHalus, raw CSS, dan blok klien"
+  },
+  "Panggung Gulir Menempel (v3.2)": {
+    "prefix": ["panggunggulir", "scrollstage", "sticky"],
+    "body": [
+      "Tampilan.panggungGulir(\"${1:about}\", [",
+      "\t$0",
+      "], { tinggi: \"${2:180vh}\", kelas: \"${3:panggung-utama}\" })"
+    ],
+    "description": "Sticky-root scroll choreography dengan variabel CSS --p, --x1..x2, --y1..y5 (v3.2)"
+  },
+  "Akordeon Pita Color-Blocking (v3.3)": {
+    "prefix": ["akordeonpita", "akordeon", "bands"],
+    "body": [
+      "Tampilan.akordeonPita([",
+      "\t{ id: \"${1:band-1}\", judul: \"${2:CONTACT}\", judulPenuh: \"${3:GET IN CONTACT}\", deskripsi: \"${4:Hubungi studio kami}\", cta: \"${5:CONTACT US}\", warnaLatar: \"#760000\", warnaTeks: \"#f85e34\", modal: \"${6:modal-kontak}\", aktif: benar }",
+      "], { grup: \"${7:pita-utama}\" })"
+    ],
+    "description": "Akordeon pita horizontal color-blocking interaktif (v3.3)"
+  },
+  "Grid Vektor & Kursor Kustom (v3.3)": {
+    "prefix": ["gridvektor", "kursor"],
+    "body": [
+      "Tampilan.gridVektor(\"${1:hero-grid}\", { warna: \"${2:rgba(206,31,26,0.65)}\", kelas: \"${3:grid-latar}\" })",
+      "Tampilan.kursorKustom({ warna: \"${4:#f8a351}\", bentuk: \"${5:oktagon}\" })"
+    ],
+    "description": "Kanvas wireframe gridVektor dan kursor oktagonal melayang (v3.3)"
+  },
+  "CSS-in-Mohede (gayaPeta + fluid v3.3)": {
+    "prefix": ["gayapeta", "cssmap", "fluid"],
+    "body": [
+      "buat gaya = Tampilan.gayaPeta({",
+      "\t\"${1:.hero}\": {",
+      "\t\tbackgroundColor: \"${2:#760000}\",",
+      "\t\tfontSize: Tampilan.fluid(${3:2.5}, ${4:7.5}),",
+      "\t\t\"&:hover\": { opacity: 0.95 }",
+      "\t}",
+      "})"
+    ],
+    "description": "CSS-in-Mohede typed map dengan konversi camelCase -> kebab-case dan clamp fluid (v3.3)"
+  },
+  "Video Latar Modern (v3.1)": {
+    "prefix": ["video", "videolatar"],
+    "body": [
+      "Tampilan.video(\"${1:/assets/reel.mp4}\", { putarOtomatis: benar, ulang: benar, bisu: benar, playsinline: benar, poster: \"${2:/assets/poster.jpg}\", kelas: \"${3:hero-vid}\" })"
+    ],
+    "description": "Tag video modern dengan streaming HTTP 206 Range bawaan (v3.1)"
+  },
+  "Raw Multi-line String (v3.1)": {
+    "prefix": ["rawstr", "multibaris", "rawcss"],
+    "body": [
+      "buat ${1:css} = r\"\"\"",
+      "$0",
+      "\"\"\""
+    ],
+    "description": "String mentah multi-baris r\"\"\"...\"\"\" tanpa escape/interpolasi (v3.1)"
+  },
+  "Operator Ternary (v3.3)": {
+    "prefix": ["ternary", "kondisiringkas"],
+    "body": [
+      "${1:kondisi} ? ${2:nilaiBenar} : ${3:nilaiSalah}$0"
+    ],
+    "description": "Ekspresi kondisional ringkas ternary ? : (v3.3)"
+  },
+  "Form Aksi Tampilan": {
+    "prefix": ["formaksi", "webform"],
+    "body": [
+      "Tampilan.formAksi(\"${1:/api/items}\",",
+      "\tTampilan.input(\"${2:nama}\", \"${3:Label}\", \"text\") +",
+      "\t\"<p>\" + Tampilan.tombol(\"${4:Kirim}\") + \"</p>\")"
+    ],
+    "description": "Form interaktif otomatis POST JSON ke backend lalu reload"
+  },
+  "Template Tampilan": {
+    "prefix": ["tampilantemplate", "template"],
+    "body": [
+      "Tampilan.template(\"${1:<p>Halo {{nama}}!</p>}\", { ${2:nama}: ${3:\"Pengunjung\"} })"
+    ],
+    "description": "Render template HTML aman (Tampilan.template)"
+  },
+  "BasisData SQLite": {
+    "prefix": ["basisdata", "db", "database", "sqlite"],
+    "body": [
+      "buat db = BasisData.buka(\"${1:data.db}\")",
+      "db.eksekusi(\"CREATE TABLE IF NOT EXISTS ${2:produk} (\" +",
+      "\t\"id INTEGER PRIMARY KEY AUTOINCREMENT, nama TEXT NOT NULL)\")",
+      "db.eksekusi(\"INSERT INTO ${2:produk} (nama) VALUES (?)\",",
+      "\t[\"${3:Kopi}\"])",
+      "cetak(db.query(\"SELECT * FROM ${2:produk}\"))"
+    ],
+    "description": "Database SQLite v3 dengan BasisData"
+  },
+  "Berkas JSON": {
+    "prefix": ["berkas", "filejson"],
+    "body": [
+      "Berkas.tulisJSON(\"${1:data.json}\", { ${2:kunci}: ${3:\"nilai\"} })",
+      "buat data = Berkas.bacaJSON(\"${1:data.json}\")",
+      "$0"
+    ],
+    "description": "Simpan & muat data JSON persisten dengan Berkas"
+  },
+  "Game 2D Permainan": {
+    "prefix": ["permainan", "game", "kanvas", "game2d"],
+    "body": [
+      "buat g = Permainan.buat(\"${1:Game Tanö Niha}\", ${2:800}, ${3:600})",
+      "buat pemain = { x: ${4:375}, y: ${5:500}, w: 50, h: 50 }",
+      "",
+      "g.saatUpdate(tugas(dt) {",
+      "\tjika g.tombolDitekan(\"kiri\") { pemain.x -= 240 * dt }",
+      "\tjika g.tombolDitekan(\"kanan\") { pemain.x += 240 * dt }",
+      "\t$0",
+      "})",
+      "",
+      "g.saatGambar(tugas() {",
+      "\tg.bersihkan(\"#0f172a\")",
+      "\tg.gambarKotak(pemain.x, pemain.y, pemain.w, pemain.h, \"biru\")",
+      "\tg.gambarTeks(16, 24, \"Skor: \" + g.ambilSkor(), \"#f8fafc\", 18, \"kiri\")",
+      "})",
+      "",
+      "g.jalankan()"
+    ],
+    "description": "Kerangka Game 2D v3 dengan Permainan (tkinter Canvas)"
+  },
+  "Gambar bentuk Permainan": {
+    "prefix": ["gambar", "draw"],
+    "body": [
+      "g.gambarKotak(${1:x}, ${2:y}, ${3:lebar}, ${4:tinggi}, \"${5:merah}\")",
+      "g.gambarLingkaran(${6:x}, ${7:y}, ${8:radius}, \"${9:emas}\")",
+      "g.gambarTeks(${10:16}, ${11:24}, \"${12:teks}\", \"#f8fafc\", 16, \"kiri\")",
+      "$0"
+    ],
+    "description": "Gambar kotak, lingkaran, dan teks pada kanvas Permainan"
+  },
+  "Cek tabrakan 2D": {
+    "prefix": ["tabrakan", "cek-tabrakan"],
+    "body": [
+      "jika g.cekTabrakan(${1:pemain}, ${2:koin}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Deteksi tabrakan dua objek game 2D"
+  },
+  "Build native .exe": {
+    "prefix": ["buildnative", "buildexe"],
+    "body": [
+      "// Kompilasi native .exe mandiri (tanpa Python): python mohede.py build ${1:file.mhd}$0"
+    ],
+    "description": "Komentar perintah build native .exe Mohede"
+  },
+  "Mode Dev Hot Reload": {
+    "prefix": ["devmode", "hotreload"],
+    "body": [
+      "// Jalankan server web dengan hot-reload otomatis: python mohede.py dev ${1:index.mhd} --port ${2:8000}$0"
+    ],
+    "description": "Komentar perintah mode dev hot-reload Mohede"
+  },
+  "Kelas OOP (kelas / ini)": {
+    "prefix": ["kelas", "class"],
+    "body": [
+      "kelas ${1:Pengguna} {",
+      "\tbuat ${2:peran} = \"${3:anggota}\"",
+      "",
+      "\ttugas baru(${4:nama}) {",
+      "\t\tini.${4:nama} = ${4:nama}",
+      "\t}",
+      "",
+      "\ttugas ${5:sapa}() {",
+      "\t\tkembalikan \"Ya'ahowu, \\${ini.${4:nama}}!\"",
+      "\t}",
+      "}$0"
+    ],
+    "description": "Deklarasi kelas OOP Mohede dengan konstruktor `baru` dan referensi `ini`"
+  },
+  "Kelas Pewarisan (kelas warisi induk)": {
+    "prefix": ["kelaswarisi", "warisi", "extends"],
+    "body": [
+      "kelas ${1:Admin} warisi ${2:Pengguna} {",
+      "\ttugas baru(${3:nama}, ${4:level}) {",
+      "\t\tinduk.baru(${3:nama})",
+      "\t\tini.${4:level} = ${4:level}",
+      "\t}",
+      "",
+      "\ttugas ${5:ringkasan}() {",
+      "\t\tkembalikan induk.${5:ringkasan}() + \" (Level \\${ini.${4:level}})\"",
+      "\t}",
+      "}$0"
+    ],
+    "description": "Deklarasi kelas turunan dengan `warisi` dan `induk`"
+  },
+  "Komputasi Paralel Multi-Core (paralelPeta)": {
+    "prefix": ["paralelpeta", "paralel", "multicore"],
+    "body": [
+      "buat ${1:hasil} = paralelPeta(${2:daftarData}, tugas(${3:item}) {",
+      "\t$0",
+      "})"
+    ],
+    "description": "Eksekusi paralel multi-core bebas GIL (std::thread pada mode native C++23)"
+  },
+  "Klien HTTP (KlienHTTP.dapatkan)": {
+    "prefix": ["klienhttp", "ambilhttp", "fetchhttp"],
+    "body": [
+      "buat ${1:resp} = KlienHTTP.dapatkan(\"${2:https://api.contoh.id/data}\")",
+      "jika ${1:resp}.ok {",
+      "\tcetak(${1:resp}.json)",
+      "}$0"
+    ],
+    "description": "Permintaan HTTP GET bawaan tanpa pip install (KlienHTTP)"
+  },
+  "Hash & Verifikasi Sandi Aman (Kripto)": {
+    "prefix": ["kriptosandi", "hashsandi", "kripto"],
+    "body": [
+      "buat ${1:hashSandi} = Kripto.sandiHash(${2:kataSandi})",
+      "buat ${3:cocok} = Kripto.sandiVerifikasi(${2:kataSandi}, ${1:hashSandi})$0"
+    ],
+    "description": "Hashing kata sandi PBKDF2-HMAC-SHA256 aman bawaan (Kripto)"
+  },
+  "Regex Pencarian Pola (Regex)": {
+    "prefix": ["regex", "pola"],
+    "body": [
+      "buat ${1:cocok} = Regex.cocok(r\"${2:^[\\w.-]+@[\\w.-]+\\.\\w+$}\", ${3:teks})$0"
+    ],
+    "description": "Pencocokan pola ekspresi reguler (Regex)"
+  },
+  "Ukur Kecepatan Kode (Waktu.ukur)": {
+    "prefix": ["waktuukur", "ukur", "benchmark"],
+    "body": [
+      "buat ${1:pengukuran} = Waktu.ukur(tugas() {",
+      "\t$0",
+      "})",
+      "cetak(\"Durasi: \\${${1:pengukuran}.ms} ms\")"
+    ],
+    "description": "Ukur durasi eksekusi blok kode dalam milidetik (Waktu.ukur)"
+  },
+  "Fungsi Uji Bawaan (mohede uji)": {
+    "prefix": ["uji", "ujitugas", "testmhd"],
+    "body": [
+      "tugas uji_${1:fitur}() {",
+      "\tbuat ${2:hasil} = ${3:1 + 1}",
+      "\tassert(${2:hasil} == ${4:2}, \"${5:Hasil harus sesuai}\")",
+      "}$0"
+    ],
+    "description": "Fungsi pengujian otomatis yang ditemukan oleh perintah `python mohede.py uji`"
+  },
+  "Konkurensi Latar (jalankan latar)": {
+    "prefix": ["latar", "jalankanlatar", "background"],
+    "body": [
+      "buat ${1:task} = jalankan latar {",
+      "\t$0",
+      "}",
+      "cetak(${1:task}.tunggu())"
+    ],
+    "description": "Konkurensi terstruktur + saluran bila perlu koordinasi"
+  },
+  "Saluran Aman (saluran)": {
+    "prefix": ["saluran", "channel", "kanal"],
+    "body": [
+      "buat ${1:ch} = saluran(${2:16})",
+      "jalankan latar {",
+      "\t${1:ch}.kirim(${3:nilai})",
+      "}",
+      "cetak(${1:ch}.terima())$0"
+    ],
+    "description": "Message-passing channel thread-safe antar task"
+  },
+  "Kontrak Fungsi (syarat/jamin)": {
+    "prefix": ["kontrak", "syaratjamin", "designbycontract"],
+    "body": [
+      "tugas ${1:transfer}(saldo, jumlah) syarat ${2:jumlah > 0} jamin ${3:hasil >= 0} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Design-by-Contract: syarat (pra) & jamin (pasca, variabel hasil)"
+  },
+  "Izin Kapabilitas (izin)": {
+    "prefix": ["izin", "capability", "izilmurni"],
+    "body": [
+      "izin(${1:murni}) tugas ${2:namaFungsi}(${3:parameter}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Batasi hak akses fungsi: izin(murni) atau izin(berkas, jaringan)"
+  },
+  "Variabel Reaktif (reaktif/kekal)": {
+    "prefix": ["reaktif", "kekal", "variabelreaktif"],
+    "body": [
+      "buat ${1:a} = ${2:10}",
+      "reaktif ${3:turunan} = ${1:a} * ${4:2}",
+      "kekal ${5:penghitung} = ${6:0}$0"
+    ],
+    "description": "Turunan otomatis reaktif & state persisten kekal"
+  },
+  "Tanya AI Terstruktur (Akal)": {
+    "prefix": ["akal", "tanyaai", "ai"],
+    "body": [
+      "buat ${1:jawaban} = Akal.tanyaAI(\"${2:prompt}\", { skema: { ${3:jawaban}: \"teks\", ${4:skor}: \"angka\" } })",
+      "cetak(${1:jawaban})$0"
+    ],
+    "description": "AI kelas satu dengan skema tervalidasi + fallback offline"
+  },
+  "Jendela Desktop (Jendela)": {
+    "prefix": ["jendela", "gui", "windowmhd"],
+    "body": [
+      "buat jendela = Jendela.buat(\"${1:Aplikasi Saya}\", ${2:800}, ${3:500})",
+      "jendela.label(\"${4:Halo Mohede}\")",
+      "buat masukan = jendela.masukan()",
+      "jendela.tombol(\"${5:Klik}\", tugas() { cetak(masukan.teks()) })",
+      "jendela.tampilkan()$0"
+    ],
+    "description": "GUI desktop native tkinter tanpa browser"
+  },
+  "Blok Kompilasi (kompilasi)": {
+    "prefix": ["kompilasi", "comptime", "metaprogram"],
+    "body": [
+      "kompilasi {",
+      "\tbuat ${1:tabelKonstan} = [${2:1, 4, 9, 16}]",
+      "}$0"
+    ],
+    "description": "Eksekusi saat kompilasi: tabel konstan & validasi aset"
+  },
+  "Paket Lokal (gunakan)": {
+    "prefix": ["gunakan", "paketmhd"],
+    "body": [
+      "gunakan ${1:namaPaket} sebagai ${2:Alias}$0"
+    ],
+    "description": "Pakai dependensi lokal dari paket/ + mohede.toml"
+  },
+  "Tugas Asinkron (asinkron/tunggu)": {
+    "prefix": ["asinkron", "async", "tunggu"],
+    "body": [
+      "asinkron tugas ${1:unduhData}(${2:url}) {",
+      "\tbuat ${3:resp} = tunggu KlienHTTP.dapatkanAsinkron(${2:url})",
+      "\tkembalikan ${3:resp}.json$0",
+      "}"
+    ],
+    "description": "Fungsi asinkron non-blocking dengan `asinkron tugas` dan `tunggu` (v2.0.1)"
+  },
+  "Pencocokan Pola (cocokkan)": {
+    "prefix": ["cocokkan", "match", "pola"],
+    "body": [
+      "cocokkan ${1:nilai} {",
+      "\tpola ${2:0} => ${3:\"nol\"}",
+      "\tpola ${4:1 | 2 | 3} => ${5:\"kecil\"}",
+      "\tpola ${6:4..10} => ${7:\"sedang\"}",
+      "\tpola ${8:x} jika ${8:x} > ${9:50} => ${10:\"besar\"}",
+      "\tlainnya => ${11:\"lain\"}$0",
+      "}"
+    ],
+    "description": "Pattern matching ekspresif `cocokkan` dengan literal, OR (`|`), rentang (`..`), guard `jika`, dan `lainnya` (v2.1.0)"
+  },
+  "Tugas Bertipe Ketat Unboxed C++23": {
+    "prefix": ["tugasketat", "fnketat", "unboxed"],
+    "body": [
+      "tugas ${1:hitung}(${2:n}: bulat): bulat {",
+      "\tbuat ${3:hasil}: bulat = 0",
+      "\t$0",
+      "\tkembalikan ${3:hasil}",
+      "}"
+    ],
+    "description": "Fungsi dengan anotasi tipe primitif (`: bulat`/`: pecahan`/`: logika`) untuk spesialisasi Unboxed C++23 & pemeriksaan `--ketat` (v2.1.0)"
+  },
+  "Gaya Kertas — Jika Maka Selesai": {
+    "prefix": ["kertas-jika", "jikamaka"],
+    "body": [
+      "jika ${1:nilai} lebih besar atau sama dengan ${2:80} maka",
+      "\ttulis ${3:\"Hebat!\"}",
+      "selainnya",
+      "\ttulis ${4:\"Tetap semangat!\"}",
+      "selesai$0"
+    ],
+    "description": "Percabangan Gaya Kertas ramah anak tanpa kurung kurawal atau titik koma (v2.2.0)"
+  },
+  "Gaya Kertas — Hitung Dari Sampai": {
+    "prefix": ["kertas-hitung", "hitung"],
+    "body": [
+      "hitung ${1:i} dari ${2:1} sampai ${3:5}",
+      "\ttulis ${4:\"Nomor\"}, ${1:i}",
+      "selesai$0"
+    ],
+    "description": "Perulangan rentang inklusif Gaya Kertas: hitung i dari 1 sampai 5 ... selesai (v2.2.0)"
+  },
+  "Gaya Kertas — Tugas Tanpa Kurung": {
+    "prefix": ["kertas-tugas", "tugaskertas"],
+    "body": [
+      "tugas ${1:sapa}",
+      "\ttulis ${2:\"Halo dari Mohede!\"}",
+      "selesai",
+      "jalankan ${1:sapa}$0"
+    ],
+    "description": "Tugas Gaya Kertas tanpa tanda kurung kurawal, dijalankan dengan `jalankan` (v2.2.0)"
+  }
+}

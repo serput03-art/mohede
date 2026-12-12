@@ -1,0 +1,95 @@
+// ============================================================
+// 06_fitur_masa_depan.mhd — Showcase Mohede v2.0.0
+// Design-by-Contract (syarat/jamin), izin kapabilitas, variabel
+// reaktif & kekal, konkurensi terstruktur (jalankan latar +
+// saluran), AI kelas satu (Akal, offline-safe), metaprogramming
+// kompilasi, paket lokal (gunakan), dan GUI desktop (Jendela).
+//
+// Jalankan:  python mohede.py run examples/06_fitur_masa_depan.mhd
+// Tanpa jendela GUI (CI/test):  set MOHEDE_HEADLESS=1
+// ============================================================
+
+// ---------- kompilasi: tabel konstan dibuat saat kompilasi ----------
+kompilasi {
+    buat tabelKuadrat = [1, 4, 9, 16, 25]
+}
+cetak("Tabel kompilasi [3] =", tabelKuadrat[3])
+
+// ---------- Design-by-Contract: syarat & jamin ----------
+tugas transfer(saldo, jumlah) syarat jumlah > 0 dan saldo >= jumlah jamin hasil >= 0 {
+    kembalikan saldo - jumlah
+}
+cetak("transfer(100, 30) =", transfer(100, 30))
+coba {
+    transfer(50, 80)
+} tangkap gagal {
+    cetak("Kontrak bekerja: ${gagal}")
+}
+
+// ---------- izin: fungsi murni tanpa I/O ----------
+izin(murni) tugas hitungMurni(a, b) { kembalikan a * a + b }
+cetak("hitungMurni(3, 4) =", hitungMurni(3, 4))
+
+izin(murni) tugas cobaBacaBerkas() {
+    kembalikan Berkas.bacaTeks("tidak-akan-terbaca.txt")
+}
+coba {
+    cobaBacaBerkas()
+} tangkap gagal {
+    cetak("Izin menolak akses: ${gagal}")
+}
+
+// ---------- reaktif: turunan spreadsheet otomatis ----------
+buat harga = 10000
+buat jumlahItem = 3
+reaktif totalBelanja = harga * jumlahItem
+cetak("Total reaktif awal:", totalBelanja)
+harga = 20000
+cetak("Total reaktif sesudah harga berubah:", totalBelanja)
+
+// ---------- kekal: state pulih otomatis antar-run ----------
+kekal penghitungSesi = 0
+penghitungSesi += 1
+cetak("Kekal penghitungSesi =", penghitungSesi)
+
+// ---------- Konkurensi terstruktur + saluran ----------
+buat ch = saluran(4)
+jalankan latar {
+    buat total = 0
+    ulangi 100 kali { total += 1 }
+    ch.kirim(total)
+}
+jalankan latar {
+    ch.kirim("selesai dari latar kedua")
+}
+cetak("Saluran:", ch.terima())
+cetak("Saluran:", ch.terima())
+
+buat taskHasil = jalankan latar {
+    kembalikan 6 * 7
+}
+cetak("Hasil task:", taskHasil.tunggu())
+
+// ---------- AI kelas satu (Akal) — offline deterministik ----------
+buat jawaban = Akal.tanyaAI("Apa itu Mohede?", {
+    skema: { jawaban: "teks", skor: "angka" }
+})
+cetak("Akal:", jawaban)
+cetak("Status Akal:", Akal.status().penyedia)
+
+// ---------- Paket lokal (gunakan) ----------
+gunakan demo sebagai Demo
+cetak("Paket demo:", Demo.sapaPaket("Pengguna"))
+
+// ---------- Jendela: GUI desktop native ----------
+buat modeUji = Berkas.env("MOHEDE_HEADLESS", "") == "1"
+buat jendela = Jendela.buat({ judul: "Mohede 2.0", lebar: 520,
+                              tinggi: 320, modeUji: modeUji })
+jendela.label("Halo dari Jendela Mohede!")
+buat masukanNama = jendela.masukan("Ketik nama...")
+jendela.tombol("Sapa", tugas() {
+    cetak("Salam untuk:", masukanNama.teks())
+})
+cetak("Widget jendela:", panjang(jendela.daftarWidget()))
+jendela.tampilkan()
+cetak("Contoh fitur masa depan selesai.")

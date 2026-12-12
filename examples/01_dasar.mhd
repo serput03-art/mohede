@@ -1,0 +1,128 @@
+// ============================================================
+// 01_dasar.mhd — Program dasar Mohede 1.0 (Bahasa Indonesia)
+// buat/tetap, tugas, jika/selain jika/selainnya, ulangi...kali,
+// untuk setiap...dari, selama, coba/tangkap, daftar & peta.
+// Jalankan: python nusa.py run examples/01_dasar.mhd
+// ============================================================
+
+// ---------- Variabel, konstanta & tipe opsional ----------
+buat nama: teks = "Budi"
+tetap TAHUN_LAHIR: angka = 2002
+buat tinggi = 1.72
+buat sudahLulus: logika = benar
+buat dataKosong = kosong
+
+cetak("=== Data Diri ===")
+cetak("Nama  : " + nama)
+cetak("Tinggi: " + tinggi + " m")
+cetak("Umur  : " + (2026 - TAHUN_LAHIR) + " tahun")
+
+// ---------- Tugas (fungsi) & rekursi ----------
+tugas sapa(namaPengunjung, sapaan = "Halo") {
+    kembalikan sapaan + ", " + namaPengunjung + "!"
+}
+
+tugas faktorial(n) {
+    jika n <= 1 {
+        kembalikan 1
+    }
+    kembalikan n * faktorial(n - 1)
+}
+
+cetak(sapa("Sari"))
+cetak(sapa("Andi", "Selamat pagi"))
+cetak("5! = " + faktorial(5))
+
+// Lambda panah tetap didukung untuk ekspresi singkat.
+buat duaKali = (x) => x * 2
+buat tambah = tugas(a, b) => a + b
+cetak("duaKali(21) = " + duaKali(21))
+cetak("tambah(10, 5) = " + tambah(10, 5))
+
+// ---------- Interpolasi teks ----------
+buat nilai = 92
+cetak("Nilai ${nama} adalah ${nilai} (${nilai >= 80})")
+
+// ---------- Percabangan: jika / selain jika / selainnya ----------
+jika nilai >= 90 {
+    cetak("Predikat: A (sangat baik)")
+} selain jika nilai >= 80 {
+    cetak("Predikat: B (baik)")
+} selain jika nilai >= 70 {
+    cetak("Predikat: C (cukup)")
+} selainnya {
+    cetak("Predikat: D (perlu remedial)")
+}
+
+// ---------- Perulangan: selama, ulangi...kali, untuk setiap ----------
+tugas labelAngka(n) {
+    kembalikan "angka " + n
+}
+
+cetak("Hitung mundur:")
+buat hitung = 3
+selama hitung > 0 {
+    cetak(labelAngka(hitung))
+    hitung -= 1
+}
+
+ulangi 2 kali {
+    cetak("Ulangan sederhana")
+}
+
+buat totalDeret = 0
+buat penghitung = 1
+selama penghitung <= 5 {
+    totalDeret += penghitung
+    penghitung += 1
+}
+cetak("Jumlah 1..5 = " + totalDeret)
+
+buat buah: daftar = ["apel", "jeruk", "pisang", "mangga"]
+untuk setiap b dari buah {
+    jika b == "pisang" {
+        lanjut
+    }
+    cetak("Buah: " + b)
+    jika b == "mangga" {
+        berhenti
+    }
+}
+
+// ---------- Daftar (list) ----------
+buat angka = [10, 20, 30]
+angka.push(40)
+cetak("Panjang daftar: " + panjang(angka))
+cetak("Angka pertama: " + angka[0] + ", terakhir: " + angka[-1])
+cetak("Isi daftar: " + angka)
+
+// ---------- Peta (map/objek) ----------
+buat pengguna = { nama: "Sari", umur: 28, aktif: benar }
+cetak("Pengguna: " + pengguna.nama + " (" + pengguna["umur"] + " tahun)")
+pengguna.umur += 1
+cetak("Umur baru: " + pengguna.umur)
+
+// ---------- Operator modern ----------
+cetak("7 / 2 = " + 7 / 2)
+cetak("2 ** 10 = " + 2 ** 10)
+cetak("10 % 3 = " + 10 % 3)
+cetak("\"apel\" in buah = " + ("apel" in buah))
+cetak("tipe(angka) = " + tipe(angka))
+
+// ---------- Coba & tangkap (penanganan error) ----------
+coba {
+    buat hasilBagi = 10 / 0
+    cetak("Bagian ini tidak tercapai")
+} tangkap gagal {
+    cetak("Tertangkap dengan aman: ${gagal}")
+}
+
+// ---------- Ruang lingkup blok ----------
+buat x = 1
+jika benar {
+    buat x = 2
+    cetak("Di dalam blok, x = " + x)
+}
+cetak("Di luar blok, x = " + x)
+
+cetak("Semua contoh dasar berhasil dijalankan.")

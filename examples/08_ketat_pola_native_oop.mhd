@@ -1,0 +1,77 @@
+// Contoh 08 — Mohede v2.1.0: Mode Ketat, Unboxed C++23, Pola `cocokkan`,
+// OOP Native (`kelas`/`warisi`/`induk`/`adalah`), Multi-File `impor`, JSON & SHA-256
+//
+// Verifikasi statis:  python mohede.py check --ketat examples\08_ketat_pola_native_oop.mhd
+// Kompilasi native:   python mohede.py build examples\08_ketat_pola_native_oop.mhd
+// Jalankan:           python mohede.py run examples\08_ketat_pola_native_oop.mhd
+
+impor "helper_vektor.mhd" sebagai V
+
+// 1. Pewarisan kelas lintas berkas (warisi V.Vektor2D) — dikompilasi penuh ke C++23!
+kelas Vektor3D warisi V.Vektor2D {
+    tugas baru(x: bulat, y: bulat, z: bulat) {
+        induk.baru(x, y)
+        ini.z = z
+    }
+
+    tugas panjangKuadrat(): bulat {
+        kembalikan induk.panjangKuadrat() + ini.z * ini.z
+    }
+}
+
+// 2. Fungsi bertipe ketat -> spesialisasi unboxed C++23 (long long murni, nol boxing!)
+tugas fibKetat(n: bulat): bulat {
+    jika n < 2 { kembalikan n }
+    kembalikan fibKetat(n - 1) + fibKetat(n - 2)
+}
+
+tugas hashLCG(langkah: bulat): bulat {
+    buat acc = 1
+    buat i = 0
+    selama i < langkah {
+        acc = (acc * 31 + i) % 1000000007
+        i += 1
+    }
+    kembalikan acc
+}
+
+// 3. Pattern Matching `cocokkan` sebagai ekspresi (literal, OR |, rentang .., guard jika, lainnya)
+tugas kategoriSkor(skor: bulat): teks {
+    kembalikan cocokkan skor {
+        pola 0 => "kosong"
+        pola 1 | 2 | 3 => "awal"
+        pola 4..10 => "menengah"
+        pola x jika x >= 90 => {
+            buat tag = "unggul:" + teks(x)
+            tag
+        }
+        lainnya => "reguler"
+    }
+}
+
+tugas ukurPanjang(v: V.Vektor2D): bulat {
+    kembalikan v.panjangKuadrat()
+}
+
+// 4. Eksekusi utama — semua berjalan native C++23 & lulus `check --ketat`!
+buat v3 = Vektor3D(3, 4, 12)
+buat p2: bulat = ukurPanjang(v3)
+buat fib20: bulat = fibKetat(20)
+buat lcg10k: bulat = hashLCG(10000)
+
+cetak("=== Mohede v2.1.0: Mode Ketat + Pola + OOP Native ===")
+cetak("Modul:", V.VERSI_MODUL, "| dot2d:", V.dot2d(3, 4, 2, 5))
+cetak("Objek:", tipe(v3), teks(v3), "| induk Vektor2D?", adalah(v3, V.Vektor2D))
+cetak("Panjang^2:", p2, "| label:", v3.label())
+cetak("Unboxed fib(20):", fib20, "| LCG(10000):", lcg10k)
+cetak("Pola:", kategoriSkor(0), kategoriSkor(2), kategoriSkor(7), kategoriSkor(95), kategoriSkor(42))
+
+// 5. Native JSON & Kripto.sha256 (RFC 6234 murni di C++23)
+buat ringkasan = JSON.teks({
+    fib: fib20,
+    lcg: lcg10k,
+    panjang2: p2
+})
+buat urai = JSON.urai(ringkasan)
+cetak("JSON:", ringkasan, "| urai.panjang2:", urai.panjang2)
+cetak("SHA-256:", Kripto.sha256(ringkasan))

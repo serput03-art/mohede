@@ -1,0 +1,329 @@
+"""Lexer (tokenizer) Mohede.
+
+Mengubah teks sumber menjadi deretan Token. Setiap token mengingat
+posisi baris/komnya agar Parser dan Interpreter dapat melaporkan
+error dengan penunjuk baris yang akurat.
+
+Kata kunci mendukung dua bahasa sekaligus (alias):
+    Indonesia : jika, selainnya, untuk, saat, fungsi, kembalikan, ...
+    English   : if,   else,      for,   while, fn,    return,      ...
+"""
+
+from dataclasses import dataclass
+
+from .errors import MohedeError
+
+
+@dataclass
+class Token:
+    type: str
+    value: object
+    line: int
+    col: int
+
+    def describe(self):
+        if self.type == "EOF":
+            return "akhir file"
+        if self.type == "NEWLINE":
+            return "akhir baris"
+        return f"'{self.value}'"
+
+
+# Kata kunci -> tipe token. Alias Indonesia & Inggris dipetakan sama.
+KEYWORDS = {
+    # deklarasi (v3: buat/tetap/tugas adalah standar utama)
+    "let": "LET", "var": "LET", "variabel": "LET", "buat": "LET",
+    "const": "CONST", "konstanta": "CONST", "tetap": "CONST",
+    "fn": "FN", "func": "FN", "fungsi": "FN", "function": "FN",
+    "tugas": "FN",
+    # percabangan & perulangan
+    "if": "IF", "jika": "IF",
+    "else": "ELSE", "selainnya": "ELSE", "selain": "ELSE",
+    "while": "WHILE", "saat": "WHILE", "selama": "WHILE",
+    "for": "FOR", "untuk": "FOR",
+    "ulangi": "REPEAT", "kali": "KALI", "setiap": "SETIAP",
+    "in": "IN", "dari": "IN", "dalam": "IN",
+    "return": "RETURN", "kembalikan": "RETURN",
+    "break": "BREAK", "berhenti": "BREAK",
+    "continue": "CONTINUE", "lanjut": "CONTINUE",
+    # penanganan error v3
+    "coba": "TRY", "tangkap": "CATCH",
+    # literal & logika
+    "true": "TRUE", "benar": "TRUE", "True": "TRUE",
+    "false": "FALSE", "salah": "FALSE", "False": "FALSE",
+    "null": "NULL", "kosong": "NULL", "nil": "NULL",
+    "and": "AND", "dan": "AND",
+    "or": "OR", "atau": "OR",
+    "not": "NOT", "bukan": "NOT",
+    # struktur aplikasi & modul
+    "component": "COMPONENT", "komponen": "COMPONENT",
+    "module": "MODULE", "modul": "MODULE",
+    "import": "IMPORT", "impor": "IMPORT",
+    "as": "AS", "sebagai": "AS",
+    # v4.0 reaktif klien & komponen deklaratif
+    "klien": "CLIENT",
+    "tampilan": "VIEW",
+    # v2.0 Future-Gen: konkurensi, kontrak, izin, reaktif/kekal,
+    # metaprogramming kompilasi, dan paket lokal
+    "jalankan": "JALANKAN", "latar": "LATAR",
+    "izin": "IZIN",
+    "syarat": "SYARAT", "jamin": "JAMIN",
+    "reaktif": "REAKTIF", "kekal": "KEKAL",
+    "kompilasi": "COMPILEBLOCK",
+    "gunakan": "GUNAKAN", "paket": "PAKET",
+    # v2.0.1 async/await
+    "asinkron": "ASYNC", "tunggu": "AWAIT",
+    # v2.1.0 pattern matching (`pola` & `lainnya` kontekstual di parser)
+    "cocokkan": "MATCH",
+}
+
+_MULTI = ["**", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=",
+          "&&", "||", "++", "--", "=>", ".."]
+_SINGLE = {
+    "+": "PLUS", "-": "MINUS", "*": "STAR", "/": "SLASH", "%": "PERCENT",
+    "(": "LPAREN", ")": "RPAREN", "{": "LBRACE", "}": "RBRACE",
+    "[": "LBRACK", "]": "RBRACK", ",": "COMMA", ";": "SEMI", ":": "COLON",
+    ".": "DOT", "=": "ASSIGN", "<": "LT", ">": "GT", "!": "BANG",
+    "?": "QUESTION", "|": "PIPE",
+}
+_MULTI_TYPE = {
+    "**": "POWER", "==": "EQ", "!=": "NE", "<=": "LE", ">=": "GE",
+    "+=": "PLUS_ASSIGN", "-=": "MINUS_ASSIGN", "*=": "STAR_ASSIGN",
+    "/=": "SLASH_ASSIGN", "%=": "PERCENT_ASSIGN", "&&": "AND", "||": "OR",
+    "++": "PLUSPLUS", "--": "MINUSMINUS", "=>": "ARROW", "..": "DOTDOT",
+}
+
+
+def unescape_string(raw):
+    """Ubah escape sequence dalam isi string mentah menjadi karakter asli."""
+    out = []
+    i = 0
+    while i < len(raw):
+        ch = raw[i]
+        if ch == "\\" and i + 1 < len(raw):
+            nxt = raw[i + 1]
+            mapping = {"n": "\n", "t": "\t", "r": "\r", "0": "\0",
+                       "\\": "\\", '"': '"', "'": "'", "$": "$"}
+            if nxt == "u" and i + 5 < len(raw) + 1 and \
+                    all(c in "0123456789abcdefABCDEF" for c in raw[i + 2:i + 6]) \
+                    and len(raw[i + 2:i + 6]) == 4:
+                out.append(chr(int(raw[i + 2:i + 6], 16)))
+                i += 6
+                continue
+            out.append(mapping.get(nxt, nxt))
+            i += 2
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+class Lexer:
+    def __init__(self, source, filename="<input>",
+                 start_line=1, start_col=1):
+        self.source = source
+        self.filename = filename
+        self.pos = 0
+        self.line = start_line
+        self.col = start_col
+        self.tokens = []
+
+    # -- utilitas posisi -------------------------------------------------
+    def _peek(self, offset=0):
+        idx = self.pos + offset
+        return self.source[idx] if idx < len(self.source) else "\0"
+
+    def _advance_char(self):
+        ch = self.source[self.pos]
+        self.pos += 1
+        if ch == "\n":
+            self.line += 1
+            self.col = 1
+        else:
+            self.col += 1
+        return ch
+
+    def _error(self, message, line=None, col=None):
+        raise MohedeError(message, line or self.line, col or self.col,
+                        self.filename, self.source, kind="Error Leksikal")
+
+    # -- tokenisasi ------------------------------------------------------
+    def tokenize(self):
+        src = self.source
+        while self.pos < len(src):
+            ch = src[self.pos]
+            line, col = self.line, self.col
+
+            if ch in " \t\r":
+                self._advance_char()
+                continue
+            if ch == "\n":
+                self._advance_char()
+                self.tokens.append(Token("NEWLINE", "\n", line, col))
+                continue
+            # komentar: // , #, /* ... */
+            if ch == "#" or (ch == "/" and self._peek(1) == "/"):
+                while self.pos < len(src) and src[self.pos] != "\n":
+                    self._advance_char()
+                continue
+            if ch == "/" and self._peek(1) == "*":
+                self._skip_block_comment(line, col)
+                continue
+
+            if ch.isdigit():
+                self.tokens.append(self._number())
+                continue
+            if ch in "rR" and self._peek(1) in "\"'":
+                self.tokens.append(self._string(raw_mode=True))
+                continue
+            if ch == '"' or ch == "'":
+                self.tokens.append(self._string(raw_mode=False))
+                continue
+            if ch.isalpha() or ch == "_" or ch == "$":
+                self.tokens.append(self._identifier())
+                continue
+
+            # operator 3-karakter (spread ...)
+            if src[self.pos:self.pos + 3] == "...":
+                self._advance_char()
+                self._advance_char()
+                self._advance_char()
+                self.tokens.append(Token("SPREAD", "...", line, col))
+                continue
+
+            # operator multi-karakter
+            two = src[self.pos:self.pos + 2]
+            if two in _MULTI:
+                self._advance_char()
+                self._advance_char()
+                self.tokens.append(
+                    Token(_MULTI_TYPE[two], two, line, col))
+                continue
+            if ch in _SINGLE:
+                self._advance_char()
+                self.tokens.append(Token(_SINGLE[ch], ch, line, col))
+                continue
+            self._error(f"Karakter tidak dikenal: {ch!r}", line, col)
+
+        self.tokens.append(Token("EOF", "", self.line, self.col))
+        return self.tokens
+
+    def _skip_block_comment(self, start_line, start_col):
+        self._advance_char()  # /
+        self._advance_char()  # *
+        while self.pos < len(self.source):
+            if self.source[self.pos] == "*" and self._peek(1) == "/":
+                self._advance_char()
+                self._advance_char()
+                return
+            self._advance_char()
+        self._error("Komentar /* tidak ditutup", start_line, start_col)
+
+    def _number(self):
+        line, col = self.line, self.col
+        start = self.pos
+        while self._peek().isdigit() or self._peek() == "_":
+            self._advance_char()
+        is_float = False
+        if self._peek() == "." and self._peek(1).isdigit():
+            is_float = True
+            self._advance_char()
+            while self._peek().isdigit() or self._peek() == "_":
+                self._advance_char()
+        if self._peek() in "eE":
+            nxt = self._peek(1)
+            nxt2 = self._peek(2)
+            if nxt.isdigit() or (nxt in "+-" and nxt2.isdigit()):
+                is_float = True
+                self._advance_char()
+                if self._peek() in "+-":
+                    self._advance_char()
+                while self._peek().isdigit():
+                    self._advance_char()
+        text = self.source[start:self.pos].replace("_", "")
+        value = float(text) if is_float else int(text)
+        return Token("NUMBER", value, line, col)
+
+    def _string(self, raw_mode=False):
+        line, col = self.line, self.col
+        if raw_mode:
+            self._advance_char()  # lewati r / R
+        quote = self._advance_char()
+        is_triple = (self._peek() == quote and self._peek(1) == quote)
+        if is_triple:
+            self._advance_char()
+            self._advance_char()
+        raw = []
+        depth = 0          # kedalaman ${ ... } (interpolasi)
+        inner_quote = None  # string di dalam interpolasi
+        while self.pos < len(self.source):
+            ch = self.source[self.pos]
+            if not is_triple and ch == "\n":
+                self._error("String tidak ditutup (string harus "
+                            "sebaris)", line, col)
+            if raw_mode:
+                if is_triple:
+                    if ch == quote and self._peek(1) == quote and self._peek(2) == quote:
+                        self._advance_char()
+                        self._advance_char()
+                        self._advance_char()
+                        return Token("RAW_STRING", "".join(raw), line, col)
+                else:
+                    if ch == quote:
+                        self._advance_char()
+                        return Token("RAW_STRING", "".join(raw), line, col)
+                raw.append(self._advance_char())
+                continue
+            if depth > 0:
+                # di dalam ${ ... }: lacak kurung & string bersarang
+                if inner_quote:
+                    raw.append(self._advance_char())
+                    if ch == "\\" and self.pos < len(self.source):
+                        raw.append(self._advance_char())
+                    elif ch == inner_quote:
+                        inner_quote = None
+                    continue
+                if ch in "\"'":
+                    inner_quote = ch
+                    raw.append(self._advance_char())
+                    continue
+                if ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                raw.append(self._advance_char())
+                continue
+            if ch == "\\":
+                raw.append(self._advance_char())
+                if self.pos < len(self.source):
+                    raw.append(self._advance_char())
+                continue
+            if ch == "$" and self._peek(1) == "{":
+                depth = 1
+                raw.append(self._advance_char())
+                raw.append(self._advance_char())
+                continue
+            if is_triple:
+                if ch == quote and self._peek(1) == quote and self._peek(2) == quote:
+                    self._advance_char()
+                    self._advance_char()
+                    self._advance_char()
+                    return Token("STRING", "".join(raw), line, col)
+            elif ch == quote:
+                self._advance_char()
+                return Token("STRING", "".join(raw), line, col)
+            raw.append(self._advance_char())
+        self._error("String tidak ditutup", line, col)
+
+    def _identifier(self):
+        line, col = self.line, self.col
+        start = self.pos
+        while True:
+            ch = self._peek()
+            if ch.isalnum() or ch in "_$":
+                self._advance_char()
+            else:
+                break
+        word = self.source[start:self.pos]
+        ttype = KEYWORDS.get(word, "IDENT")
+        return Token(ttype, word, line, col)

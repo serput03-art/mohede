@@ -1,0 +1,47 @@
+// ============================================================
+// 05_benchmark_kecepatan.mhd — Beban kerja untuk backend native
+// Program ini sengaja hanya memakai fitur inti yang dapat
+// dikompilasi ke C++20, sehingga bisa dibuat .exe mandiri:
+//
+//   python nusa.py build examples/05_benchmark_kecepatan.mhd
+//   ./examples/05_benchmark_kecepatan   (tanpa Python!)
+//
+// Atau bandingkan semua mesin sekaligus:
+//   python mohede.py bench
+// ============================================================
+
+// Loop 1 juta iterasi (penjumlahan)
+buat total = 0
+buat i = 0
+selama i < 1000000 {
+    total += i
+    i += 1
+}
+cetak("Jumlah loop 1000000: " + total)
+
+// Rekursi Fibonacci (fib(28) = 317811)
+tugas fib(n) {
+    jika n < 2 { kembalikan n }
+    kembalikan fib(n - 1) + fib(n - 2)
+}
+cetak("fib(28) = " + fib(28))
+
+// Pemrosesan daftar: jumlah kuadrat 0..999 (= 332833500)
+buat daftarData = []
+buat j = 0
+selama j < 1000 {
+    daftarData.push(j * j)
+    j += 1
+}
+buat jumlahKuadrat = 0
+untuk setiap nilai dari daftarData {
+    jumlahKuadrat += nilai
+}
+cetak("Jumlah kuadrat 0..999: " + jumlahKuadrat)
+
+// ulangi ... kali untuk pekerjaan berulang sederhana
+buat penghitungUlangan = 0
+ulangi 10000 kali {
+    penghitungUlangan += 1
+}
+cetak("Selesai ulangi: " + penghitungUlangan)

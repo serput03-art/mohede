@@ -1,0 +1,122 @@
+// ============================================================
+// 04_game_arcade.mhd — Game 2D arcade 100% Mohede 1.0
+// Memakai modul Permainan (tkinter Canvas): gerakkan pemain
+// dengan tombol panah / WASD, kumpulkan koin emas (+10 poin),
+// hindari kotak merah (nyawa berkurang 1).
+//
+// Jalankan:  python nusa.py run examples/04_game_arcade.mhd
+// Mode uji tanpa jendela (CI/test): set env MOHEDE_HEADLESS=1
+// ============================================================
+
+buat g = Permainan.buat("Mohede Arcade — Koin & Rintangan", 800, 600)
+
+buat pemain = { x: 375, y: 520, w: 50, h: 50 }
+buat musuh = { x: 80, y: 150, w: 50, h: 50, vx: 170 }
+buat koin = { x: 400, y: 120, r: 14 }
+
+buat skor = 0
+buat nyawa = 3
+buat selesai = salah
+
+tugas acakKoin() {
+    kembalikan { x: acakInt(40, 750), y: acakInt(50, 540), r: 14 }
+}
+
+// Loop utama: dipanggil setiap frame dengan dt (detik antar frame)
+g.saatUpdate(tugas(dt) {
+    jika selesai {
+        kembalikan
+    }
+
+    // --- Input keyboard real-time ---
+    buat kecepatan = 270 * dt
+    jika g.tombolDitekan("ArrowLeft") || g.tombolDitekan("a") {
+        pemain.x -= kecepatan
+    }
+    jika g.tombolDitekan("ArrowRight") || g.tombolDitekan("d") {
+        pemain.x += kecepatan
+    }
+    jika g.tombolDitekan("ArrowUp") || g.tombolDitekan("w") {
+        pemain.y -= kecepatan
+    }
+    jika g.tombolDitekan("ArrowDown") || g.tombolDitekan("s") {
+        pemain.y += kecepatan
+    }
+
+    // --- Batasi pemain di dalam arena ---
+    jika pemain.x < 0 { pemain.x = 0 }
+    jika pemain.x > 800 - pemain.w { pemain.x = 800 - pemain.w }
+    jika pemain.y < 40 { pemain.y = 40 }
+    jika pemain.y > 600 - pemain.h { pemain.y = 600 - pemain.h }
+
+    // --- Musuh berpatroli memantul ---
+    musuh.x += musuh.vx * dt
+    jika musuh.x < 10 || musuh.x > 800 - musuh.w - 10 {
+        musuh.vx = -musuh.vx
+    }
+
+    // --- Koin terkumpul: +10 poin, muncul di posisi baru ---
+    jika g.cekTabrakan(pemain, koin) {
+        skor += 10
+        g.tambahSkor(10)
+        koin = acakKoin()
+    }
+
+    // --- Tertabrak musuh: nyawa -1, kembali ke titik awal ---
+    jika g.cekTabrakan(pemain, musuh) {
+        nyawa -= 1
+        pemain.x = 375
+        pemain.y = 520
+        jika nyawa <= 0 {
+            selesai = benar
+        }
+    }
+})
+
+// Render: dipanggil setiap frame setelah arena dibersihkan engine
+g.saatGambar(tugas() {
+    g.bersihkan("#0f172a")
+
+    // HUD: skor & nyawa (rata kiri agar tidak terpotong tepi jendela)
+    g.gambarTeks(16, 24, "Skor: " + skor + "      Nyawa: " + nyawa,
+                 "#f8fafc", 18, "kiri")
+
+    jika selesai {
+        g.gambarTeks(400, 280, "GAME OVER", "#f87171", 44)
+        g.gambarTeks(400, 322, "Skor akhir: " + skor,
+                     "#e2e8f0", 20)
+        g.gambarTeks(400, 352,
+                     "Tutup jendela ini untuk bermain lagi.",
+                     "#94a3b8", 15)
+        kembalikan
+    }
+
+    // Koin emas (+ kilau)
+    g.gambarLingkaran(koin.x, koin.y, koin.r, "emas")
+    g.gambarLingkaran(koin.x - 4, koin.y - 4, 5, "#fde68a")
+
+    // Musuh merah dengan mata
+    g.gambarKotak(musuh.x, musuh.y, musuh.w, musuh.h, "merah")
+    g.gambarLingkaran(musuh.x + 17, musuh.y + 20, 6, "putih")
+    g.gambarLingkaran(musuh.x + 33, musuh.y + 20, 6, "putih")
+    g.gambarLingkaran(musuh.x + 17, musuh.y + 20, 3, "hitam")
+    g.gambarLingkaran(musuh.x + 33, musuh.y + 20, 3, "hitam")
+
+    // Pemain biru dengan mata
+    g.gambarKotak(pemain.x, pemain.y, pemain.w, pemain.h, "biru")
+    g.gambarLingkaran(pemain.x + 17, pemain.y + 18, 6, "putih")
+    g.gambarLingkaran(pemain.x + 33, pemain.y + 18, 6, "putih")
+    g.gambarLingkaran(pemain.x + 17, pemain.y + 18, 3, "hitam")
+    g.gambarLingkaran(pemain.x + 33, pemain.y + 18, 3, "hitam")
+
+    // Bantuan kontrol
+    g.gambarTeks(16, 584,
+                 "Gerak: tombol panah / WASD — kumpulkan koin, " +
+                 "hindari kotak merah!",
+                 "#94a3b8", 14, "kiri")
+})
+
+cetak("Memulai Mohede Arcade... (tutup jendela untuk berhenti)")
+g.jalankan()
+cetak("Permainan berakhir. Skor yang tercatat di engine: " +
+      g.ambilSkor())

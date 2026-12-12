@@ -1,0 +1,6 @@
+// Paket demo lokal untuk contoh 06_fitur_masa_depan.mhd
+// Dimuat lewat `gunakan demo` (resolusi folder paket/ + entry ini).
+
+tugas sapaPaket(nama) {
+    kembalikan "Halo ${nama} dari paket demo!"
+}

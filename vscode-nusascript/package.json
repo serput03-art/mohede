@@ -1,0 +1,90 @@
+{
+  "name": "nusascript",
+  "displayName": "NusaScript",
+  "description": "Dukungan resmi bahasa NusaScript (.ns) v4.0.0 di VS Code — sintaks 100% Bahasa Indonesia (buat, tetap, tugas, tampilan, klien, ulangi, untuk setiap, coba, tangkap), UI deklaratif & sinyal reaktif browser -> ES2022 JS (status, efek, dengar, ambilJSON), raw/multi-line string, ternary & spread, IntelliSense/Hover/Signature Help, dev hot-reload, compiler native .exe, Fullstack Web, SQLite & Game 2D.",
+  "version": "4.0.0",
+  "publisher": "nusascript",
+  "license": "MIT",
+  "icon": "images/nusascript-icon.png",
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:nusascript"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nusascript/nusascript-vscode.git"
+  },
+  "galleryBanner": {
+    "color": "#312e81",
+    "theme": "dark"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets",
+    "Education"
+  ],
+  "keywords": [
+    "nusascript",
+    "nusa",
+    "bahasa indonesia",
+    "bahasa indonesia murni",
+    "indonesian",
+    "programming language",
+    "intellisense",
+    "autocomplete",
+    "hover",
+    "fullstack",
+    "backend",
+    "Layanan",
+    "Tampilan",
+    "BasisData",
+    "Permainan",
+    "native",
+    "compiler",
+    "transpiler",
+    "exe",
+    "sqlite",
+    "game engine",
+    "tampilan",
+    "klien",
+    "reactive",
+    "signals",
+    "hot-reload",
+    "web framework"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "nusascript",
+        "aliases": [
+          "NusaScript",
+          "nusascript"
+        ],
+        "extensions": [
+          ".ns"
+        ],
+        "icon": {
+          "light": "./images/nusascript-file-light.svg",
+          "dark": "./images/nusascript-file-dark.svg"
+        },
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "nusascript",
+        "scopeName": "source.nusascript",
+        "path": "./syntaxes/nusascript.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "nusascript",
+        "path": "./snippets/nusascript.json"
+      }
+    ]
+  }
+}

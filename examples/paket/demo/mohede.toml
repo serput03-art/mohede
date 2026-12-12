@@ -1,0 +1,7 @@
+[proyek]
+nama = "demo"
+versi = "1.0.0"
+entry = "utama.mhd"
+bahasa = "id"
+
+[dependensi]

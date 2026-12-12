@@ -1,0 +1,81 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Mohede: Jalankan file .mhd saat ini",
+      "detail": "Jalankan file .mhd yang sedang dibuka dengan mohede.py (Ctrl+Shift+B)",
+      "type": "shell",
+      "command": "python",
+      "args": [
+        "${workspaceFolder}\\mohede.py",
+        "run",
+        "${file}"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true,
+        "close": false
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": [
+        {
+          "owner": "mohede",
+          "severity": "error",
+          "fileLocation": [
+            "absolute"
+          ],
+          "pattern": {
+            "regexp": "^Error .* pada (.+?) baris (\\d+), kolom (\\d+):\\s*(.*)$",
+            "file": 1,
+            "line": 2,
+            "column": 3,
+            "message": 4
+          }
+        }
+      ]
+    },
+    {
+      "label": "Mohede: Periksa sintaks file saat ini",
+      "detail": "Hanya menjalankan lexer + parser (tanpa eksekusi) pada file yang dibuka",
+      "type": "shell",
+      "command": "python",
+      "args": [
+        "${workspaceFolder}\\mohede.py",
+        "check",
+        "${file}"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true,
+        "close": false
+      },
+      "problemMatcher": [
+        {
+          "owner": "mohede",
+          "severity": "error",
+          "fileLocation": [
+            "absolute"
+          ],
+          "pattern": {
+            "regexp": "^Error .* pada (.+?) baris (\\d+), kolom (\\d+):\\s*(.*)$",
+            "file": 1,
+            "line": 2,
+            "column": 3,
+            "message": 4
+          }
+        }
+      ]
+    }
+  ]
+}

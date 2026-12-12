@@ -1,0 +1,387 @@
+{
+  "name": "Mohede",
+  "scopeName": "source.mohede",
+  "fileTypes": ["mhd", "ns"],
+  "foldingStartMarker": "\\{\\s*$",
+  "foldingEndMarker": "^\\s*\\}",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#function-declaration" },
+    { "include": "#structure-declaration" },
+    { "include": "#type-annotation" },
+    { "include": "#method-call" },
+    { "include": "#member-access" },
+    { "include": "#literal-keywords" },
+    { "include": "#declaration-keywords" },
+    { "include": "#control-keywords" },
+    { "include": "#import-keywords" },
+    { "include": "#logic-keywords" },
+    { "include": "#function-keyword" },
+    { "include": "#builtin-modules" },
+    { "include": "#builtins" },
+    { "include": "#constants" },
+    { "include": "#function-call" },
+    { "include": "#braces" },
+    { "include": "#operators" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.mohede",
+          "begin": "/\\*",
+          "end": "\\*/",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.comment.begin.mohede" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.comment.end.mohede" }
+          }
+        },
+        {
+          "name": "comment.line.double-slash.mohede",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.line.number-sign.mohede",
+          "match": "#.*$"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.triple.raw.mohede",
+          "begin": "[rR]\"\"\"",
+          "end": "\"\"\"",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.mohede" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.mohede" }
+          }
+        },
+        {
+          "name": "string.quoted.triple.raw.mohede",
+          "begin": "[rR]'''",
+          "end": "'''",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.mohede" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.mohede" }
+          }
+        },
+        {
+          "name": "string.quoted.double.raw.mohede",
+          "begin": "[rR]\"",
+          "end": "\"",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.mohede" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.mohede" }
+          }
+        },
+        {
+          "name": "string.quoted.single.raw.mohede",
+          "begin": "[rR]'",
+          "end": "'",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.mohede" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.mohede" }
+          }
+        },
+        {
+          "name": "string.quoted.triple.double.mohede",
+          "begin": "\"\"\"",
+          "end": "\"\"\"",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.mohede" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.mohede" }
+          },
+          "patterns": [
+            { "include": "#interpolation" },
+            {
+              "name": "constant.character.escape.mohede",
+              "match": "\\\\(?:u[0-9a-fA-F]{4}|.)"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.triple.single.mohede",
+          "begin": "'''",
+          "end": "'''",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.mohede" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.mohede" }
+          },
+          "patterns": [
+            { "include": "#interpolation" },
+            {
+              "name": "constant.character.escape.mohede",
+              "match": "\\\\(?:u[0-9a-fA-F]{4}|.)"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.mohede",
+          "begin": "\"",
+          "end": "\"",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.mohede" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.mohede" }
+          },
+          "patterns": [
+            { "include": "#interpolation" },
+            {
+              "name": "constant.character.escape.mohede",
+              "match": "\\\\(?:u[0-9a-fA-F]{4}|.)"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.mohede",
+          "begin": "'",
+          "end": "'",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.mohede" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.mohede" }
+          },
+          "patterns": [
+            { "include": "#interpolation" },
+            {
+              "name": "constant.character.escape.mohede",
+              "match": "\\\\(?:u[0-9a-fA-F]{4}|.)"
+            }
+          ]
+        }
+      ]
+    },
+    "interpolation": {
+      "name": "meta.interpolation.mohede",
+      "begin": "\\$\\{",
+      "end": "\\}",
+      "beginCaptures": {
+        "0": { "name": "punctuation.definition.interpolation.begin.mohede" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.interpolation.end.mohede" }
+      },
+      "patterns": [
+        { "include": "$self" }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.mohede",
+          "match": "\\b\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?\\b"
+        }
+      ]
+    },
+    "function-declaration": {
+      "patterns": [
+        {
+          "match": "\\b(fn|func|fungsi|function|tugas|tampilan)\\s+([A-Za-z_][\\w$]*)",
+          "captures": {
+            "1": { "name": "storage.type.function.mohede" },
+            "2": { "name": "entity.name.function.mohede" }
+          }
+        }
+      ]
+    },
+    "structure-declaration": {
+      "patterns": [
+        {
+          "match": "\\b(component|komponen|module|modul|kelas|class)\\s+([A-Za-z_][\\w$]*)",
+          "captures": {
+            "1": { "name": "storage.type.class.mohede" },
+            "2": { "name": "entity.name.type.class.mohede" }
+          }
+        },
+        {
+          "match": "\\b(warisi|extends)\\s+([A-Za-z_][\\w$]*(?:\\.[A-Za-z_][\\w$]*)?)",
+          "captures": {
+            "1": { "name": "keyword.declaration.extends.mohede" },
+            "2": { "name": "entity.other.inherited-class.mohede" }
+          }
+        }
+      ]
+    },
+    "type-annotation": {
+      "patterns": [
+        {
+          "match": "(:)(\\s*)(int|integer|bulat|float|pecahan|string|teks|str|bool|boolean|logika|list|array|daftar|map|dict|objek|number|angka|kosong|null|nil|tugas|fn|fungsi|function|any|semua)\\b",
+          "captures": {
+            "1": { "name": "punctuation.separator.type-annotation.mohede" },
+            "3": { "name": "storage.type.mohede" }
+          }
+        }
+      ]
+    },
+    "method-call": {
+      "patterns": [
+        {
+          "match": "(\\.)([A-Za-z_][\\w$]*)\\s*(?=\\()",
+          "captures": {
+            "1": { "name": "punctuation.accessor.dot.mohede" },
+            "2": { "name": "entity.name.function.method.mohede" }
+          }
+        }
+      ]
+    },
+    "member-access": {
+      "patterns": [
+        {
+          "match": "(\\.)([A-Za-z_][\\w$]*)",
+          "captures": {
+            "1": { "name": "punctuation.accessor.dot.mohede" },
+            "2": { "name": "variable.other.member.mohede" }
+          }
+        }
+      ]
+    },
+    "literal-keywords": {
+      "patterns": [
+        {
+          "name": "constant.language.mohede",
+          "match": "\\b(true|false|null|benar|salah|kosong|nil|True|False)\\b"
+        },
+        {
+          "name": "variable.language.this.mohede",
+          "match": "\\b(ini|induk)\\b"
+        }
+      ]
+    },
+    "declaration-keywords": {
+      "patterns": [
+        {
+          "name": "keyword.declaration.mohede",
+          "match": "\\b(let|var|variabel|buat|simpan|const|konstanta|tetap|reaktif|kekal)\\b"
+        }
+      ]
+    },
+    "control-keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.mohede",
+          "match": "\\b(if|jika|else|selainnya|selain|while|saat|selama|for|untuk|hitung|ulangi|kali|setiap|sampai|hingga|langkah|loncat|maka|lakukan|selesai|akhir|coba|tangkap|cocokkan|pola|lainnya|jalankan|latar|syarat|jamin|izin|kompilasi|gunakan|asinkron|tunggu|return|kembalikan|break|berhenti|continue|lanjut|klien)\\b"
+        }
+      ]
+    },
+    "import-keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.import.mohede",
+          "match": "\\b(import|impor|as|sebagai)\\b"
+        }
+      ]
+    },
+    "logic-keywords": {
+      "patterns": [
+        {
+          "name": "keyword.operator.logical.mohede",
+          "match": "\\b(and|dan|or|atau|not|bukan|in|dari|dalam)\\b"
+        }
+      ]
+    },
+    "function-keyword": {
+      "patterns": [
+        {
+          "name": "storage.type.function.mohede",
+          "match": "\\b(fn|func|fungsi|function|tugas|tampilan)\\b"
+        }
+      ]
+    },
+    "builtin-modules": {
+      "patterns": [
+        {
+          "name": "support.class.module.mohede",
+          "match": "\\b(Server|Http|Layanan|Web|UI|Tampilan|Berkas|File|DB|Database|BasisData|Game|Kanvas|Permainan|KlienHTTP|Ambil|Fetch|Waktu|Time|Kripto|Crypto|Regex|Pola|JSON|Akal|AI|Jendela|Window)\\b"
+        }
+      ]
+    },
+    "builtins": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.mohede",
+          "match": "\\b(print|cetak|tampilkan|tulis|ucapkan|bilang|len|panjang|type|tip|tipe|str|teks|int|float|bool|input|masukan|tanya|range|rentang|abs|min|minimum|max|maksimum|sqrt|akar|floor|ceil|round|bulatkan|pow|pangkat|push|pop|keys|values|contains|upper|lower|trim|split|join|randint|acakInt|random|acak|assert|cekTabrakan|tabrakan|saluran|buatSaluran|channel|memoriMB|memoryMB|tanyaAI|askAI|status|efek|pilih|pilihSemua|dengar|ambilJSON|waktuZona|peta|map|saring|filter|lipat|reduce|paralelPeta|parallelMap|intiCPU|cpuCount|adalah|isinstance)\\s*(?=\\()"
+        },
+        {
+          "name": "support.function.builtin.mohede",
+          "match": "^\\s*(tulis|ucapkan|bilang|cetak|tampilkan|tanya)\\b(?!\\s*[=.(\\[])"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.other.mohede",
+          "match": "\\b(?:PI|E|[A-Z][A-Z0-9_]+)\\b"
+        }
+      ]
+    },
+    "function-call": {
+      "patterns": [
+        {
+          "match": "\\b([A-Za-z_][\\w$]*)\\s*(?=\\()",
+          "captures": {
+            "1": { "name": "entity.name.function.call.mohede" }
+          }
+        }
+      ]
+    },
+    "braces": {
+      "patterns": [
+        {
+          "name": "meta.brace-group.mohede",
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.block.begin.mohede" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.block.end.mohede" }
+          },
+          "patterns": [
+            { "include": "$self" }
+          ]
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.mohede",
+          "match": "\\.\\.\\.|\\.\\.|\\*\\*|==|!=|<=|>=|&&|\\|\\||\\||\\+=|-=|\\*=|/=|%=|=>|\\+\\+|--|[-+*/%<>=!?]"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.terminator.statement.mohede",
+          "match": ";"
+        },
+        {
+          "name": "punctuation.mohede",
+          "match": "[(),\\[\\].:]"
+        }
+      ]
+    }
+  }
+}

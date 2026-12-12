@@ -1,0 +1,1042 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="vscode-mohede/images/mohede-logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="vscode-mohede/images/mohede-logo.svg" />
+    <img src="vscode-mohede/images/mohede-logo.svg" alt="Mohede | Spiral" width="340" />
+  </picture>
+</p>
+
+# Mohede
+
+> **Terinspirasi dari Bahasa Nias (*Tanö Niha*)**, kata ***"mohede"*** berarti
+> **berbicara / bertutur / bersuara** — mencerminkan filosofi bahasa pemrograman
+> yang mengalir sealami bertutur dalam Bahasa Indonesia.
+
+**Mohede 2.2.0 ("Gaya Kertas Ramah Anak & Native Systems Edition": sintaks alami bebas titik koma & kurung kurawal opsional `maka ... selesai`, `tulis`, `nama adalah ...`, `hitung i dari 1 sampai 5`, `sama dengan`/`lebih besar dari`, `mohede rapikan`, pemeriksa tipe statis gradual `mohede check --ketat` + diagnostik tipe LSP, spesialisasi Native C++23 Unboxed `int64_t`/`double`/`bool`, pattern matching `cocokkan`/`pola`/`lainnya`, OOP `kelas`/`warisi`/`induk`/`adalah` & multi-file `impor` native `.exe`, `JSON` & `Kripto.sha256` native, plus seluruh fitur Future-Gen: `asinkron`/`tunggu`, kontrak `syarat`/`jamin`, `izin`, `latar`+`saluran`, `reaktif`/`kekal`, AI `Akal`, GUI `Jendela`, `rekam`/`putar`, `kompilasi`, manajer paket `tambah`/`lepas`, dan `mohede lsp`)** adalah
+bahasa pemrograman fullstack modern buatan Indonesia dengan sintaks **100% Bahasa Indonesia** (`buat`, `tetap`, `tugas`, `kelas`, `warisi`,
+`tampilan`, `klien`, `ulangi ... kali`, `untuk setiap ... dari`,
+`coba`/`tangkap`), komponen UI deklaratif `tampilan`, blok reaktif browser
+`klien { ... }` yang dikompilasi ke **ES2022 JS** (`status`/`efek`/`pilih`/
+`dengar`/`ambilJSON`), raw & multi-line string (`r"""..."""`, `"""..."""`),
+ternary `? :`, spread `...`, mode dev **SSE Hot-Reload** (`python mohede.py dev`),
+streaming video **HTTP 206 + ETag + Gzip**, 10 modul bawaan zero-`pip` (`Layanan`, `Tampilan`, `KlienHTTP`, `Waktu`, `Kripto`, `Regex`, `JSON`, `BasisData`, `Berkas`, `Permainan`), CLI terpadu (`init`, `fmt`, `uji`, `bench`) — dan **transpiler C++23 `-O3 -march=native -flto` + region/Arena allocator + paralel multi-core bebas GIL (`paralelPeta`)** yang menghasilkan **`.exe` native mandiri** tanpa Python (**~21× lebih cepat dari Python 3**; `bench` kini juga membandingkan memori puncak lewat `memoriMB()`).
+
+- Ekstensi file resmi: **`.mhd`** *(kompatibel mundur dengan `.ns`)*
+- Versi: **2.2.0**
+- CLI utama: `python mohede.py` / `.\mohede.bat` / `.\mohede.cmd`
+- Panduan Agent AI & Roadmap: [`AGENTS.md`](AGENTS.md) & [`ROADMAP_KALAHKAN_PYTHON.md`](ROADMAP_KALAHKAN_PYTHON.md)
+- UI contoh & pesan error: Bahasa Indonesia
+
+---
+
+## Daftar Isi
+
+1. [Quick Start](#quick-start)
+2. [CLI Runner](#cli-runner)
+3. [Contoh Program](#contoh-program)
+4. [Backend, Web Fullstack, dan Game 2D (v2.0.0)](#backend-web-fullstack-dan-game-2d-v200)
+5. [Compiler Native & Benchmark (v3.0.0)](#compiler-native--benchmark-v300)
+6. [Fitur Future-Gen 2.0.0](#fitur-future-gen-200)
+7. [Panduan Sintaks Lengkap](#panduan-sintaks-lengkap)
+8. [Struktur Aplikasi: Component & Module](#struktur-aplikasi-component--module)
+9. [Import / Modul File](#import--modul-file)
+10. [Fungsi Bawaan (Builtins)](#fungsi-bawaan-builtins)
+11. [Kata Kunci](#kata-kunci)
+12. [Penanganan Error](#penanganan-error)
+13. [Arsitektur](#arsitektur)
+14. [Menjalankan Pengujian](#menjalankan-pengujian)
+15. [Membuat Aplikasi Sendiri](#membuat-aplikasi-sendiri)
+16. [Keterbatasan & Roadmap](#keterbatasan--roadmap)
+17. [Troubleshooting](#troubleshooting)
+
+---
+
+## Quick Start
+
+Syarat: **Python 3.10+** (proyek ini diuji dengan Python 3.15.2). Tidak ada
+paket yang perlu di-install.
+
+Dari folder proyek (`D:\bahasa_baru`), jalankan:
+
+```powershell
+python mohede.py run examples\01_dasar.mhd
+python mohede.py run examples\02_aplikasi_toko.mhd
+python mohede.py run examples\03_fullstack_web.mhd   # buka http://localhost:8000
+python mohede.py run examples\04_game_arcade.mhd    # jendela game 2D (tkinter)
+python mohede.py build examples\05_benchmark_kecepatan.mhd  # -> .exe native
+python mohede.py bench                              # native vs interpreter vs Python
+```
+
+Atau cukup sebutkan filenya langsung:
+
+```powershell
+python mohede.py examples\01_dasar.mhd
+```
+
+Pengguna Windows juga bisa memakai launcher yang disediakan — di PowerShell
+tambahkan `.\` di depan (karena folder kerja tidak ada di `PATH`):
+
+```powershell
+.\mohede.bat run examples\01_dasar.mhd
+```
+
+Contoh cepat **Gaya Kertas (v2.2.0 — bebas `;` dan `{}` opsional, anak kecil pun bisa menulisnya!)**:
+
+```mohede
+nama adalah "Nia"
+umur itu 10
+tulis "Halo,", nama
+
+jika umur lebih besar atau sama dengan 10 maka
+    tulis "Siap jadi programmer cilik!"
+selainnya
+    tulis "Ayo terus belajar!"
+selesai
+
+hitung i dari 1 sampai 3
+    tulis "Langkah ke", i
+selesai
+```
+
+Contoh cepat gaya klasik `{ ... }` (100% tetap didukung penuh):
+
+```mohede
+let nama = "dunia"
+fn sapa(salam = "Halo") { return "${salam}, ${nama}!" }
+cetak(sapa())
+cetak(sapa("Selamat pagi"))
+```
+
+Output:
+
+```
+Halo, dunia!
+Selamat pagi, dunia!
+```
+
+## CLI Runner
+
+| Perintah | Fungsi |
+|---|---|
+| `python mohede.py run file.mhd` | Menjalankan file `.mhd` (native C++23 bila bisa, interpreter sebagai fallback; `--native`/`--interpret` untuk memaksa) |
+| `python mohede.py dev file.mhd [--port 8000]` | Mode pengembangan web: memantau perubahan `.mhd`/aset & menyegarkan browser otomatis via SSE Live-Reload |
+| `python mohede.py init <nama> [-t cli\|web\|api\|game]` | Buat kerangka proyek Mohede baru lengkap dengan `utama.mhd`, `uji_utama.mhd`, & `mohede.toml` |
+| `python mohede.py paket pasang\|daftar\|info\|hapus [target] [--ke folder]` | Kelola dependensi paket lokal (tersimpan di `paket_mohede/` + `mohede.toml` + `mohede.lock`) |
+| `python mohede.py tambah <sumber> [--ke folder]` | Tambah paket dari folder lokal, URL berkas, atau repo Git — tercatat versi + SHA-256 di `mohede.lock` |
+| `python mohede.py lepas <nama> [--ke folder]` | Lepas paket dari proyek (menghapus entri toml/lock & folder paket) |
+| `python mohede.py lsp` | Jalankan Mohede Language Server (JSON-RPC stdio) untuk VS Code |
+| `python mohede.py rekam file.mhd [-o out.mhdtrace]` | Rekam jejak eksekusi deterministik ke `.mhdtrace` |
+| `python mohede.py putar file.mhdtrace [--langkah\|--ke N\|--daftar]` | Putar trace: langkah interaktif / state pada seq N / daftar event |
+| `python mohede.py rapikan <file\|folder> [--cek]` (alias `fmt`) | Auto-formatter 4 spasi bawaan untuk file `.mhd` (mendukung blok `{ ... }` dan Gaya Kertas `maka ... selesai`) |
+| `python mohede.py uji [path]` | Test runner bawaan untuk menjalankan semua fungsi `uji_*` pada `uji_*.mhd` |
+| `python mohede.py build file.mhd [-o out.exe]` | Mengompilasi file `.mhd` menjadi `.exe` native mandiri (`-O3 -march=native -flto -std=c++23 -pthread`) |
+| `python mohede.py bench [--cepat]` | Benchmark loop + Fibonacci: native vs interpreter vs Python |
+| `python mohede.py file.mhd` | Sama seperti `run` (jalan pintas) |
+| `python mohede.py repl` | REPL interaktif (`>>>`, ketik `keluar` untuk berhenti) |
+| `python mohede.py check file.mhd [--ketat]` | Periksa sintaks (lexer + parser); dengan `--ketat` jalankan pemeriksa tipe statis gradual + kelengkapan `cocokkan` |
+| `python mohede.py run file.mhd --dump-ast` | Cetak pohon AST untuk debugging |
+| `python mohede.py version` | Tampilkan versi Mohede |
+| `python mohede.py --help` | Bantuan |
+
+Kode keluar (exit code): `0` sukses, `1` bila ada error bahasa/file,
+`130` bila dihentikan pengguna (Ctrl+C).
+
+Mode REPL mendukung blok multi-baris (prompt berubah menjadi `...`)
+dan menampilkan nilai ekspresi tunggal secara otomatis:
+
+```
+>>> let x = 21
+>>> x * 2
+42
+>>> fn duaKali(n) { return n * 2 }
+>>> duaKali(x)
+42
+>>> keluar
+```
+
+## Contoh Program
+
+Folder [`examples/`](examples/) berisi:
+
+| File | Isi |
+|---|---|
+| `01_dasar.mhd` | Dasar v3: `buat`/`tetap`, `tugas` + rekursi, lambda, `jika/selain jika/selainnya`, `selama`, `ulangi ... kali`, `untuk setiap ... dari`, `coba`/`tangkap`, daftar & peta. |
+| `02_aplikasi_toko.mhd` | Kasir v3: `impor ... sebagai`, `komponen Keranjang`, `tugas beli/cariProduk`, checkout diskon member + PPN, struk belanja. |
+| `helper_diskon.mhd` | Modul v3 yang di-import contoh 02 (diskon, pajak, format rupiah). |
+| `03_fullstack_web.mhd` | **Website fullstack 100% `.mhd` v3**: `Layanan` + `Tampilan` (form interaktif) + `BasisData` SQLite. Buka `http://localhost:8000`. |
+| `04_game_arcade.mhd` | **Game 2D arcade v3** (`Permainan`, tkinter): `saatUpdate`/`saatGambar`, input panah/WASD, koin, musuh, tabrakan, skor & nyawa. |
+| `05_benchmark_kecepatan.mhd` | Beban kerja subset-native (loop 1 juta, `fib(28)`, pemrosesan daftar) — dibuat `.exe` dengan `build`, atau dibanding melalui `bench`. |
+| `06_fitur_masa_depan.mhd` | Showcase v2.0.0: `kompilasi`, kontrak `syarat`/`jamin`, `izin`, `reaktif`/`kekal`, `jalankan latar`+`saluran`, `Akal` offline, paket `gunakan`, dan `Jendela` headless/GUI. |
+| `07_asinkron_dan_paket.mhd` | Showcase v2.0.1: tugas `asinkron` + `tunggu` paralel, `KlienHTTP` async ke server lokal, `Berkas` async, dan paket `gunakan`. |
+| `08_ketat_pola_native_oop.mhd` | Showcase v2.1.0: pemeriksa tipe `--ketat`, unboxed C++23, `cocokkan`, OOP `kelas`/`warisi` + multi-file `impor` native `.exe`, `JSON`, & `Kripto.sha256`. |
+| `09_gaya_kertas_anak.mhd` | **Showcase v2.2.0 — Gaya Kertas Ramah Anak**: tanpa `;` & tanpa `{ }`, `nama adalah ...`, `tulis`, `jika ... maka ... selesai`, `sama dengan`/`lebih besar dari`, `hitung ... sampai ...`, `tugas ... selesai`, `jalankan`, & `cocokkan ... selesai` (lulus `--ketat` & native `.exe`). |
+
+## Backend, Web Fullstack, dan Game 2D (v2.0.0)
+
+Semua modul berikut adalah **bawaan bahasa** (global, tanpa `import`),
+murni pustaka standar Python — tidak perlu `pip install` apa pun.
+
+### Server / Http — Backend API
+
+```mohede
+let app = Server.buat("Aplikasi Saya")
+
+app.get("/api/items/:id", fn(req, res) {
+    // req.params.id, req.query.cari, req.headers, req.method, req.path
+    res.json({ id: int(req.params.id), cari: req.query.cari })
+})
+
+app.post("/api/items", fn(req, res) {
+    let data = req.json                 // body JSON otomatis ter-parse
+    res.status(201).json({ dibuat: data.nama })
+})
+
+app.put("/api/items/:id", fn(req, res) { res.json({ ok: benar }) })
+app.delete("/api/items/:id", fn(req, res) { res.json({ ok: benar }) })
+
+app.jalankan(8000)                      // blocking; Ctrl+C berhenti
+```
+
+| API | Keterangan |
+|---|---|
+| `Server.buat(nama?)` (alias `Http`; nama v3: `Layanan.buat`) | Membuat aplikasi server |
+| `app.get/post/put/delete/patch(path, handler)` | Registrasi route; alias ID: `dapatkan`, `tambah`, `ubah`, `hapus`, `perbarui`. Path mendukung `:param` dan `{param}`. Handler: `fn(req, res) { ... }` |
+| `req.params`, `req.query`, `req.headers`, `req.method`, `req.path` | Data request |
+| `req.body` (teks mentah), `req.json` (ter-parse / `null`) | Isi body |
+| `res.json(data)`, `res.html(teks)`, `res.teks(...)`, `res.kirim(...)` | Respons; `res.send`/`res.text` alias Inggris |
+| `res.status(code)`, `res.header(nama, nilai)`, `res.redirect(url)` | Dapat dirantai: `res.status(201).json({...})` |
+| Handler `return nilai` | Bila respons belum dikirim: map/list → JSON, string → teks |
+| `app.statis(folder, prefix="/static")` | Sajian file statis aman path-traversal dengan **HTTP 206 Partial Content** (video scrubbing), **ETag/304**, `Cache-Control`, dan **Gzip otomatis** |
+| `app.aktifkanHotReload()` / `app.picuReload()` | SSE Live-Reload (`/___nusa_reload`), otomatis aktif saat `python mohede.py dev` |
+| `app.jalankan(port)` / `app.mulaiDiThread(port)` | Blocking / thread latar (mengembalikan handle berisi `port()` & `url`) |
+| `app.tangani(method, path, body?)` | Dispatch in-process tanpa socket — untuk pengujian |
+
+### Berkas / File & DB — Persistensi
+
+```mohede
+Berkas.tulisJSON("data.json", { nama: "Budi" })
+let data = Berkas.bacaJSON("data.json")
+Berkas.tulisTeks("catatan.txt", "halo")
+cetak(Berkas.bacaTeks("catatan.txt"))
+cetak(Berkas.env("PORT", "8000"))       // baca variabel lingkungan
+
+let db = DB.buka("toko.db")             // SQLite (default ":memory:")
+db.eksekusi("CREATE TABLE IF NOT EXISTS produk " +
+            "(id INTEGER PRIMARY KEY AUTOINCREMENT, nama TEXT)")
+db.eksekusi("INSERT INTO produk (nama) VALUES (?)", ["Kopi"])
+let rows = db.query("SELECT * FROM produk")
+let satu = db.satu("SELECT nama FROM produk WHERE id = ?", [1])
+db.tutup()
+```
+
+- `Berkas`: `bacaTeks`/`tulisTeks`/`tambahTeks`, `bacaJSON`/`tulisJSON`,
+  `ada`, `hapus`, `daftarFile`, `env`/`ambilEnv`, `gabungPath`, `direktoriKerja`
+  (alias Inggris tersedia untuk semuanya).
+- `DB` (nama v3: `BasisData`, mis. `BasisData.buka(...)`): `query(sql, params?)` → list-of-map, `satu(...)` → map/`null`,
+  `eksekusi(...)` → `{rowcount, lastInsertId}`, `mulaiTransaksi`/`commit`/`rollback`, `tutup`.
+  Parameter SQL memakai `?` (aman dari SQL injection).
+
+### Web / UI — Website Fullstack Murni `.mhd`
+
+Builder deklaratif mengembalikan string HTML dengan CSS modern bawaan
+(responsif + mode gelap otomatis) — tanpa file `.html`/`.js` terpisah:
+
+```mohede
+let isi =
+    Web.kartu("Daftar Produk", Web.tabel(["Nama", "Harga"],
+        [["Kopi", 95000], ["Teh", 45000]])) +
+    Web.formAksi("/api/items",
+        Web.input("nama", "Nama produk", "text") +
+        Web.input("harga", "Harga", "number") +
+        Web.tombol("Tambah"))
+res.html(Web.halaman("Toko Saya", isi))
+```
+
+| Fungsi | Keterangan |
+|---|---|
+| `Web.halaman(judul, isi, opsi?)` | Dokumen HTML lengkap + CSS + runtime. Opsi map: `{tataLetak: "penuh"\|"bawaan", font, tema, deskripsi, gaya, skrip, kepala, bodyKelas, animasiHalus, gulirHalus, tanpaRuntime, bahasa}` |
+| `Web.kartu(judul, isi)` | Panel kartu |
+| `Web.elemen/bagian/wadah/grid/baris/navigasi/tautan/gambar` | Primitif semantik, CSS Grid, Flexbox, navigasi, tautan, gambar lazy-load |
+| `Web.video(src, opsi?)`, `Web.svgInline(path)`, `Web.modal(...)`, `Web.marquee(...)`, `Web.kanvas(...)` | Media siap HTTP 206, SVG inline aman, dialog modal, pita berjalan, HTML5 Canvas |
+| `Web.panggungGulir`, `Web.fluid`, `Web.gayaPeta`, `Web.gridVektor`, `Web.kursorKustom`, `Web.akordeonPita`, `Web.potongOrganik` | Motion scroll (`--p`), tipografi fluid `clamp`, CSS-in-Mohede bersarang (`&`/`@media`), dan komponen editorial v3.2–v3.3 |
+| `Web.formAksi(url, isi, opsi?)` | Form: submit otomatis POST JSON ke backend (reload atau `{ async: benar }` tanpa reload) |
+| `Web.tombolAksi(teks, method, url)` | Klik → `fetch(method, url)` → reload (mis. DELETE item) |
+| `Web.input(nama, label, tipe, nilaiAtauOpsi)`, `Web.areaTeks`, `Web.pilih` | Kontrol form berlabel (mendukung `{ petunjuk, wajib, baris }`) |
+| `Web.tabel(header, baris)`, `Web.daftar(items)` | Isi tabel/list ter-escape HTML otomatis |
+| `Web.template(teks, data)` | Template: `{{kunci}}` (escape), `{{{kunci}}}` (raw), `{{#each list}}...{{/each}}` (`{{@index}}`, `{{this}}`), `{{#if}}...{{else}}...{{/if}}` |
+
+### Komponen UI Deklaratif & Reaktivitas Browser (`tampilan` & `klien`, v4.0.0)
+
+Tulis komponen HTML terstruktur dan logika browser reaktif **100% dalam `.mhd`** tanpa menulis JavaScript mentah:
+
+```mohede
+tampilan Kartu(judul, deskripsi) {
+    Tampilan.wadah(
+        Tampilan.elemen("h3", judul) + Tampilan.elemen("p", deskripsi),
+        { kelas: "kartu-studio" }
+    )
+}
+
+buat gaya = r"""
+.kartu-studio { padding: 1.5rem; border: 1px solid rgba(255,255,255,.15); }
+"""
+
+buat skrip = klien {
+    buat hitung = status(0)
+    buat out = pilih("#angka")
+    efek(tugas() { jika out { out.textContent = teks(hitung.ambil()) } })
+    dengar("#btn", "click", tugas() { hitung.ubah(tugas(n) => n + 1) })
+}
+```
+
+Mendukung juga raw/multi-line string (`"""..."""`, `r"""..."""`), operator ternary (`kondisi ? a : b`), dan spread (`[...a, ...b]`, `{ ...x, ...y }`).
+
+### Game / Kanvas — Engine Game 2D (tkinter)
+
+```mohede
+let g = Game.buat("Game Saya", 800, 600)   // atau Game.buat({judul, lebar, modeUji})
+let pemain = {x: 100, y: 100, w: 40, h: 40}
+
+g.saatUpdate(fn(dt) {                       // alias onUpdate
+    if g.tombolDitekan("ArrowRight") || g.tombolDitekan("d") {
+        pemain.x += 200 * dt
+    }
+})
+g.saatGambar(fn() {                         // alias onDraw
+    g.bersihkan("#0f172a")
+    g.gambarKotak(pemain.x, pemain.y, pemain.w, pemain.h, "biru")
+    g.gambarLingkaran(300, 200, 14, "emas")
+    g.gambarTeks(16, 24, "Skor: " + g.ambilSkor())
+})
+g.jalankan()
+```
+
+| API | Alias Inggris |
+|---|---|
+| `Game.buat(...)` / `Game.buat({judul, lebar, tinggi, modeUji})` (nama v3: `Permainan.buat`) | `create` |
+| `g.saatUpdate(fn)` / `g.saatGambar(fn)` — game loop | `g.onUpdate` / `g.onDraw` |
+| `g.gambarKotak(x,y,w,h,warna)`, `gambarLingkaran(x,y,r,warna)`, `gambarTeks(x,y,teks,warna,ukuran)`, `gambarGaris`, `gambarSprite("file.gif", x, y)`, `g.bersihkan(warna)` | `drawRect`, `drawCircle`, `drawText`, `drawLine`, `drawSprite`, `clear` |
+| `g.tombolDitekan("ArrowLeft"/"a"/"Spasi"/...)` | `g.keyDown` — juga `posisiMouse()`, `klikMouse()`, `saatTombol(fn)`, `saatKlik(fn)` |
+| `g.cekTabrakan(a, b)` (objek `{x,y,w,h}` atau `{x,y,r}`) — juga global `cekTabrakan(a,b)` | `g.collides` |
+| `g.tambahSkor(n)`, `g.aturSkor(n)`, `g.ambilSkor()`, properti `g.skor` | `addScore`, `setScore`, `getScore` |
+| `g.langkah(dt)` — satu frame manual | `g.step` |
+
+Warna menerima nama Indonesia/Inggris (`"merah"`, `"biru"`, `"emas"`, `"ungu"`, …)
+atau kode hex (`"#38bdf8"`).
+
+**Mode headless** (CI/pengujian tanpa jendela): buat game dengan
+`Game.buat({modeUji: benar})` atau set env `MOHEDE_HEADLESS=1`.
+Gambar direkam, bukan digambar; `jalankan()` menjalankan 120 frame contoh
+(atau `jalankan(frame)`), dan input bisa dipalsukan dengan
+`g.aturTombolDitekan("kanan", benar)`.
+
+### Ekstensi VS Code Mohede 1.0.0
+
+Folder [`vscode-mohede/`](vscode-mohede/) berisi ekstensi resmi **Mohede 1.0.0**:
+highlighting Bahasa Indonesia murni termasuk `tampilan`, `klien`, raw/multi-line
+string (`r"""..."""`, `"""..."""`), operator `? :` dan `...`, builtin reaktif
+browser (`status`, `efek`, `pilih`, `pilihSemua`, `dengar`, `ambilJSON`, `waktuZona`),
+modul `Layanan`/`Tampilan`/`BasisData`/`Berkas`/`Permainan`, **IntelliSense
+(auto-complete + inferensi `SignalInstance`)**, **Hover Documentation**,
+**Signature Help**, snippets v4.0 lengkap, ikon file `.mhd` terang/gelap + logo
+PNG 128×128, dan paket siap pasang `mohede-1.1.0.vsix`:
+
+```powershell
+code --install-extension vscode-mohede\mohede-1.1.0.vsix --force
+```
+
+Panduan publish ke Marketplace/OpenVSX ada di `vscode-mohede/README.md`.
+Di proyek ini, `Ctrl+Shift+B` menjalankan file `.mhd` yang sedang dibuka.
+
+## Compiler Native & Benchmark (v3.0.0)
+
+Mohede v3 menyertakan **transpiler AST → C++23** (`mohede/transpiler.py`)
+yang mengompilasi program menjadi binary native mandiri lewat compiler
+yang tersedia di `PATH` (`g++` → `clang++`, flag utama
+`-O3 -march=native -flto -std=c++23 -pthread`, statis di Windows;
+fallback `-O3 -std=c++20` untuk compiler lama). Hasilnya `.exe` yang
+berjalan **tanpa Python**, dengan region/Arena allocator
+(`ArenaMohede`) untuk list/map/fungsi hasil transpiler — alokasi
+bump cepat tanpa urusan lifetime di kode sumber — dan instruksi CPU
+modern dari `-march=native` (termasuk auto-vectorization bila pola
+loop memungkinkan).
+
+```powershell
+python mohede.py build examples\05_benchmark_kecepatan.mhd
+# -> examples\05_benchmark_kecepatan.exe
+
+python mohede.py build file.mhd -o aplikasi.exe   # target khusus
+python mohede.py run file.mhd                     # native bila bisa, interpreter bila tidak
+python mohede.py run --native file.mhd            # paksa native (error bila tidak didukung)
+python mohede.py run --interpret file.mhd         # paksa interpreter
+python mohede.py bench                           # loop + Fibonacci: native vs interpreter vs Python
+python mohede.py bench --cepat                   # skala kecil untuk pengujian
+```
+
+Runtime C++ yang dihasilkan memakai representasi nilai ringkas
+(skalar inline dalam `std::variant`, list/map `shared_ptr` se-semantik
+referensi interpreter, string `std::string` dengan pendekatan string-view
+pada operasi baca) sehingga loop dan rekursi berjalan pada kecepatan
+native (puluhan kali lebih cepat per iterasi daripada interpreter;
+lihat `bench` untuk angka terukur di mesin Anda).
+
+**Cakupan backend native** meliputi inti bahasa: `buat`/`tetap`, `tugas`
+(termasuk rekursi dan parameter default di ekor), percabangan, semua
+perulangan (`selama`, `ulangi ... kali`, `untuk setiap`, gaya-C),
+`coba`/`tangkap`, daftar/peta, interpolasi teks, operator lengkap, dan
+fungsi bawaan inti. Fitur runtime penuh — modul `Layanan`/`Tampilan`/
+`BasisData`/`Permainan`, `komponen`/`modul`, `impor`, lambda/closure —
+belum ditranspilasi: `build` akan gagal dengan pesan jelas, sedangkan
+`run` otomatis jatuh ke interpreter (dengan catatan di stderr) sehingga
+**semua program tetap berjalan**. Bila tidak ada compiler C++ di `PATH`,
+`build` menyimpan sumber `.cpp` sebagai fallback dan memberi petunjuk
+memasang MinGW-w64/clang.
+
+## Fitur Future-Gen 2.0.0
+
+### Kontrak `syarat` / `jamin` (Design-by-Contract)
+Ditulis langsung di tanda tangan tugas; `hasil` adalah nilai return pada pasca-kondisi. Diverifikasi interpreter **dan** native (wrapper C++):
+
+```mohede
+tugas transfer(saldo, jumlah) syarat jumlah > 0 dan saldo >= jumlah jamin hasil >= 0 {
+    kembalikan saldo - jumlah
+}
+```
+
+### Izin kapabilitas (`izin`)
+`izin(murni) tugas f() {...}`, `izin(berkas, jaringan) tugas g() {...}`, atau blok `izin(berkas) { ... }`. Kapabilitas: `berkas`, `jaringan`, `basisdata`, `layanan`, `antarmuka`, `masukan`, `semua` (`murni` = himpunan kosong). Akses tanpa izin yang dideklarasikan ditolak runtime dengan pesan jelas berisi kapabilitas yang hilang. Di backend native, fungsi/blok ber`izin` sengaja ditolak transpilasi agar selalu jatuh ke interpreter yang menegakkannya.
+
+### Konkurensi terstruktur (`jalankan latar` + `saluran`)
+```mohede
+buat ch = saluran(16)
+jalankan latar {
+    ch.kirim(6 * 7)
+}
+buat task = jalankan latar { kembalikan 42 }
+cetak(ch.terima())        // 42 (task otomatis di-join di akhir blok/fungsi/program)
+cetak(task.tunggu())      // 42
+```
+`saluran` thread-safe (`kirim/terima/cobaKirim/cobaTerima/tutup/panjang`) di interpreter maupun C++23 (`SaluranMohede` + condition_variable, task `std::thread` dengan registry yang di-join di akhir `main`). Capture latar bersifat by-value untuk skalar (daftar/peta tetap berbagi referensi) — samakan perilaku dengan berkomunikasi lewat saluran.
+
+### `reaktif` & `kekal`
+```mohede
+buat harga = 10000
+reaktif total = harga * 3     // turunan spreadsheet: hitung ulang otomatis
+harga = 20000                // total langsung berubah
+kekal penghitung = 0         // tersimpan atomik di .mohede-state/, pulih saat restart
+```
+
+### AI kelas satu (`Akal` / `tanyaAI`)
+```mohede
+buat data = Akal.tanyaAI("Jelaskan Mohede", { skema: { jawaban: "teks", skor: "angka" } })
+```
+Skema divalidasi tipe otomatis (bentuk ringkas `{kunci: "teks"}` maupun JSON-Schema `{type:"object", properties, required}`). Endpoint diatur env: `MOHEDE_AI_ENDPOINT` (OpenAI-compatible), `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OLLAMA_HOST`/`MOHEDE_AI_PROVIDER=ollama`, model via `MOHEDE_AI_MODEL`/`{model}`. **Tanpa kredensial, Akal memakai fallback offline deterministik yang tetap memenuhi skema** — tidak pernah crash saat pengujian (opsi `{ketat: benar}` mengubah kegagalan menjadi error). `Akal.status()` melaporkan penyedia aktif.
+
+### GUI desktop native (`Jendela`)
+```mohede
+buat j = Jendela.buat("Aplikasi Saya", 800, 500)   // atau {judul, lebar, tinggi, modeUji}
+j.label("Halo!")
+buat nama = j.masukan()
+j.tombol("Sapa", tugas() { cetak(nama.teks()) })
+j.tampilkan()
+```
+Headless otomatis dengan env `MOHEDE_HEADLESS=1` atau `{modeUji: benar}` (widget dicatat, `picuTombol("teks")` memicu callback untuk pengujian).
+
+### Time-travel (`rekam` / `putar`)
+```powershell
+python mohede.py rekam program.mhd            # -> program.mhdtrace
+python mohede.py putar program.mhdtrace --langkah   # Enter=lanjut, kembali, lihat, pergi N
+python mohede.py putar program.mhdtrace --ke 42     # state variabel pada seq 42
+python mohede.py putar program.mhdtrace --daftar    # semua event
+```
+Trace merekam perubahan variabel, keputusan cabang, panggilan/return fungsi, dan I/O `cetak` ke JSON ringan.
+
+### Metaprogramming `kompilasi { ... }`
+Blok dieksekusi **saat transpilasi** (sebelum `.exe` dibuat): variabel level-atas yang didefinisikannya menjadi global native terinisialisasi (tabel konstan, validasi aset via `Berkas.ada(...)` dsb). Di interpreter, blok berjalan pada titik deklarasinya dengan scope yang sama.
+
+### Paket & proyek (`init` / `paket` / `gunakan`)
+```powershell
+python mohede.py init proyekku                 # utama.mhd + uji_utama.mhd + mohede.toml
+python mohede.py tambah ../libku               # salin ke paket_mohede/ + mohede.toml + mohede.lock (SHA-256)
+python mohede.py paket daftar
+```
+```mohede
+gunakan libku sebagai Lib          // atau: gunakan paket libku / impor "lib.mhd"
+cetak(Lib.dobelkan(21))
+```
+Resolusi dependensi lokal: folder file saat ini → `paket/<nama>` (berkas `.mhd`, folder dengan `entry` dari `mohede.toml`, `utama.mhd`, atau `index.mhd`) → folder kerja/proyek.
+
+### LSP di VS Code
+Ekstensi 2.0.0 menyediakan diagnostik real-time (sintaks **dan variabel belum dideklarasikan**), **Go-to-Definition (F12)**, hover tipe/kontrak (`syarat`/`jamin`/`izin` ditampilkan), signature help, completion modul baru (`Akal`, `Jendela`, `saluran`, …), dan **Code Actions** perbaikan cepat (deklarasikan variabel hilang, tambah `kali`/`dari`, ganti nama kata kunci).
+
+### Async/Await & Paket Terkunci (v2.0.1)
+```mohede
+asinkron tugas unduh(jalur) {
+    buat resp = tunggu KlienHTTP.dapatkanAsinkron("http://127.0.0.1" + jalur)
+    kembalikan resp.json
+}
+buat a = unduh("/satu")     // task — langsung kembali, tidak memblokir
+buat b = unduh("/dua")      // berjalan paralel
+cetak(tunggu a)
+cetak(tunggu b)
+```
+Varian async tersedia di `KlienHTTP.dapatkanAsinkron/kirimAsinkron/mintaAsinkron`, `Waktu.tidurAsinkron(detik)`, dan `Berkas.bacaTeksAsinkron/tulisTeksAsinkron/bacaJSONAsinkron/tulisJSONAsinkron` (interpreter; native mendukung `asinkron tugas` + `tunggu` atas task). Manajer paket: `mohede tambah <folder|file|URL|repo.git>` memasang ke `paket_mohede/` dengan versi + **SHA-256 di `mohede.toml` & `mohede.lock`**; `mohede lepas <nama>` membersihkannya. Server LSP nyata (`mohede lsp`, JSON-RPC stdio) melayani completion anggota setelah titik, definisi lintas file `impor`, hover, **rename F2**, signature help, dan code actions ke `extension.js` (dengan fallback lokal bila server tidak ditemukan).
+
+### Build Windows yang tangguh (v2.0.1)
+`mohede build` kini menulis sumber/objek di direktori lokal **`.mohede_build/`** (bukan temp sistem) dan memindahkan `.exe` dengan retry anti-lock — menghindarkan kegagalan build akibat file sementara yang dikunci antivirus/OS Windows. Cakupan native diperluas: `Berkas` JSON/daftar/gabungPath, string `potong`/`ganti`, serta paritas `asinkron`/`tunggu` atas task.
+
+## Panduan Sintaks Lengkap
+
+### Komentar
+
+```mohede
+// komentar satu baris
+# komentar satu baris juga boleh
+/* komentar
+   multi-baris */
+```
+
+### Variabel & Konstanta
+
+```mohede
+buat nama: teks = "Budi"     // standar v3; tipe terinferensi otomatis
+buat umur: angka = 24        // anotasi opsional: angka/teks/logika/daftar/...
+tetap PI_LOKAL = 3.14        // konstanta: tidak boleh diubah / didefinisikan ulang
+buat tanpaNilai                 // otomatis bernilai kosong (null)
+nama = "Budi Baru"           // penugasan ulang
+umur += 1                    // +=, -=, *=, /=, %= juga didukung
+// Alias lama tetap berfungsi: let/var/variabel, const/konstanta.
+```
+
+`buat`/`let` membaca seperti kalimat: *"buat nama …"*, *"tetap PI …"*.
+Tanpa anotasi, tipe disimpulkan dari nilai awal.
+
+Titik koma (`;`) bersifat **opsional** — akhir baris sudah menjadi pemisah
+pernyataan (gaya modern). Keduanya boleh dicampur.
+
+### Tipe Data & Anotasi Tipe (Opsional)
+
+| Tipe | Literal | Keterangan |
+|---|---|---|
+| `int` | `42`, `-7`, `1_000` | Bilangan bulat (underscore sebagai pemisah ribuan boleh) |
+| `float` | `3.14`, `1.72` | Pembagian selalu menghasilkan float (`7 / 2` → `3.5`) |
+| `string` | `"halo"`, `'halo'` | Di bawah dibahas terpisah |
+| `bool` | `true`/`false`, `benar`/`salah` | Ditampilkan sebagai `true`/`false` |
+| `null` | `null`, `kosong` | Nilai kosong |
+| `list` | `[1, 2, 3]` | Daftar terurut (indeks negatif didukung: `xs[-1]`) |
+| `map` | `{ nama: "Sari" }` | Objek/kamus (poin di bawah) |
+| function | `fn(x) => x` | Nilai fungsi kelas satu (first-class) |
+
+Anotasi tipe bersifat opsional dan **dicek saat runtime**:
+
+```mohede
+let umur: int = 30
+let harga: float = 15000      // literal int diterima untuk anotasi float
+let aktif: bool = benar
+let kode: string = "NS-001"
+let daftar: list = [1, 2]
+let data: map = { a: 1 }
+let bebas: any = [1, "dua"]   // any = tipe apa pun
+```
+
+Nama tipe lain yang diterima: `integer`, `bulat`, `pecahan`, `teks`, `str`,
+`boolean`, `array`, `daftar`, `dict`, `objek`, `number`, `angka`, `semua`.
+
+> Tampilan float: nilai float yang bulat dicetak tanpa desimal
+> (`6 / 3` tercetak `2`), tetapi `type(6 / 3)` tetap `"float"`.
+
+### String & Interpolasi
+
+```mohede
+let nama = "Sari"
+let nilai = 92
+cetak("Halo, ${nama}! Nilai=${nilai + 8}")   // interpolasi ${ekspresi}
+cetak('single quote juga bisa')
+cetak("Baris baru:\nTab:\tPenutup:\" halohalo")
+cetak("ab" * 3)                               // pengulangan string -> ababab
+```
+
+Escape yang didukung: `\n`, `\t`, `\r`, `\0`, `\\`, `\"`, `\'`, `\$`,
+dan `\uXXXX`. Operator `+` pada string akan mengubah operand lain menjadi
+teks secara otomatis (`"total: " + 42` → `"total: 42"`).
+
+### List
+
+```mohede
+let buah = ["apel", "jeruk"]
+buah.push("mangga")              // method: push, pop, len, contains, index, join
+cetak(buah.len())                // 3
+cetak(buah[0])                   // "apel"
+cetak(buah[-1])                  // "mangga"
+buah[1] = "jeruk bali"           // ubah elemen
+cetak("apel" in buah)            // true  (operator `in`)
+```
+
+### Map (Objek)
+
+```mohede
+let pengguna = { nama: "Sari", umur: 28, aktif: true }
+cetak(pengguna.nama)             // akses dengan titik
+cetak(pengguna["umur"])          // akses dengan indeks
+pengguna.umur += 1               // penugasan anggota (+= juga bisa)
+pengguna["kota"] = "Bandung"     // menambah kunci baru
+
+// shorthand (gaya JavaScript): { nama } sama dengan { nama: nama }
+let nama = "Rina"
+let profil = { nama, umur: 20 }
+```
+
+Method bawaan map: `keys()`, `values()`, `get(kunci, default)`, `len()`,
+`contains(kunci)`. Kunci boleh berupa identifier, string, atau angka.
+
+### Operator
+
+| Kelompok | Operator | Catatan |
+|---|---|---|
+| Aritmetika | `+  -  *  /  %  **` | `**` pangkat; `/` selalu float; `%` modulo gaya Python. `*` juga mengulang string/list dengan int. |
+| Perbandingan | `==  !=  <  <=  >  >=` | `==` membandingkan nilai dalam list/map secara mendalam; int dan float dibandingkan sebagai angka. |
+| Logika | `&&`/`dan`, `&#124;&#124;`/`atau`, `!`/`bukan` | Short-circuit; hasil selalu bool. |
+| Keanggotaan | `in` | `x in list`, `kunci in map`, `sub in string`. |
+| Penugasan | `=  +=  -=  *=  /=  %=` | Bisa untuk variabel, indeks, dan anggota objek. |
+| Update | `++  --` | Prefix (`++x`) dan postfix (`x++`). |
+| Unary | `-  +  !` | Negasi angka dan logika. |
+
+Presedensi (dari terendah): penugasan → `||` → `&&` → `==`/`!=` →
+`<`/`<=`/`>`/`>=`/`in` → `+`/`-` → `*`/`/`/`%` → unary → `**` → postfix
+(panggilan, indeks, titik). Karena unary menempel ke operand kirinya lebih
+dulu, `-2 ** 2` bernilai `4`.
+
+Semua operator di atas bersifat **ekspresi** — nilainya bisa dipakai langsung,
+mis. `let lulus = nilai >= 75 && nilai != 100`.
+
+### Fungsi
+
+```mohede
+tugas faktorial(n) {                 // standar v3 (`fn`/`fungsi` alias)
+    jika n < 2 { kembalikan 1 }
+    kembalikan n * faktorial(n - 1)  // rekursi didukung
+}
+
+tugas hitungLuas(panjang, lebar) { kembalikan panjang * lebar }
+
+fn sapa(nama, sapaan = "Halo") {     // parameter default
+    return sapaan + ", " + nama
+}
+
+let duaKali = (x) => x * 2           // lambda panah (kurung)
+let geng = nama => "Tim " + nama     // lambda satu parameter tanpa kurung
+let tambah = fn(a, b) => a + b       // lambda dengan kata kunci fn
+let panjang = fn(s) { return s.len() }  // lambda badan blok
+
+fn buatPenghitung() {                // closure
+    let n = 0
+    return fn() { n += 1; return n }
+}
+let hitung = buatPenghitung()
+cetak(hitung())                      // 1
+```
+
+- Fungsi adalah nilai: bisa disimpan, dikirim sebagai argumen, dikembalikan.
+- `return` tanpa nilai menghasilkan `null`.
+- Jumlah argumen dicek: terlalu sedikit/melebihi parameter adalah error runtime.
+- **Urutan penting:** fungsi harus *dideklarasikan sebelum dipanggil* saat
+  runtime (tidak ada hoisting), kecuali pemanggilan rekursif di dalam tubuhnya sendiri.
+
+### Percabangan
+
+```mohede
+if nilai >= 90 {
+    cetak("A")
+} else if nilai >= 80 {
+    cetak("B")
+} else {
+    cetak("C")
+}
+```
+
+Aliasnya: `jika ... selainnya { ... }`.
+
+### Perulangan
+
+```mohede
+// Bentuk kalimat v3 (standar utama)
+buat keranjang = ["apel", "jeruk"]
+untuk setiap item dari keranjang {
+    cetak(item)
+}
+ulangi 10 kali {
+    cetak("lagi")
+}
+buat aktif = benar
+selama aktif {
+    aktif = salah
+}
+
+// for-in gaya lama tetap didukung (list, string per karakter, map per kunci)
+for buahItem in ["apel", "jeruk"] {
+    cetak(buahItem)
+}
+for i in range(0, 3) {            // range(awal, akhir) — akhir eksklusif
+    cetak(i)                      // 0, 1, 2
+}
+
+// for-in berkurung juga bisa
+for (huruf in "abc") { cetak(huruf) }
+
+// for gaya C
+for (let i = 0; i < 3; i++) {
+    if i == 1 { continue }        // lewati iterasi ini
+    cetak(i)
+}
+
+// while
+let n = 0
+while n < 3 {
+    n += 1
+    if n == 2 { break }           // hentikan loop
+}
+```
+
+`break`/`continue` hanya boleh di dalam perulangan (tidak bisa melintasi
+batas fungsi). Alias: `untuk`, `saat`/`selama`, `berhenti`, `lanjut`.
+
+### Penanganan Error: coba / tangkap
+
+```mohede
+coba {
+    buat hasil = 10 / 0
+} tangkap gagal {
+    cetak("Error: ${gagal}")   // pesan + posisi (baris, kolom)
+}
+```
+
+Nama variabel tangkapan bersifat opsional (`tangkap { ... }`).
+Hanya error bahasa yang tertangkap; `kembalikan`/`berhenti`/`lanjut`
+di dalam `coba` tetap bekerja normal.
+
+### Truthiness (Nilai Kebenaran)
+
+Falsy: `false`, `null`, `0`, `0.0`, `""`, `[]`, `{}`.
+Selain itu truthy — termasuk string `"false"` dan list `[0]`.
+
+### Scope
+
+- Blok `{ ... }` membuat scope baru; shadowing diizinkan:
+
+```mohede
+let x = 1
+if true {
+    let x = 2        // variabel baru di scope blok
+    cetak(x)         // 2
+}
+cetak(x)             // 1
+```
+
+- Menugasi variabel yang belum didefinisikan adalah error (tidak ada
+  deklarasi implisit ke scope global).
+- Konstanta (`const`) tidak dapat diubah dari scope mana pun.
+
+## Struktur Aplikasi: Component & Module
+
+Dua konstruksi ini adalah kunci kerangka aplikasi Mohede. Keduanya
+membuat *namespace* berisi field dan fungsi yang bisa diakses/member
+melalui titik:
+
+```mohede
+component Keranjang {
+    let items = []                       // field/state komponen
+
+    fn tambah(nama, harga) {
+        items.push({ nama, harga })
+    }
+
+    fn subtotal() {
+        let total = 0
+        for item in items { total += item.harga }
+        return total
+    }
+}
+
+Keranjang.tambah("Kopi", 15000)
+cetak(Keranjang.subtotal())              // 15000
+cetak(Keranjang.items.len())             // 1
+```
+
+Perbedaan niat pakai:
+
+- **`component`** — komponen aplikasi yang memiliki *state* (field) dan
+  perilaku. Fungsi di dalamnya menutup (closure) atas field komponen,
+  jadi `items.push(...)` di atas mengubah state komponen itu sendiri.
+- **`module`** — mengelompokkan fungsi & konstanta utilitas yang stateless:
+
+```mohede
+module Matematika {
+    const VERSI = 1
+    fn duaKali(x) { return x * 2 }
+}
+cetak(Matematika.duaKali(21))            // 42
+cetak(Matematika.VERSI)                  // 1
+```
+
+Anggota yang tidak ada menghasilkan error yang mencantumkan anggota yang
+tersedia.
+
+## Import / Modul File
+
+```mohede
+import "helper_diskon.mhd" as Diskon
+cetak(Diskon.hitungDiskon(600000, true))
+```
+
+- Path relatif diresolusi **relatif terhadap file yang meng-import**,
+  lalu relatif terhadap folder kerja.
+- Tanpa `as`, nama namespace berasal dari nama file
+  (mis. `import "lib.mhd"` menjadi namespace `lib`; anggotanya diakses
+  lewat `lib.<anggota>`).
+- Semua deklarasi level atas file yang di-import menjadi anggota namespace-nya.
+  Program modul dijalankan **sekali** (hasilnya di-cache); import sirkular
+  terdeteksi sebagai error.
+- Alias: `impor`/`sebagai` juga didukung.
+
+## Fungsi Bawaan (Builtins)
+
+| Fungsi | Alias | Keterangan |
+|---|---|---|
+| `print(...)` | `cetak`, `tampilkan` | Cetak argumen dipisah spasi + newline; mengembalikan `null` |
+| `len(x)` | `panjang` | Panjang string/list/map |
+| `type(x)` | `tip`, `tipe` | Nama tipe: `int`/`float`/`string`/`bool`/`null`/`list`/`map`/`function`/… |
+| `str(x)` | `teks` | Ubah nilai menjadi teks |
+| `int(x)`, `float(x)`, `bool(x)` | — | Konversi (string angka diterima) |
+| `input(prompt)` | `masukan` | Baca satu baris dari pengguna (selalu string) |
+| `range(a)` / `range(a, b)` / `range(a, b, langkah)` | — | List `[a, b, …)` |
+| `abs`, `min`, `max` | `minimum`, `maksimum` | `min`/`max` menerima banyak argumen atau satu list |
+| `sqrt` | `akar` | Akar kuadrat |
+| `floor`, `ceil`, `round` | `bulatkan` | Pembulatan (`round(x, digit)`) |
+| `pow(a, b)` | `pangkat` | Sama dengan `a ** b` |
+| `push(list, x)`, `pop(list)` | — | Versi fungsi dari method list |
+| `keys(map)`, `values(map)` | — | Daftar kunci / nilai |
+| `contains(container, item)` | — | Sama dengan `item in container` |
+| `upper(s)`, `lower(s)`, `trim(s)` | — | Transformasi string |
+| `split(s, sep)`, `join(list, sep)` | — | Pecah/gabung string |
+| `randint(bawah, atas)`, `random()` | `acakInt`, `acak` | Angka acak (inklusif) / float acak `[0,1)` |
+| `assert(kondisi, pesan)` | — | Error runtime bila kondisi falsy |
+
+Konstanta bawaan: `PI`, `E`.
+
+Method bawaan (melalui titik):
+
+- **list**: `push(...)`, `pop()`, `len()`, `length()`, `contains(x)`,
+  `includes(x)`, `index(x)`, `join(sep)`
+- **string**: `upper()`, `lower()`, `trim()`, `len()`, `length()`,
+  `split(sep)`, `contains(s)`, `includes(s)`, `replace(lama, baru)`,
+  `startswith(p)` / `endswith(p)` (string atau konversi teks)
+- **map**: `keys()`, `values()`, `get(kunci, default)`, `len()`,
+  `length()`, `contains(kunci)`, `includes(kunci)`
+
+## Kata Kunci
+
+Kata kunci tidak boleh dipakai sebagai nama variabel/fungsi. Setiap kata
+kunci Inggris memiliki alias Indonesia yang setara persis:
+
+| Inggris | Indonesia | Arti |
+|---|---|---|
+| `let`, `var` | **`buat`** (utama), `variabel` | Deklarasi variabel |
+| `const` | **`tetap`** (utama), `konstanta` | Deklarasi konstanta |
+| `fn`, `func`, `function` | **`tugas`** (utama), `fungsi` | Fungsi |
+| `if` | `jika` (`selain jika` untuk else-if) | Percabangan |
+| `else` | `selainnya`, `selain` | Cabang lain |
+| `while` | `saat`, `selama` | Perulangan bersyarat |
+| `for` | `untuk` (`untuk setiap ... dari ...`) | Perulangan |
+| — | `ulangi ... kali` | Ulangi blok N kali |
+| — | `coba` / `tangkap` | Penanganan error |
+| `in` | `dari`, `dalam` | Sumber perulangan / operator keanggotaan |
+| `return` | `kembalikan` | Keluar dari fungsi |
+| `break` | `berhenti` | Hentikan perulangan |
+| `continue` | `lanjut` | Iterasi berikutnya |
+| `true` / `false` | `benar` / `salah` | Boolean |
+| `null` | `kosong`, `nil` | Nilai kosong |
+| `and` / `or` / `not` | `dan` / `atau` / `bukan` | Logika |
+| `component` | `komponen` | Komponen aplikasi |
+| `module` | `modul` | Modul inline |
+| `import` | `impor` | Import file |
+| `as` | `sebagai` | Alias import |
+| — | **`tampilan`** (v4.0) | Deklarasi komponen HTML deklaratif |
+| — | **`klien`** (v4.0) | Blok skrip browser reaktif → ES2022 JS |
+
+## Penanganan Error
+
+Ada tiga kelas error, semuanya menampilkan **file, baris, kolom**, cuplikan
+baris sumber, dan penunjuk `^`:
+
+```
+Error Sintaks pada contoh_rusak.mhd baris 2, kolom 5: Diharapkan nama variabel; ditemukan '=' 
+  | let = 5
+  |     ^
+```
+
+- **Error Leksikal** — karakter tidak dikenal, string/komentar tidak ditutup.
+- **Error Sintaks** — struktur salah (kurung tidak seimbang, nama hilang,
+  target penugasan tidak valid, dsb).
+- **Error Runtime** — variabel belum didefinisikan, pembagian dengan nol,
+  indeks di luar jangkauan, kunci map tidak ditemukan, tipe tidak cocok
+  dengan anotasi, konstanta diubah, jumlah argumen salah, `break` di luar
+  loop, rekursi tak berujung (batas kedalaman panggilan 1000), dsb.
+
+Contoh error runtime:
+
+```
+Error Runtime pada program.mhd baris 2, kolom 7: Variabel 'tidakAda' belum didefinisikan
+  | cetak(tidakAda)
+  |       ^
+```
+
+## Arsitektur
+
+Pipeline interpreter (*tree-walking*):
+
+```
+sumber .mhd ──► Lexer ──► token ──► Parser ──► AST ──► Interpreter ──► output
+              (lexer.py)        (parser.py)   (ast_nodes.py)  (interpreter.py)
+                                              error : errors.py (+ penunjuk baris)
+CLI         : mohede.py (run / repl / check / --dump-ast / version)
+```
+
+| File | Tugas |
+|---|---|
+| `mohede/lexer.py` | Tokenisasi, kata kunci dwibahasa, string + interpolasi, komentar, posisi token |
+| `mohede/parser.py` | Recursive descent + precedence; membangun AST; interpolasi `${}` menjadi ekspresi |
+| `mohede/ast_nodes.py` | Definisi node AST (program, pernyataan, ekspresi) |
+| `mohede/interpreter.py` | Evaluasi AST: environment berjenjang, closure, konstanta, namespace modul/komponen, builtins, import |
+| `mohede/errors.py` | `MohedeError` dengan format baris + caret, serta sinyal alur internal (`return`/`break`/`continue`) |
+| `mohede/nsvalues.py` | Protokol objek Python-backed + konversi nilai NS↔Python (JSON/SQLite) |
+| `mohede/stdlib_server.py` | v2 `Server`/`Http`: routing, request/response, static files, socket server |
+| `mohede/stdlib_web.py` | v2 `Web`/`UI`: builder HTML + runtime form/aksi + template engine |
+| `mohede/stdlib_data.py` | v2 `Berkas`/`File` (I/O, JSON, env) & `DB` (SQLite) |
+| `mohede/stdlib_game.py` | v2 `Game`/`Kanvas`: engine tkinter + mode headless, input, tabrakan |
+| `mohede/stdlib_ai.py` | v2.0 `Akal`/`AI`: LLM OpenAI-compatible/Gemini/Ollama + fallback offline & validasi skema |
+| `mohede/lsp.py` | v2.0.1 Language Server JSON-RPC stdio (`mohede lsp`): diagnostik parser asli, completion titik, definisi lintas file, hover kontrak, rename, code actions |
+| `mohede/stdlib_window.py` | v2.0 `Jendela`/`Window`: GUI desktop tkinter + mode headless |
+| `mohede/tracer.py` | v2.0 Perekam jejak `.mhdtrace` untuk `rekam`/`putar` (time-travel) |
+| `mohede/transpiler.py` | v3–2.0 Transpiler AST → C++23 + runtime native (`Nilai`, `ArenaMohede`, latar/saluran, kontrak, `kompilasi`) |
+| `mohede/transpiler_js.py` | v4 Transpiler AST → ES2022 JavaScript (`klien { ... }`) + micro-runtime sinyal |
+| `mohede.py` | CLI: `run` (native-first), `dev`, `build` (.exe), `bench`, `init`+`paket`, `rekam`/`putar`, `fmt`, `uji`, `repl`, `check`, `--dump-ast`, `version` |
+| `mohede.bat` / `mohede.cmd` | Launcher Windows |
+
+Struktur proyek:
+
+```
+bahasa_baru/
+├── README.md
+├── mohede.py / mohede.bat
+├── .vscode/tasks.json   (Ctrl+Shift+B menjalankan file .mhd)
+├── mohede/          (lexer, parser, ast_nodes, interpreter, errors,
+│                         nsvalues, stdlib_server/web/data/game/ai/window,
+│                         tracer, transpiler, transpiler_js)
+├── examples/
+│   ├── 01_dasar.mhd
+│   ├── 02_aplikasi_toko.mhd
+│   ├── 03_fullstack_web.mhd
+│   ├── 04_game_arcade.mhd
+│   ├── 05_benchmark_kecepatan.mhd
+│   ├── 06_fitur_masa_depan.mhd
+│   ├── 06_paralel_dan_kelas.mhd
+│   ├── helper_diskon.mhd
+│   └── paket/demo/        (paket lokal untuk `gunakan demo`)
+├── vscode-mohede/   (ekstensi VS Code Mohede 2.0.1: klien LSP server
+│                         `mohede lsp`, diagnostik/definisi/rename/code actions,
+│                         IntelliSense, hover kontrak, grammar, snippets,
+│                         ikon .mhd, mohede-2.0.1.vsix)
+└── tests/
+    ├── test_nusascript.py
+    ├── test_v2.py
+    ├── test_v3.py
+    ├── test_v4.py
+    ├── test_v5.py
+    ├── test_v11.py
+    ├── test_v20.py
+    └── test_v201.py
+```
+
+## Menjalankan Pengujian
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+Seluruh suite pengujian mencakup: v1+v2 (kompatibilitas sintaks lama, routing
+Server lewat socket asli, Berkas/DB/SQLite, Web, game headless, fullstack live),
+v3 (sintaks Bahasa Indonesia murni, alias modul `Layanan/Tampilan/BasisData/Permainan`,
+**build `.exe` native sungguhan**, `bench --cepat`, serta validasi aset &
+IntelliSense ekstensi VS Code Mohede 1.0.0), dan v4 (`"""..."""`, `r"""..."""`, `? :`,
+`...`, HTTP 206/ETag/Gzip, SSE Hot-Reload, komponen motion/CSS-in-Mohede,
+`tampilan`, serta eksekusi hasil transpilasi `klien { ... }` di Node.js),
+serta v5/compiler (flag C++23 `-march=native -flto`, ArenaMohede di hasil
+transpilasi, `memoriMB()` interpreter & native, baris memori di `bench`,
+dan launcher `mohede.cmd`), v2.0.1 (`test_v201.py`: build `.mohede_build/` bersih, Berkas JSON/string native, async interpreter+native, `tambah`/`lepas` + lock SHA-256, LSP server sungguhan, contoh 07), dan **v2.0 Future-Gen** (`test_v20.py`: kontrak,
+izin, reaktif/kekal lintas-proses, konkurensi latar+saluran, Akal offline,
+Jendela headless, `kompilasi`, paket `gunakan` + `mohede.toml`, trace
+`rekam`/`putar`, LSP Node (undefined/definisi/hover kontrak), paritas native
+kontrak+latar+saluran+kompilasi, dan contoh `06_fitur_masa_depan.mhd`).
+
+## Membuat Aplikasi Sendiri
+
+Pola kerangka aplikasi yang dianjurkan: data sebagai list-of-map, state
+aplikasi sebagai `component`, utilitas lintas file sebagai modul import.
+
+```mohede
+// app.mhd
+import "util.mhd" as Util
+
+component App {
+    let pengguna = []
+    fn tambahPengguna(nama) { pengguna.push({ nama }) }
+    fn total() { return pengguna.len() }
+}
+
+App.tambahPengguna("Sari")
+App.tambahPengguna("Budi")
+cetak("Total pengguna: ${App.total()}")
+```
+
+Untuk menjalankan: `python mohede.py run app.mhd`. Batas kedalaman panggilan
+fungsi adalah 1000 — struktur data yang dalam (mis. pohon sangat besar)
+sebaiknya diproses secara iteratif.
+
+## Keterbatasan & Roadmap
+
+Versi 2.0.0 menggabungkan interpreter *tree-walking* (seluruh fitur
+runtime) dengan transpiler C++23 untuk subset inti bahasa — kini termasuk
+kontrak `syarat`/`jamin`, konkurensi `jalankan latar` + `saluran`, dan
+eksekusi `kompilasi {}` saat transpilasi:
+
+- Backend native belum mencakup modul runtime (`Layanan`, `Tampilan`,
+  `BasisData`, `Permainan`, `Akal`, `Jendela`), `izin` tingkat
+  fungsi/blok, variabel `reaktif`/`kekal`, `komponen`/`modul`, `impor`, dan
+  lambda/closure — program-program itu dijalankan interpreter oleh `run`
+  (fallback otomatis) dan ditolak secara jelas oleh `build`. (`Berkas`
+  teks/JSON native didukung; `KlienHTTP` async hanya di interpreter.)
+- Jendela `Jendela` memakai tkinter bawaan Python (bukan toolkit GUI
+  native OS); belum ada: TLS/HTTPS dan autentikasi bawaan server,
+  backend Rust (deteksi compiler saat ini memprioritaskan `g++`/`clang++`).
+- Urutan deklarasi penting (tidak ada hoisting di interpreter); titik
+  koma opsional (statement dipisahkan akhir baris — ekspresi yang
+  dilanjutkan di baris berikutnya *setelah operator* tetap berfungsi).
+- Roadmap yang natural: transpiler untuk modul runtime, middleware &
+  auth untuk Layanan, renderer game browser (Canvas/Web), tipe `set`.
+
+## Troubleshooting
+
+| Gejala | Solusi |
+|---|---|
+| `'python' tidak dikenali` | Pasang Python 3.10+ lalu ulangi dari terminal baru, atau jalankan dengan launcher: `py mohede.py run file.mhd`. |
+| Di PowerShell: `mohede.bat tidak dikenali` | Jalankan `.\mohede.bat ...` (PowerShell tidak menjalankan file dari folder kerja tanpa `.\`). |
+| `Variabel 'x' belum didefinisikan` | Deklarasikan dengan `let`/`const` sebelum dipakai; fungsi juga harus dideklarasikan sebelum dipanggil. |
+| Nama variabel ditolak parser | Nama tidak boleh berupa kata kunci (mis. `kosong`, `untuk`, `dari` adalah kata kunci; beri nama lain seperti `dataKosong`). |
+| File hasil import tidak ditemukan | Path import relatif terhadap file peng-import — periksa lokasi file `.mhd` yang di-import. |
+| `Izin 'berkas' tidak dimiliki...` | Fungsi/blok berjalan dalam konteks `izin(...)` yang tidak menyertakan kapabilitas itu. Tambahkan kapabilitasnya, mis. `izin(berkas) tugas ...`, atau panggil dari konteks tanpa batasan. |
+| `build` menolak program ber-`izin`/`reaktif`/`kekal`/modul runtime | Fitur tersebut ditegakkan runtime interpreter; jalankan dengan `mohede.py run` (fallback otomatis) — `build` hanya untuk subset native. |
+| `Address already in use` saat server jalan | Port sudah dipakai program/server lain: pilih port lain, mis. `app.jalankan(8001)` atau set env `PORT`. |
+| Jendela game tidak muncul / error tkinter | Pastikan Python terpasang dengan tkinter (bawaan installer Python Windows). Untuk CI/tanpa layar gunakan mode headless: env `MOHEDE_HEADLESS=1`. |
+| Ikon `.mhd` tidak berubah di Explorer | Bahasa memakai ikon default bila tema ikon kustom aktif; matikan tema kustom (Default) untuk melihat logo Mohede, atau muat ulang jendela VS Code setelah instalasi ekstensi v2. |
+| `build` gagal: fitur tidak didukung backend native | Program memakai modul runtime/`komponen`/lambda. Jalankan dengan `python mohede.py run file.mhd` (fallback interpreter) atau pindahkan logika intinya ke subset native (lihat contoh 05). |
+| `build` menyimpan `.cpp` bukan `.exe` | Compiler C++ (`g++`/`clang++`) tidak ada di `PATH`. Pasang MinGW-w64 atau clang, buka terminal baru, lalu ulangi `build`. |

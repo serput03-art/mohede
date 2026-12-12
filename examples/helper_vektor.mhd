@@ -1,0 +1,25 @@
+// Modul pembantu untuk contoh 08_ketat_pola_native_oop.mhd (Mohede v2.1.0)
+// Menunjukkan multi-file `impor`, OOP `kelas`, dan fungsi bertipe ketat (`: bulat`).
+
+tetap VERSI_MODUL: teks = "2.1.0"
+
+tugas dot2d(ax: bulat, ay: bulat, bx: bulat, by: bulat): bulat {
+    kembalikan ax * bx + ay * by
+}
+
+kelas Vektor2D {
+    buat satuan: teks = "unit"
+
+    tugas baru(x: bulat, y: bulat) {
+        ini.x = x
+        ini.y = y
+    }
+
+    tugas panjangKuadrat(): bulat {
+        kembalikan ini.x * ini.x + ini.y * ini.y
+    }
+
+    tugas label(): teks {
+        kembalikan "V2(${ini.x},${ini.y})[${ini.satuan}]"
+    }
+}

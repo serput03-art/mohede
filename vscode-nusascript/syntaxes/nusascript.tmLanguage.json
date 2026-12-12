@@ -1,0 +1,372 @@
+{
+  "name": "NusaScript",
+  "scopeName": "source.nusascript",
+  "fileTypes": ["ns"],
+  "foldingStartMarker": "\\{\\s*$",
+  "foldingEndMarker": "^\\s*\\}",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#function-declaration" },
+    { "include": "#structure-declaration" },
+    { "include": "#type-annotation" },
+    { "include": "#method-call" },
+    { "include": "#member-access" },
+    { "include": "#literal-keywords" },
+    { "include": "#declaration-keywords" },
+    { "include": "#control-keywords" },
+    { "include": "#import-keywords" },
+    { "include": "#logic-keywords" },
+    { "include": "#function-keyword" },
+    { "include": "#builtin-modules" },
+    { "include": "#builtins" },
+    { "include": "#constants" },
+    { "include": "#function-call" },
+    { "include": "#braces" },
+    { "include": "#operators" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.nusascript",
+          "begin": "/\\*",
+          "end": "\\*/",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.comment.begin.nusascript" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.comment.end.nusascript" }
+          }
+        },
+        {
+          "name": "comment.line.double-slash.nusascript",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.line.number-sign.nusascript",
+          "match": "#.*$"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.triple.raw.nusascript",
+          "begin": "[rR]\"\"\"",
+          "end": "\"\"\"",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.nusascript" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.nusascript" }
+          }
+        },
+        {
+          "name": "string.quoted.triple.raw.nusascript",
+          "begin": "[rR]'''",
+          "end": "'''",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.nusascript" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.nusascript" }
+          }
+        },
+        {
+          "name": "string.quoted.double.raw.nusascript",
+          "begin": "[rR]\"",
+          "end": "\"",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.nusascript" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.nusascript" }
+          }
+        },
+        {
+          "name": "string.quoted.single.raw.nusascript",
+          "begin": "[rR]'",
+          "end": "'",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.nusascript" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.nusascript" }
+          }
+        },
+        {
+          "name": "string.quoted.triple.double.nusascript",
+          "begin": "\"\"\"",
+          "end": "\"\"\"",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.nusascript" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.nusascript" }
+          },
+          "patterns": [
+            { "include": "#interpolation" },
+            {
+              "name": "constant.character.escape.nusascript",
+              "match": "\\\\(?:u[0-9a-fA-F]{4}|.)"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.triple.single.nusascript",
+          "begin": "'''",
+          "end": "'''",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.nusascript" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.nusascript" }
+          },
+          "patterns": [
+            { "include": "#interpolation" },
+            {
+              "name": "constant.character.escape.nusascript",
+              "match": "\\\\(?:u[0-9a-fA-F]{4}|.)"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.nusascript",
+          "begin": "\"",
+          "end": "\"",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.nusascript" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.nusascript" }
+          },
+          "patterns": [
+            { "include": "#interpolation" },
+            {
+              "name": "constant.character.escape.nusascript",
+              "match": "\\\\(?:u[0-9a-fA-F]{4}|.)"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.nusascript",
+          "begin": "'",
+          "end": "'",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.nusascript" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.nusascript" }
+          },
+          "patterns": [
+            { "include": "#interpolation" },
+            {
+              "name": "constant.character.escape.nusascript",
+              "match": "\\\\(?:u[0-9a-fA-F]{4}|.)"
+            }
+          ]
+        }
+      ]
+    },
+    "interpolation": {
+      "name": "meta.interpolation.nusascript",
+      "begin": "\\$\\{",
+      "end": "\\}",
+      "beginCaptures": {
+        "0": { "name": "punctuation.definition.interpolation.begin.nusascript" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.interpolation.end.nusascript" }
+      },
+      "patterns": [
+        { "include": "$self" }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.nusascript",
+          "match": "\\b\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?\\b"
+        }
+      ]
+    },
+    "function-declaration": {
+      "patterns": [
+        {
+          "match": "\\b(fn|func|fungsi|function|tugas|tampilan)\\s+([A-Za-z_][\\w$]*)",
+          "captures": {
+            "1": { "name": "storage.type.function.nusascript" },
+            "2": { "name": "entity.name.function.nusascript" }
+          }
+        }
+      ]
+    },
+    "structure-declaration": {
+      "patterns": [
+        {
+          "match": "\\b(component|komponen|module|modul)\\s+([A-Za-z_][\\w$]*)",
+          "captures": {
+            "1": { "name": "storage.type.class.nusascript" },
+            "2": { "name": "entity.name.type.class.nusascript" }
+          }
+        }
+      ]
+    },
+    "type-annotation": {
+      "patterns": [
+        {
+          "match": "(:)(\\s*)(int|integer|bulat|float|pecahan|string|teks|str|bool|boolean|logika|list|array|daftar|map|dict|objek|number|angka|any|semua)\\b",
+          "captures": {
+            "1": { "name": "punctuation.separator.type-annotation.nusascript" },
+            "3": { "name": "storage.type.nusascript" }
+          }
+        }
+      ]
+    },
+    "method-call": {
+      "patterns": [
+        {
+          "match": "(\\.)([A-Za-z_][\\w$]*)\\s*(?=\\()",
+          "captures": {
+            "1": { "name": "punctuation.accessor.dot.nusascript" },
+            "2": { "name": "entity.name.function.method.nusascript" }
+          }
+        }
+      ]
+    },
+    "member-access": {
+      "patterns": [
+        {
+          "match": "(\\.)([A-Za-z_][\\w$]*)",
+          "captures": {
+            "1": { "name": "punctuation.accessor.dot.nusascript" },
+            "2": { "name": "variable.other.member.nusascript" }
+          }
+        }
+      ]
+    },
+    "literal-keywords": {
+      "patterns": [
+        {
+          "name": "constant.language.nusascript",
+          "match": "\\b(true|false|null|benar|salah|kosong|nil|True|False)\\b"
+        }
+      ]
+    },
+    "declaration-keywords": {
+      "patterns": [
+        {
+          "name": "keyword.declaration.nusascript",
+          "match": "\\b(let|var|variabel|buat|const|konstanta|tetap)\\b"
+        }
+      ]
+    },
+    "control-keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.nusascript",
+          "match": "\\b(if|jika|else|selainnya|selain|while|saat|selama|for|untuk|ulangi|kali|setiap|coba|tangkap|return|kembalikan|break|berhenti|continue|lanjut|klien)\\b"
+        }
+      ]
+    },
+    "import-keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.import.nusascript",
+          "match": "\\b(import|impor|as|sebagai)\\b"
+        }
+      ]
+    },
+    "logic-keywords": {
+      "patterns": [
+        {
+          "name": "keyword.operator.logical.nusascript",
+          "match": "\\b(and|dan|or|atau|not|bukan|in|dari|dalam)\\b"
+        }
+      ]
+    },
+    "function-keyword": {
+      "patterns": [
+        {
+          "name": "storage.type.function.nusascript",
+          "match": "\\b(fn|func|fungsi|function|tugas|tampilan)\\b"
+        }
+      ]
+    },
+    "builtin-modules": {
+      "patterns": [
+        {
+          "name": "support.class.module.nusascript",
+          "match": "\\b(Server|Http|Layanan|Web|UI|Tampilan|Berkas|File|DB|Database|BasisData|Game|Kanvas|Permainan)\\b"
+        }
+      ]
+    },
+    "builtins": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.nusascript",
+          "match": "\\b(print|cetak|tampilkan|len|panjang|type|tip|tipe|str|teks|int|float|bool|input|masukan|range|abs|min|minimum|max|maksimum|sqrt|akar|floor|ceil|round|bulatkan|pow|pangkat|push|pop|keys|values|contains|upper|lower|trim|split|join|randint|acakInt|random|acak|assert|cekTabrakan|tabrakan|status|efek|pilih|pilihSemua|dengar|ambilJSON|waktuZona)\\s*(?=\\()"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.other.nusascript",
+          "match": "\\b(?:PI|E|[A-Z][A-Z0-9_]+)\\b"
+        }
+      ]
+    },
+    "function-call": {
+      "patterns": [
+        {
+          "match": "\\b([A-Za-z_][\\w$]*)\\s*(?=\\()",
+          "captures": {
+            "1": { "name": "entity.name.function.call.nusascript" }
+          }
+        }
+      ]
+    },
+    "braces": {
+      "patterns": [
+        {
+          "name": "meta.brace-group.nusascript",
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.block.begin.nusascript" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.block.end.nusascript" }
+          },
+          "patterns": [
+            { "include": "$self" }
+          ]
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.nusascript",
+          "match": "\\.\\.\\.|\\*\\*|==|!=|<=|>=|&&|\\|\\||\\+=|-=|\\*=|/=|%=|=>|\\+\\+|--|[-+*/%<>=!?]"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.terminator.statement.nusascript",
+          "match": ";"
+        },
+        {
+          "name": "punctuation.nusascript",
+          "match": "[(),\\[\\].:]"
+        }
+      ]
+    }
+  }
+}

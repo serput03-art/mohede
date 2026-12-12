@@ -1,0 +1,180 @@
+// ============================================================
+// 03_fullstack_web.mhd — Aplikasi web FULLSTACK 100% .mhd (Mohede 1.0)
+// Backend (Layanan) + halaman frontend (Tampilan) + database
+// SQLite (BasisData) ditulis seluruhnya di file ini — tanpa
+// file .html/.js terpisah. Semua nama modul berbahasa Indonesia.
+//
+// Jalankan:  python nusa.py run examples/03_fullstack_web.mhd
+// Lalu buka: http://localhost:8000
+// Port lain: set env PORT, file DB lain: set env MOHEDE_DB_PATH.
+// ============================================================
+
+buat jalurDb = Berkas.env("MOHEDE_DB_PATH", "toko.db")
+buat port = int(Berkas.env("PORT", "8000"))
+buat db = BasisData.buka(jalurDb)
+
+db.eksekusi(
+    "CREATE TABLE IF NOT EXISTS produk (" +
+    "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+    "nama TEXT NOT NULL, harga INTEGER NOT NULL, stok INTEGER NOT NULL)")
+
+// Isi data awal bila tabel masih kosong.
+jika db.satu("SELECT COUNT(*) AS jumlah FROM produk").jumlah == 0 {
+    db.eksekusi("INSERT INTO produk (nama, harga, stok) VALUES (?, ?, ?)",
+                ["Kopi Arabika 1kg", 95000, 25])
+    db.eksekusi("INSERT INTO produk (nama, harga, stok) VALUES (?, ?, ?)",
+                ["Teh Melati", 45000, 40])
+    db.eksekusi("INSERT INTO produk (nama, harga, stok) VALUES (?, ?, ?)",
+                ["Gula Pasir 1kg", 18000, 8])
+    cetak("Database dibuat dengan data awal (seed).")
+}
+
+tugas semuaProduk() {
+    kembalikan db.query(
+        "SELECT id, nama, harga, stok FROM produk ORDER BY id")
+}
+
+tugas cariProduk(id) {
+    kembalikan db.satu(
+        "SELECT id, nama, harga, stok FROM produk WHERE id = ?", [id])
+}
+
+// ---------- Aplikasi server ----------
+buat app = Layanan.buat("Toko Mohede Fullstack")
+
+// Halaman utama (frontend dibangun dengan DSL Tampilan)
+app.dapatkan("/", tugas(req, res) {
+    buat baris = ""
+    untuk setiap item dari semuaProduk() {
+        baris += "<tr>"
+        baris += Tampilan.template(
+            "<td>{{nama}}</td><td>Rp{{harga}}</td><td>{{stok}}</td>", item)
+        baris += "<td>" + Tampilan.tombolAksi(
+            "Hapus", "DELETE", "/api/items/" + item.id,
+            { kelas: "danger", konfirmasi: "Hapus produk ini?" }) + "</td>"
+        baris += "</tr>"
+    }
+
+    buat formTambah = Tampilan.formAksi("/api/items",
+        Tampilan.input("nama", "Nama produk", "text") +
+        Tampilan.input("harga", "Harga (Rp)", "number") +
+        Tampilan.input("stok", "Stok awal", "number") +
+        "<p>" + Tampilan.tombol("Tambah Produk") + "</p>")
+
+    buat tabel = "<table><thead><tr>" +
+        "<th>Produk</th><th>Harga</th><th>Stok</th><th>Aksi</th>" +
+        "</tr></thead><tbody>" + baris + "</tbody></table>"
+
+    buat isi =
+        Tampilan.kartu("Tambah Produk", formTambah) +
+        Tampilan.kartu("Daftar Produk", tabel) +
+        Tampilan.kartu("Ringkasan", Tampilan.template(
+            "<p>Halo {{pengunjung}}! Total produk terdaftar: " +
+            "<b>{{jumlah}}</b>.</p>",
+            { pengunjung: "Pengunjung", jumlah: panjang(semuaProduk()) }))
+
+    res.html(Tampilan.halaman("Toko Mohede Fullstack", isi))
+})
+
+// API: daftar produk sebagai JSON
+app.dapatkan("/api/items", tugas(req, res) {
+    res.json(semuaProduk())
+})
+
+// API: tambah produk (body JSON dari form frontend)
+app.tambah("/api/items", tugas(req, res) {
+    buat data = req.json
+    jika data == kosong || !("nama" dalam data) || !("harga" dalam data) {
+        res.status(400).json(
+            { error: "Field nama dan harga wajib diisi." })
+        kembalikan
+    }
+    buat nama = teks(data.nama).trim()
+    buat harga = 0
+    buat stok = 0
+    coba {
+        harga = int(data.harga)
+        jika "stok" dalam data && teks(data.stok).trim() != "" {
+            stok = int(data.stok)
+        }
+    } tangkap {
+        res.status(400).json(
+            { error: "Harga dan stok harus berupa angka yang valid." })
+        kembalikan
+    }
+    jika panjang(nama) == 0 || harga <= 0 || stok < 0 {
+        res.status(400).json(
+            { error: "Nama tidak boleh kosong dan harga/stok harus valid." })
+        kembalikan
+    }
+    buat hasil = db.eksekusi(
+        "INSERT INTO produk (nama, harga, stok) VALUES (?, ?, ?)",
+        [nama, harga, stok])
+    res.status(201).json(
+        { id: hasil.lastInsertId, nama: nama, harga: harga, stok: stok })
+})
+
+// API: ubah produk (PUT /api/items/:id)
+app.ubah("/api/items/:id", tugas(req, res) {
+    buat id = 0
+    coba {
+        id = int(req.params.id)
+    } tangkap {
+        res.status(400).json({ error: "ID produk harus berupa angka." })
+        kembalikan
+    }
+    buat produk = cariProduk(id)
+    jika produk == kosong {
+        res.status(404).json({ error: "Produk tidak ditemukan." })
+        kembalikan
+    }
+    buat data = req.json
+    jika data == kosong {
+        res.status(400).json({ error: "Body JSON wajib diisi." })
+        kembalikan
+    }
+    buat nama = produk.nama
+    buat harga = produk.harga
+    buat stok = produk.stok
+    coba {
+        jika "nama" dalam data { nama = teks(data.nama).trim() }
+        jika "harga" dalam data { harga = int(data.harga) }
+        jika "stok" dalam data { stok = int(data.stok) }
+    } tangkap {
+        res.status(400).json({ error: "Harga dan stok harus berupa angka." })
+        kembalikan
+    }
+    db.eksekusi(
+        "UPDATE produk SET nama = ?, harga = ?, stok = ? WHERE id = ?",
+        [nama, harga, stok, id])
+    res.json(cariProduk(id))
+})
+
+// API: hapus produk (DELETE /api/items/:id)
+app.hapus("/api/items/:id", tugas(req, res) {
+    buat id = 0
+    coba {
+        id = int(req.params.id)
+    } tangkap {
+        res.status(400).json({ error: "ID produk harus berupa angka." })
+        kembalikan
+    }
+    buat hasil = db.eksekusi("DELETE FROM produk WHERE id = ?", [id])
+    jika hasil.rowcount == 0 {
+        res.status(404).json({ error: "Produk tidak ditemukan." })
+        kembalikan
+    }
+    res.json({ dihapus: benar, id: id })
+})
+
+// Halaman kedua
+app.dapatkan("/tentang", tugas(req, res) {
+    res.html(Tampilan.halaman("Tentang",
+        Tampilan.kartu("Tentang Aplikasi",
+            "<p>Seluruh halaman ini, form interaktif, dan API-nya " +
+            "ditulis hanya dengan kode Mohede.</p>")))
+})
+
+// ---------- Jalankan server ----------
+cetak("Membuka Toko Mohede Fullstack di http://localhost:${port}")
+app.jalankan(port)

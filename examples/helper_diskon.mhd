@@ -1,0 +1,44 @@
+// ============================================================
+// helper_diskon.mhd — Modul bantuan Mohede 1.0 (Bahasa Indonesia penuh)
+// yang di-impor oleh 02_aplikasi_toko.mhd.
+// ============================================================
+
+tugas persenDari(total, persen) {
+    kembalikan total * persen / 100
+}
+
+tugas hargaSetelahPajak(harga) {
+    kembalikan harga + persenDari(harga, 11)
+}
+
+tugas hitungDiskon(subtotal, isMember) {
+    jika isMember && subtotal >= 500000 {
+        kembalikan persenDari(subtotal, 10)
+    }
+    jika isMember {
+        kembalikan persenDari(subtotal, 5)
+    }
+    jika subtotal >= 1000000 {
+        kembalikan persenDari(subtotal, 7)
+    }
+    kembalikan 0
+}
+
+// Format angka menjadi teks ribuan gaya Indonesia: 1234567 -> "1.234.567"
+tugas formatRupiah(angka) {
+    buat nilai = int(angka)
+    jika nilai < 0 {
+        kembalikan "-" + formatRupiah(-nilai)
+    }
+    buat teksAngka = teks(nilai)
+    buat hasil = ""
+    buat sisa = panjang(teksAngka)
+    untuk setiap karakter dari teksAngka {
+        sisa -= 1
+        hasil += karakter
+        jika sisa > 0 && sisa % 3 == 0 {
+            hasil += "."
+        }
+    }
+    kembalikan hasil
+}

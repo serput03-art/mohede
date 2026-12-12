@@ -1,0 +1,50 @@
+// ============================================================
+// 07_asinkron_dan_paket.mhd — Async/Await + Paket Mohede v2.0.1
+// Fungsi `asinkron` berjalan sebagai task latar non-blocking;
+// `tunggu` mengambil hasilnya. Request jaringan paralel lewat
+// KlienHTTP.*Asinkron, tidur tanpa blokir (Waktu.tidurAsinkron),
+// dan Berkas async — semuanya siap tanpa pip install.
+//
+// Jalankan:  python mohede.py run examples/07_asinkron_dan_paket.mhd
+// ============================================================
+
+// ---------- Tugas async paralel: yang cepat selesai duluan ----------
+asinkron tugas tidurDanKembali(nilai, jeda) {
+    tunggu Waktu.tidurAsinkron(jeda)
+    kembalikan nilai
+}
+
+buat tugasA = tidurDanKembali("A (0,25 dtk)", 0.25)
+buat tugasB = tidurDanKembali("B (0,05 dtk)", 0.05)
+cetak("Selesai duluan:", tunggu tugasB)
+cetak("Selesai berikutnya:", tunggu tugasA)
+
+// ---------- Server lokal + dua unduhan HTTP async paralel ----------
+buat app = Layanan.buat("Server Contoh Async")
+app.dapatkan("/halo", tugas(req, res) {
+    res.json({ pesan: "halo dari server lokal" })
+})
+buat srv = app.mulaiDiThread(0)
+buat dasar = "http://127.0.0.1:" + teks(srv.port())
+
+asinkron tugas unduhPesan(jalur) {
+    buat resp = tunggu KlienHTTP.dapatkanAsinkron(dasar + jalur)
+    kembalikan resp.json.pesan
+}
+
+buat unduhan1 = unduhPesan("/halo")
+buat unduhan2 = unduhPesan("/halo")
+cetak("Unduhan 1:", tunggu unduhan1)
+cetak("Unduhan 2:", tunggu unduhan2)
+srv.berhenti()
+
+// ---------- Berkas async ----------
+tunggu Berkas.tulisTeksAsinkron("catatan_async.txt", "isi dari Berkas async")
+buat isiAsync = tunggu Berkas.bacaTeksAsinkron("catatan_async.txt")
+cetak("Berkas async:", isiAsync)
+Berkas.hapus("catatan_async.txt")
+
+// ---------- Paket lokal lewat `gunakan` ----------
+gunakan demo sebagai Demo
+cetak("Paket demo:", Demo.sapaPaket("Pengguna Async"))
+cetak("Contoh async & paket selesai.")

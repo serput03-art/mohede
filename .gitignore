@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Mohede build, runtime state & trace artifacts
+.mohede_build/
+.mohede-state/
+*.mhdtrace
+*.exe
+*.o
+*.obj
+bin/
+dist/
+paket_mohede/
+
+# Local SQLite databases generated during runs
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Node / VS Code packaging
+node_modules/
+vscode-mohede/mohede-2.0.1.vsix
+vscode-mohede/mohede-2.1.0.vsix
+
+# OS / Editor scratch
+.DS_Store
+Thumbs.db
+*.tmp
+*.log
+aplikasiku.mhd
