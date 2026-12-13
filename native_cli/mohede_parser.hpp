@@ -1646,6 +1646,31 @@ private:
         return left;
     }
 
+    void validateNonNegatedIntToken(const Token& tok) {
+        if (tok.suffix == "i8" && tok.u > 0x7FULL) {
+            throw CompileError("Literal bilangan bulat di luar jangkauan tipe 'i8'",
+                               tok.line, tok.col, "Error Leksikal", line_at(source_, tok.line));
+        }
+        if (tok.suffix == "i16" && tok.u > 0x7FFFULL) {
+            throw CompileError("Literal bilangan bulat di luar jangkauan tipe 'i16'",
+                               tok.line, tok.col, "Error Leksikal", line_at(source_, tok.line));
+        }
+        if (tok.suffix == "i32" && tok.u > 0x7FFFFFFFULL) {
+            throw CompileError("Literal bilangan bulat di luar jangkauan tipe 'i32'",
+                               tok.line, tok.col, "Error Leksikal", line_at(source_, tok.line));
+        }
+        if ((tok.suffix == "i64" || tok.suffix == "isize") && tok.u > 9223372036854775807ULL) {
+            throw CompileError("Literal bilangan bulat di luar jangkauan tipe '" + tok.suffix + "'",
+                               tok.line, tok.col, "Error Leksikal", line_at(source_, tok.line));
+        }
+        if (tok.suffix.empty() && tok.base == 10 && tok.u > 9223372036854775807ULL) {
+            throw CompileError(
+                "Literal bilangan bulat melebihi batas bertanda 64-bit (INT64_MAX); "
+                "tambahkan akhiran u64 untuk nilai tak bertanda",
+                tok.line, tok.col, "Error Leksikal", line_at(source_, tok.line));
+        }
+    }
+
     ExprP parseUnary() {
         if (check(TT::Await)) {
             auto tok = advance();
@@ -1672,14 +1697,35 @@ private:
         }
         if (checkAny({TT::Minus, TT::Plus, TT::Bang, TT::Not, TT::Tilde})) {
             Token op = advance();
-            if (op.type == TT::Minus && check(TT::Int) &&
-                cur().u == 9223372036854775808ULL && peek(1).type != TT::Power) {
-                advance();
-                auto e = std::make_shared<Expr>();
-                e->kind = ExprKind::NumInt;
-                e->i = std::numeric_limits<long long>::min();
-                e->line = op.line; e->col = op.col;
-                return e;
+            if (op.type == TT::Minus && check(TT::Int)) {
+                TT nxt = peek(1).type;
+                bool hasPostfix = (nxt == TT::Lparen || nxt == TT::Lbrack || nxt == TT::Dot ||
+                                   nxt == TT::PlusPlus || nxt == TT::MinusMinus);
+                if (!hasPostfix) {
+                    const Token& nt = cur();
+                    if (nt.u == 9223372036854775808ULL &&
+                        (nt.suffix.empty() || nt.suffix == "i64" || nt.suffix == "isize")) {
+                        advance();
+                        auto e = std::make_shared<Expr>();
+                        e->kind = ExprKind::NumInt;
+                        e->i = std::numeric_limits<long long>::min();
+                        e->hasHighBit = false;
+                        e->line = op.line; e->col = op.col;
+                        return e;
+                    }
+                    if ((nt.suffix == "i8" && nt.u == 0x80ULL) ||
+                        (nt.suffix == "i16" && nt.u == 0x8000ULL) ||
+                        (nt.suffix == "i32" && nt.u == 0x80000000ULL)) {
+                        long long negVal = -static_cast<long long>(nt.u);
+                        advance();
+                        auto e = std::make_shared<Expr>();
+                        e->kind = ExprKind::NumInt;
+                        e->i = negVal;
+                        e->hasHighBit = false;
+                        e->line = op.line; e->col = op.col;
+                        return e;
+                    }
+                }
             }
             auto operand = parseUnary();
             auto e = std::make_shared<Expr>();
@@ -1898,13 +1944,30 @@ private:
     ExprP parseMatchScalar() {
         Token t = cur();
         if (match(TT::Minus)) {
-            if (check(TT::Int) && cur().u == 9223372036854775808ULL) {
-                advance();
-                auto e = std::make_shared<Expr>();
-                e->kind = ExprKind::NumInt;
-                e->i = std::numeric_limits<long long>::min();
-                e->line = t.line; e->col = t.col;
-                return e;
+            if (check(TT::Int)) {
+                const Token& nt = cur();
+                if (nt.u == 9223372036854775808ULL &&
+                    (nt.suffix.empty() || nt.suffix == "i64" || nt.suffix == "isize")) {
+                    advance();
+                    auto e = std::make_shared<Expr>();
+                    e->kind = ExprKind::NumInt;
+                    e->i = std::numeric_limits<long long>::min();
+                    e->hasHighBit = false;
+                    e->line = t.line; e->col = t.col;
+                    return e;
+                }
+                if ((nt.suffix == "i8" && nt.u == 0x80ULL) ||
+                    (nt.suffix == "i16" && nt.u == 0x8000ULL) ||
+                    (nt.suffix == "i32" && nt.u == 0x80000000ULL)) {
+                    long long negVal = -static_cast<long long>(nt.u);
+                    advance();
+                    auto e = std::make_shared<Expr>();
+                    e->kind = ExprKind::NumInt;
+                    e->i = negVal;
+                    e->hasHighBit = false;
+                    e->line = t.line; e->col = t.col;
+                    return e;
+                }
             }
             auto inner = parseMatchScalar();
             auto u = std::make_shared<Expr>();
@@ -1915,9 +1978,10 @@ private:
             return u;
         }
         if (check(TT::Int)) {
+            validateNonNegatedIntToken(t);
             advance();
             auto e = std::make_shared<Expr>();
-            e->kind = ExprKind::NumInt; e->i = t.i;
+            e->kind = ExprKind::NumInt; e->i = t.i; e->hasHighBit = t.hasHighBit;
             e->line = t.line; e->col = t.col;
             return e;
         }
@@ -1989,18 +2053,10 @@ private:
         if (t == TT::Match) return parseMatchExpr();
 
         if (t == TT::Int) {
-            if (tok.hasHighBit &&
-                (tok.suffix.empty() || tok.suffix == "i64" || tok.suffix == "isize") &&
-                !(tok.text.size() >= 2 && tok.text[0] == '0' &&
-                  (tok.text[1] == 'x' || tok.text[1] == 'b' || tok.text[1] == 'o'))) {
-                throw CompileError(
-                    "Literal bilangan bulat melebihi batas bertanda 64-bit (INT64_MAX); "
-                    "tambahkan akhiran u64 untuk nilai tak bertanda",
-                    tok.line, tok.col, "Error Leksikal", line_at(source_, tok.line));
-            }
+            validateNonNegatedIntToken(tok);
             advance();
             auto e = std::make_shared<Expr>();
-            e->kind = ExprKind::NumInt; e->i = tok.i;
+            e->kind = ExprKind::NumInt; e->i = tok.i; e->hasHighBit = tok.hasHighBit;
             e->line = tok.line; e->col = tok.col;
             return e;
         }
@@ -2138,9 +2194,10 @@ private:
                             keyExpr = ke;
                             if (kt.type == TT::Ident) shorthandVar = kt.text;
                         } else if (check(TT::Int)) {
+                            validateNonNegatedIntToken(kt);
                             advance();
                             auto ke = std::make_shared<Expr>();
-                            ke->kind = ExprKind::NumInt; ke->i = kt.i;
+                            ke->kind = ExprKind::NumInt; ke->i = kt.i; ke->hasHighBit = kt.hasHighBit;
                             ke->line = kt.line; ke->col = kt.col;
                             keyExpr = ke;
                         } else if (check(TT::Float)) {

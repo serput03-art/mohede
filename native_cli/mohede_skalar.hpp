@@ -20,7 +20,7 @@ class SkalarBulat {
     std::string nilai(const ExprP& p) {
         perlu(bool(p));
         const auto& e=*p;
-        if(e.kind==ExprKind::NumInt && e.i>=0) return std::to_string(e.i)+"LL";
+        if(e.kind==ExprKind::NumInt && !e.hasHighBit && e.i>=0) return std::to_string(e.i)+"LL";
         if(e.kind==ExprKind::Var && vars.count(e.name)) return vars.at(e.name);
         if(e.kind==ExprKind::Binary) {
             auto a=nilai(e.left), b=nilai(e.right);

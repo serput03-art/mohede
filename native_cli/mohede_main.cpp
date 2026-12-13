@@ -364,10 +364,14 @@ int run_repl() {
                 try {
                     Lexer lx(buf, "<repl>");
                     auto prog = Parser(lx.tokenize(), "<repl>", lx.normalizedSource()).parse();
+                    scan_for_python_only_features(*prog, fs::path());
                     bool hasVal = false;
                     Value outVal;
                     vm.evalReplProgram(*prog, env, hasVal, outVal);
                     if (hasVal && outVal.t != VT::Null) std::cout << vm.stringifyFlat(outVal) << "\n";
+                } catch (const NeedsPythonFallback& fb) {
+                    std::cerr << "Info: fitur '" << fb.reason
+                              << "' membutuhkan runtime penuh mohede.py.\n";
                 } catch (const std::exception& e) {
                     std::cerr << "Error: " << e.what() << "\n";
                 }

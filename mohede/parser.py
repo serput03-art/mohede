@@ -27,6 +27,15 @@ _ASSIGN_OPS = {
     "SHL_ASSIGN": "<<=", "SHR_ASSIGN": ">>=",
 }
 _SEPARATORS = ("NEWLINE", "SEMI", "EOF")
+_SIGNED_INT_SUFFIX_MAX = {
+    "i8": 0x7F, "i16": 0x7FFF, "i32": 0x7FFFFFFF,
+    "i64": 0x7FFFFFFFFFFFFFFF, "isize": 0x7FFFFFFFFFFFFFFF,
+}
+_SIGNED_INT_MIN_MAG = {
+    "i8": 0x80, "i16": 0x8000, "i32": 0x80000000,
+    "i64": 0x8000000000000000, "isize": 0x8000000000000000,
+}
+_POSTFIX_START_TYPES = ("LPAREN", "LBRACK", "DOT", "PLUSPLUS", "MINUSMINUS")
 
 
 class Parser:
@@ -1168,6 +1177,24 @@ class Parser:
             return ast.Binary("**", left, right, op_tok.line, op_tok.col)
         return left
 
+    def _validate_non_negated_int_token(self, tok):
+        if type(tok.value) is not int:
+            return
+        suf = getattr(tok, "suffix", None)
+        base = getattr(tok, "base", 10)
+        if suf in _SIGNED_INT_SUFFIX_MAX:
+            if tok.value > _SIGNED_INT_SUFFIX_MAX[suf]:
+                raise MohedeError(
+                    f"Literal bilangan bulat di luar jangkauan tipe '{suf}'",
+                    tok.line, tok.col, self.filename, self.source,
+                    kind="Error Leksikal")
+        elif suf is None and base == 10 and tok.value > 0x7FFFFFFFFFFFFFFF:
+            raise MohedeError(
+                "Literal bilangan bulat melebihi batas bertanda 64-bit (INT64_MAX); "
+                "tambahkan akhiran u64 untuk nilai tak bertanda",
+                tok.line, tok.col, self.filename, self.source,
+                kind="Error Leksikal")
+
     def parse_unary(self):
         if self.check("AWAIT"):
             tok = self.advance()
@@ -1185,6 +1212,19 @@ class Parser:
             tok = self.advance()
             self.skip_newlines()
             op = "-" if tok.type == "MINUS" else "+"
+            if op == "-" and self.check("NUMBER") \
+                    and type(self.current().value) is int \
+                    and self.peek().type not in _POSTFIX_START_TYPES:
+                nt = self.current()
+                suf = getattr(nt, "suffix", None)
+                if nt.value == 9223372036854775808 \
+                        and suf in (None, "i64", "isize"):
+                    self.advance()
+                    return ast.Literal(-9223372036854775808, tok.line, tok.col)
+                if suf in ("i8", "i16", "i32") \
+                        and nt.value == _SIGNED_INT_MIN_MAG[suf]:
+                    self.advance()
+                    return ast.Literal(-nt.value, tok.line, tok.col)
             return ast.Unary(op, self.parse_unary(), tok.line, tok.col)
         if self.check("PLUSPLUS", "MINUSMINUS"):
             tok = self.advance()
@@ -1294,8 +1334,10 @@ class Parser:
         if tok.type == "PLUS" and self.peek().type == "NUMBER":
             self.advance()
             num_tok = self.advance()
+            self._validate_non_negated_int_token(num_tok)
             return ast.Literal(+num_tok.value, tok.line, tok.col)
         if tok.type == "NUMBER":
+            self._validate_non_negated_int_token(tok)
             self.advance()
             return ast.Literal(tok.value, tok.line, tok.col)
         if tok.type == "STRING":
@@ -1421,6 +1463,7 @@ class Parser:
         tok = self.current()
 
         if tok.type == "NUMBER":
+            self._validate_non_negated_int_token(tok)
             self.advance()
             return ast.Literal(tok.value, tok.line, tok.col)
         if tok.type == "STRING":
@@ -1604,6 +1647,7 @@ class Parser:
                         self.skip_newlines()
                         value = self.parse_expression()
                 elif key_tok.type == "NUMBER":
+                    self._validate_non_negated_int_token(key_tok)
                     self.advance()
                     key = key_tok.value
                     self.expect("COLON", "Diharapkan ':' setelah kunci map")

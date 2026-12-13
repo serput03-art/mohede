@@ -2440,6 +2440,7 @@ class CppEmitter {
 
     std::string ekspresiBulat(const Expr& e, LoopBulat& loop) {
         if (e.kind == ExprKind::NumInt) {
+            if (e.hasHighBit) return "";
             if (e.i == std::numeric_limits<long long>::min()) return "(-9223372036854775807LL - 1LL)";
             return std::to_string(e.i) + "LL";
         }
@@ -2795,6 +2796,10 @@ class CppEmitter {
         if (e.kind == ExprKind::Var && (e.name == "Akal" || e.name == "Layanan")) butuhJaringan_ = true;
         switch (e.kind) {
             case ExprKind::NumInt:
+                if (e.hasHighBit) {
+                    throw NeedsPythonFallback(
+                        "literal bulat unsigned > INT64_MAX (memerlukan interpreter Python atau profil inti)");
+                }
                 if (e.i == std::numeric_limits<long long>::min())
                     return "mhd_rt::Value::integer((-9223372036854775807LL - 1LL))";
                 return "mhd_rt::Value::integer(" + std::to_string(e.i) + "LL)";

@@ -284,6 +284,12 @@ inline void scan_expr(const ExprP& e,
                       std::unordered_set<std::string>& visitedFiles) {
     if (!e) return;
     switch (e->kind) {
+        case ExprKind::NumInt:
+            if (e->hasHighBit) {
+                throw NeedsPythonFallback(
+                    "literal bulat unsigned > INT64_MAX (memerlukan interpreter Python atau profil inti)");
+            }
+            return;
         case ExprKind::Var:
             if (!shadowed.count(e->name) && is_python_only_global(e->name)) {
                 throw NeedsPythonFallback("modul/fungsi khusus Python '" + e->name + "'");
@@ -1166,7 +1172,7 @@ public:
         std::vector<Instruksi> kode;
         std::deque<long long> sementara;
         auto sel = [&](const Expr& e, bool tulis) -> long long* {
-            if (e.kind == ExprKind::NumInt && !tulis) return &sementara.emplace_back(e.i);
+            if (e.kind == ExprKind::NumInt && !e.hasHighBit && !tulis) return &sementara.emplace_back(e.i);
             if (e.kind != ExprKind::Var) return nullptr;
             auto pemilik = findEnv(e.name, env);
             if (!pemilik || (tulis && pemilik->consts.count(e.name))) return nullptr;
@@ -2004,7 +2010,12 @@ public:
 
     Value evalExpr(const Expr& e, std::shared_ptr<Environment>& env) {
         switch (e.kind) {
-            case ExprKind::NumInt: return Value::integer(e.i);
+            case ExprKind::NumInt:
+                if (e.hasHighBit) {
+                    throw NeedsPythonFallback(
+                        "literal bulat unsigned > INT64_MAX (memerlukan interpreter Python atau profil inti)");
+                }
+                return Value::integer(e.i);
             case ExprKind::NumFloat: return Value::floating(e.d);
             case ExprKind::BoolLit: return Value::boolean(e.b);
             case ExprKind::NullLit: return Value::null();

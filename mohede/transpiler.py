@@ -2472,7 +2472,9 @@ class Transpiler:
             if isinstance(v, bool):
                 return "bool"
             if isinstance(v, int):
-                return "i64"
+                if -9223372036854775808 <= v <= 9223372036854775807:
+                    return "i64"
+                return None
             if isinstance(v, float):
                 return "f64"
             return None
@@ -3182,6 +3184,7 @@ class Transpiler:
         ctor_fn = f"buat_{cls_id}"
         parts.append(
             f"static Nilai {ctor_fn}(const vector<Nilai>& _cargs) {{\n"
+            f"    KedalamanRekursiGuard _kg;\n"
             f"    auto _obj = make_shared<ObjekKelasMohede>();\n"
             f"    _obj->namaKelas = {_cpp_string(cnode.name)};\n"
             f"    _obj->idKelas = {_cpp_string(cls_id)};\n"
@@ -3277,8 +3280,10 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
                 return "Nilai((-9223372036854775807LL - 1LL))"
             if -9223372036854775807 <= value <= 9223372036854775807:
                 return f"Nilai({value}LL)"
-            if 0 <= value <= 18446744073709551615:
-                return f"Nilai(static_cast<long long>({value}ULL))"
+            if 9223372036854775807 < value <= 18446744073709551615:
+                raise UnsupportedFeature(
+                    "Literal bulat unsigned > INT64_MAX memerlukan interpreter atau profil inti",
+                    node)
             raise UnsupportedFeature(f"literal bulat di luar 64-bit: {value}", node)
         if isinstance(value, float):
             text = repr(value)
@@ -4271,8 +4276,10 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
                     return ("(-9223372036854775807LL - 1LL)", "i64")
                 if -9223372036854775807 <= v <= 9223372036854775807:
                     return (f"{v}LL", "i64")
-                if 0 <= v <= 18446744073709551615:
-                    return (f"static_cast<long long>({v}ULL)", "i64")
+                if 9223372036854775807 < v <= 18446744073709551615:
+                    raise UnsupportedFeature(
+                        "Literal bulat unsigned > INT64_MAX memerlukan interpreter atau profil inti",
+                        node)
                 return (None, None)
             if isinstance(v, float):
                 text = repr(v)
@@ -4571,7 +4578,7 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
     # ---------------------------------------------------------- ekspresi
     def gen_expr(self, node):
         if isinstance(node, ast.Literal):
-            return self._literal(node.value)
+            return self._literal(node.value, node)
         if isinstance(node, ast.Var):
             found = self.lookup(node.name)
             if found:
@@ -4719,7 +4726,7 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
         raise UnsupportedFeature(
             f"ekspresi {type(node).__name__}", node)
 
-    def _literal(self, value):
+    def _literal(self, value, node=None):
         if value is None:
             return "Nilai()"
         if value is True:
@@ -4731,9 +4738,11 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
                 return "Nilai((-9223372036854775807LL - 1LL))"
             if -9223372036854775807 <= value <= 9223372036854775807:
                 return f"Nilai({value}LL)"
-            if 0 <= value <= 18446744073709551615:
-                return f"Nilai(static_cast<long long>({value}ULL))"
-            raise UnsupportedFeature(f"literal bulat di luar 64-bit: {value}")
+            if 9223372036854775807 < value <= 18446744073709551615:
+                raise UnsupportedFeature(
+                    "Literal bulat unsigned > INT64_MAX memerlukan interpreter atau profil inti",
+                    node)
+            raise UnsupportedFeature(f"literal bulat di luar 64-bit: {value}", node)
         if isinstance(value, float):
             text = repr(value)
             if text in ("inf", "-inf", "nan"):

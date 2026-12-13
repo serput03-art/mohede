@@ -23,6 +23,7 @@ class Token:
     line: int
     col: int
     suffix: Optional[str] = None
+    base: int = 10
 
     def describe(self):
         if self.type == "EOF":
@@ -106,17 +107,24 @@ _MULTI_TYPE = {
 }
 
 _UINT64_MAX = (1 << 64) - 1
+_INT64_MAX = (1 << 63) - 1
 _INT_SUFFIX_MAX = {
     "u8": 0xFF, "u16": 0xFFFF, "u32": 0xFFFFFFFF,
     "u64": _UINT64_MAX, "usize": _UINT64_MAX,
     "i8": 0x7F, "i16": 0x7FFF, "i32": 0x7FFFFFFF,
-    "i64": 0x7FFFFFFFFFFFFFFF, "isize": 0x7FFFFFFFFFFFFFFF,
+    "i64": _INT64_MAX, "isize": _INT64_MAX,
 }
 _SIGNED_SUFFIX_MIN_MAG = {
     "i8": 0x80, "i16": 0x8000, "i32": 0x80000000,
     "i64": 0x8000000000000000, "isize": 0x8000000000000000,
 }
 _FLOAT_SUFFIXES = frozenset({"f32", "f64"})
+_EXPR_END_TOKEN_TYPES = frozenset({
+    "NUMBER", "IDENT", "STRING", "RAW_STRING",
+    "TRUE", "FALSE", "NULL",
+    "RPAREN", "RBRACK", "RBRACE",
+    "PLUSPLUS", "MINUSMINUS",
+})
 
 
 def unescape_string(raw):
@@ -245,19 +253,34 @@ class Lexer:
             self._advance_char()
         self._error("Komentar /* tidak ditutup", start_line, start_col)
 
-    def _validate_int_range(self, value, suffix, line, col):
+    def _prev_is_unary_minus(self):
+        if not self.tokens or self.tokens[-1].type != "MINUS":
+            return False
+        if len(self.tokens) == 1:
+            return True
+        return self.tokens[-2].type not in _EXPR_END_TOKEN_TYPES
+
+    def _validate_int_range(self, value, base, suffix, line, col):
         if value > _UINT64_MAX:
             self._error(
                 "Literal bilangan bulat melebihi batas 64-bit "
                 "(maksimum 18446744073709551615)", line, col)
+        unary_minus = self._prev_is_unary_minus()
         if suffix is not None:
             limit = _INT_SUFFIX_MAX[suffix]
-            if suffix in _SIGNED_SUFFIX_MIN_MAG and self.tokens \
-                    and self.tokens[-1].type == "MINUS":
+            if suffix in _SIGNED_SUFFIX_MIN_MAG and unary_minus:
                 limit = _SIGNED_SUFFIX_MIN_MAG[suffix]
             if value > limit:
                 self._error(
                     f"Literal bilangan bulat di luar jangkauan tipe '{suffix}'",
+                    line, col)
+            return
+        if base == 10:
+            limit = 0x8000000000000000 if unary_minus else _INT64_MAX
+            if value > limit:
+                self._error(
+                    "Literal bilangan bulat melebihi batas bertanda 64-bit (INT64_MAX); "
+                    "tambahkan akhiran u64 untuk nilai tak bertanda",
                     line, col)
 
     def _read_num_suffix(self):
@@ -297,8 +320,8 @@ class Lexer:
                     f"Digit atau akhiran tidak valid pada literal {label}: '{suffix}'",
                     line, col)
             value = int("".join(digits), base)
-            self._validate_int_range(value, suffix, line, col)
-            return Token("NUMBER", value, line, col, suffix=suffix)
+            self._validate_int_range(value, base, suffix, line, col)
+            return Token("NUMBER", value, line, col, suffix=suffix, base=base)
 
         start = self.pos
         while self._peek().isdigit() or self._peek() == "_":
@@ -341,8 +364,8 @@ class Lexer:
             if not math.isfinite(value):
                 self._error("Angka tidak valid atau di luar jangkauan", line, col)
             return Token("NUMBER", value, line, col, suffix=suffix)
-        self._validate_int_range(value, suffix, line, col)
-        return Token("NUMBER", value, line, col, suffix=suffix)
+        self._validate_int_range(value, 10, suffix, line, col)
+        return Token("NUMBER", value, line, col, suffix=suffix, base=10)
 
     def _string(self, raw_mode=False):
         line, col = self.line, self.col

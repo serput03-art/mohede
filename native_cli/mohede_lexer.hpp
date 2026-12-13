@@ -52,6 +52,7 @@ struct Token {
     bool isRaw = false;
     uint64_t u = 0;
     bool hasHighBit = false;
+    int base = 10;
     std::string suffix;
 
     std::string describe() const {
@@ -208,8 +209,8 @@ public:
                 continue;
             }
             if (std::isdigit(static_cast<unsigned char>(c))) {
-                bool prevIsMinus = (!out.empty() && out.back().type == TT::Minus);
-                out.push_back(readNumber(line, col, prevIsMinus));
+                bool prevUnaryMinus = prevIsUnaryMinus(out);
+                out.push_back(readNumber(line, col, prevUnaryMinus));
                 continue;
             }
             if (isIdentStart(c)) {
@@ -337,6 +338,31 @@ private:
         return tok;
     }
 
+    static bool canEndExpr(TT t) {
+        switch (t) {
+            case TT::Int:
+            case TT::Float:
+            case TT::Ident:
+            case TT::Str:
+            case TT::True:
+            case TT::False:
+            case TT::Null:
+            case TT::Rparen:
+            case TT::Rbrack:
+            case TT::Rbrace:
+            case TT::PlusPlus:
+            case TT::MinusMinus:
+                return true;
+            default:
+                return false;
+        }
+    }
+    static bool prevIsUnaryMinus(const std::vector<Token>& out) {
+        if (out.empty() || out.back().type != TT::Minus) return false;
+        if (out.size() == 1) return true;
+        return !canEndExpr(out[out.size() - 2].type);
+    }
+
     static bool isIntSuffix(const std::string& s) {
         return s == "u8" || s == "u16" || s == "u32" || s == "u64" || s == "usize" ||
                s == "i8" || s == "i16" || s == "i32" || s == "i64" || s == "isize";
@@ -442,6 +468,7 @@ private:
             tok.u = val;
             tok.i = static_cast<long long>(val);
             tok.hasHighBit = (val > 9223372036854775807ULL);
+            tok.base = base;
             tok.suffix = suffix;
             return tok;
         }
@@ -500,6 +527,7 @@ private:
             tok.u = val;
             tok.i = static_cast<long long>(val);
             tok.hasHighBit = (val > 9223372036854775807ULL);
+            tok.base = 10;
             return tok;
         }
         tok.type = TT::Float;

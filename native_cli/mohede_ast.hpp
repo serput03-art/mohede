@@ -177,6 +177,7 @@ struct Expr {
     long long i = 0;
     double d = 0.0;
     bool b = false;
+    bool hasHighBit = false;      // literal bulat unsigned > INT64_MAX
     bool prefix = false;          // untuk Update (++x vs x++)
     bool bodyIsBlock = false;     // untuk Lambda
     std::string name;             // Var / operator / Member / Assign op / Update op
