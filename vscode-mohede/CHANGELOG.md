@@ -2,6 +2,26 @@
 
 Semua perubahan penting pada ekstensi resmi **Mohede for VS Code** (`.mhd`) dicatat di sini.
 
+## [2.6.0] — 2026-12-12
+
+- Tambah contoh HTML mandiri dan perbarui keterangan Lumbung 2 GiB.
+- Compiler mendukung jalur bilangan bulat tanpa dispatch dinamis dan tugas asinkron pemroses HTML.
+
+## [2.5.0] — 2026-12-12
+
+- Tambah saran anggota, bantuan parameter dan snippet untuk transaksi, indeks, HTML, klasifikasi, jendela, layanan HTTP lokal, kernel dan simulasi 3D. Gunakan `fisika3d` untuk menghitung gerak bola pada 120 langkah per detik.
+- Warnai modul Dunia3D dan jelaskan batas format LMB2.
+
+## [2.4.0] — 2026-12-12
+
+- Tambah saran anggota, dokumentasi, pewarnaan dan snippet untuk database Lumbung dan target Inti BIOS.
+- Perbarui keterangan dukungan komponen, modul dan deklarasi konstan dalam blok kompilasi pada CLI mandiri.
+
+## [2.3.0] — 2026-12-12
+
+- IntelliSense dan hover menjelaskan kapan `jikaKosong` mengambil nilai cadangan. Snippet `cadangan` dan pewarnaan sintaks mendukung penulisan ekspresi ini.
+- Operator `dan` dan `atau` kini menghasilkan nilai logika juga di CLI mandiri dan blok `klien`. Gunakan `??` untuk memilih nilai cadangan saat operand kiri `kosong`.
+
 ## [2.2.0] — 2026-12-12 — Gaya Kertas Ramah Anak (Bebas `;` & `{}` Opsional) + 37 Tambalan Bug Stabilitas
 ### Gaya Kertas Ramah Anak (100% Kompatibel `{ ... }` & Native C++23)
 - **Blok tanpa kurung kurawal & bebas titik koma**: `maka ... selesai` / `... selesai` (alias `akhir`) untuk `jika`/`selain jika`/`selainnya`, `selama`, `ulangi N kali`, `hitung ... sampai ...`, `untuk setiap`, `tugas`, `kelas`, `coba`/`tangkap`, dan `cocokkan` — termasuk bentuk 1 baris (`jika hujan maka tulis "Bawa payung"`).

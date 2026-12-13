@@ -1,8 +1,8 @@
 {
   "name": "mohede",
   "displayName": "Mohede",
-  "description": "Dukungan resmi bahasa pemrograman Mohede (.mhd) v2.2.0 di VS Code — terinspirasi Bahasa Nias (mohede = bertutur). Gaya Kertas ramah anak tanpa titik koma (`maka ... selesai`, `tulis`, `nama adalah ...`, `hitung ... sampai ...`, `sama dengan`/`lebih besar dari`) 100% kompatibel `{ ... }` & Native C++23, pemeriksa tipe statis gradual (`mohede check --ketat` + LSP), spesialisasi Native C++23 Unboxed (`int64_t`/`double`/`bool` -O3 -march=native -flto, ArenaMohede, latar+saluran bebas GIL), pattern matching `cocokkan`, OOP `kelas`/`warisi`/`induk` & multi-file `impor` native `.exe`, `JSON` & `Kripto.sha256` native, `asinkron`/`tunggu`, kontrak `syarat`/`jamin`, `izin`, `reaktif`/`kekal`, AI `Akal`, GUI `Jendela`, `mohede rapikan`, LSP server nyata, SQLite & Game 2D.",
-  "version": "2.2.0",
+  "description": "Dukungan resmi bahasa pemrograman Mohede (.mhd) v2.6.0 di VS Code — terinspirasi Bahasa Nias (mohede = bertutur). Lumbung tanpa SQLite, Inti BIOS, nilai cadangan jikaKosong (??), Gaya Kertas ramah anak tanpa titik koma (`maka ... selesai`, `tulis`, `nama adalah ...`, `hitung ... sampai ...`, `sama dengan`/`lebih besar dari`) 100% kompatibel `{ ... }` & Native C++23, pemeriksa tipe statis gradual (`mohede check --ketat` + LSP), spesialisasi Native C++23 Unboxed (`int64_t`/`double`/`bool` -O3 -march=native -flto, ArenaMohede, latar+saluran bebas GIL), pattern matching `cocokkan`, OOP `kelas`/`warisi`/`induk` & multi-file `impor` native `.exe`, `JSON` & `Kripto.sha256` native, `asinkron`/`tunggu`, kontrak `syarat`/`jamin`, `izin`, `reaktif`/`kekal`, AI `Akal`, GUI `Jendela`, `mohede rapikan`, LSP server nyata, SQLite & Game 2D.",
+  "version": "2.6.0",
   "publisher": "mohede",
   "license": "MIT",
   "icon": "images/mohede-icon.png",

@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * Data bahasa, IntelliSense, Hover, Signature Help & Real-Time Diagnostics Mohede v2.2.0.
+ * Data bahasa, IntelliSense, Hover, Signature Help & Real-Time Diagnostics Mohede v2.5.0.
  * Tanpa dependensi eksternal agar ringan di VS Code dan mudah diuji dengan Node.
  */
 
@@ -317,7 +317,7 @@ const KEYWORDS_ID = {
     detail: "Blok dieksekusi saat kompilasi (v2.0)",
     insertText: "kompilasi {\n\t$0\n}",
     isSnippet: true,
-    doc: "**`kompilasi { ... }`** — Metaprogramming waktu kompilasi: badan dijalankan transpiler sebelum `.exe` dibuat; variabel level-atas hasilnya menjadi konstanta global native. Di interpreter blok berjalan pada titik deklarasinya (scope sama)."
+    doc: "**`kompilasi { ... }`** menghitung nilai sebelum program native dibuat. Compiler mandiri mendukung deklarasi tingkat atas berisi literal, daftar dan ekspresi angka tanpa referensi nama atau panggilan. Interpreter menjalankan blok pada baris deklarasi dalam scope yang sama."
   },
   gunakan: {
     detail: "Pakai paket lokal (v2.0)",
@@ -385,6 +385,12 @@ const KEYWORDS_ID = {
     isSnippet: false,
     doc: "**`kosong`** — Nilai ketiadaan data (`null`).\n\nDukungan native C++23: **Ya** | Alias: `null`, `nil`."
   },
+  jikaKosong: {
+    detail: "Nilai cadangan saat operand kiri kosong (??)",
+    insertText: "jikaKosong ",
+    isSnippet: false,
+    doc: "**`nilai jikaKosong cadangan`** atau **`nilai ?? cadangan`**. Mohede hanya menghitung cadangan jika nilai kiri `kosong`. Angka nol, `salah`, teks kosong dan daftar kosong tetap dipakai."
+  },
   dan: {
     detail: "Operator logika AND (&&)",
     insertText: "dan ",
@@ -417,7 +423,7 @@ const KEYWORDS_ID = {
       "}",
       "```",
       "",
-      "Mode eksekusi: **Interpreter** | Alias lama: `component`."
+      "Didukung interpreter dan CLI mandiri C++23. Alias lama `component`."
     ].join("\n")
   },
   modul: {
@@ -427,7 +433,7 @@ const KEYWORDS_ID = {
     doc: [
       "**`modul`** — Mengelompokkan fungsi utilitas dan konstanta dalam satu namespace inline.",
       "",
-      "Mode eksekusi: **Interpreter** | Alias lama: `module`."
+      "Didukung interpreter dan CLI mandiri C++23. Alias lama `module`."
     ].join("\n")
   },
   impor: {
@@ -1062,6 +1068,7 @@ const MODULES = {
       "Alias: `Server`, `Http`."
     ].join("\n"),
     members: {
+      sajikan: { kind: "Method", sig: "Layanan.sajikan(port, rute, batas)", params: ["port", "rute", "batas"], detail: "Sajikan HTML di 127.0.0.1", doc: "Rute berupa peta jalur ke teks HTML. Port 0 memilih port bebas. Batas 0 melayani sampai dihentikan." },
       buat: {
         kind: "Method",
         sig: "Layanan.buat(nama?)",
@@ -1086,6 +1093,8 @@ const MODULES = {
       "Alias: `Web`, `UI`."
     ].join("\n"),
     members: {
+      dokumen: { kind: "Method", sig: "Tampilan.dokumen(judul, isi)", params: ["judul","isi"], detail: "HTML lengkap dengan judul aman dan isi HTML mentah.", doc: "HTML lengkap dengan judul aman dan isi HTML mentah." },
+      teksAman: { kind: "Method", sig: "Tampilan.teksAman(teks)", params: ["teks"], detail: "Escape teks untuk menyisipkannya ke HTML.", doc: "Escape teks untuk menyisipkannya ke HTML." },
       halaman: {
         kind: "Method",
         sig: "Tampilan.halaman(judul, isi, opsi?)",
@@ -1464,6 +1473,37 @@ const MODULES = {
       }
     }
   },
+  Dunia3D: {
+    detail: "Simulasi fisika dan OpenGL",
+    doc: "Renderer Windows dengan bola dinamis dan mode uji tanpa layar.",
+    members: {
+      simulasikan: { kind: "Method", sig: "Dunia3D.simulasikan(bola, gravitasi, langkah)", params: ["bola", "gravitasi", "langkah"], detail: "Hitung gerak dan tumbukan tanpa layar", doc: "Kembalikan daftar [x,y,z,vx,vy,vz] baru. Setiap langkah berlangsung 1/120 detik. Isi bola dengan jumlah atau daftar keadaan awal." },
+      tampilkan: { kind: "Method", sig: "Dunia3D.tampilkan(judul, bola, gravitasi, bingkai)", params: ["judul", "bola", "gravitasi", "bingkai"], detail: "Simulasi bola 3D", doc: "Jumlah 1 hingga 64 bola atau daftar [x,y,z,vx,vy,vz]. Bingkai nol untuk menjalankan sampai Esc." }
+    }
+  },
+  Lumbung: {
+    detail: "Database kunci dan nilai teks tanpa SQLite",
+    doc: "Transaksi menggunakan format LMB2 berindeks, maksimal 256 MiB. Gunakan izin basisdata.",
+    members: {
+      transaksi: { kind: "Method", sig: "Lumbung.transaksi(jalur, operasi)", params: ["jalur","operasi"], detail: "Terapkan daftar simpan, hapus, cocok dan absen secara atomik.", doc: "Terapkan daftar simpan, hapus, cocok dan absen secara atomik." },
+      awalan: { kind: "Method", sig: "Lumbung.awalan(jalur, prefiks)", params: ["jalur","prefiks"], detail: "Daftar kunci yang dimulai dengan prefiks tertentu, terurut.", doc: "Daftar kunci yang dimulai dengan prefiks tertentu, terurut." },
+      simpan: { sig: "Lumbung.simpan(jalur, kunci, nilai)", params: ["jalur", "kunci", "nilai"], detail: "Tulis atau perbarui teks", doc: "Mengganti snapshot secara atomik. Batas LMB2 sebesar 2 GiB termasuk indeks." },
+      baca: { sig: "Lumbung.baca(jalur, kunci)", params: ["jalur", "kunci"], detail: "Baca teks", doc: "Mengembalikan kosong jika kunci tidak ada." },
+      ada: { sig: "Lumbung.ada(jalur, kunci)", params: ["jalur", "kunci"], detail: "Periksa keberadaan kunci", doc: "Menghasilkan nilai logika." },
+      hapus: { sig: "Lumbung.hapus(jalur, kunci)", params: ["jalur", "kunci"], detail: "Hapus satu kunci", doc: "Menghasilkan salah bila kunci tidak ada." },
+      jumlah: { sig: "Lumbung.jumlah(jalur)", params: ["jalur"], detail: "Hitung kunci", doc: "Jumlah rekaman tersimpan." }
+    }
+  },
+  Inti: {
+    detail: "Target khusus mohede inti untuk BIOS x86",
+    doc: "Kompilasi dengan mohede inti sumber.mhd -o demo.img.",
+    members: {
+      perintah: { kind: "Method", sig: "Inti.perintah(nama, jawaban)", params: ["nama","jawaban"], detail: "Perintah shell statis dalam target kernel i386.", doc: "Perintah shell statis dalam target kernel i386." },
+      tombol: { sig: "Inti.tombol()", detail: "Baca tombol BIOS", doc: "Gunakan dalam deklarasi buat tombol = Inti.tombol()." },
+      bersihkan: { sig: "Inti.bersihkan()", detail: "Bersihkan layar", doc: "Aktifkan mode teks BIOS." },
+      henti: { sig: "Inti.henti()", detail: "Hentikan inti", doc: "Menunggu reset mesin virtual." }
+    }
+  },
   Berkas: {
     detail: "Modul File I/O, JSON & Variabel Lingkungan",
     doc: [
@@ -1742,6 +1782,7 @@ const MODULES = {
     detail: "Modul AI/LLM Kelas Satu, Skema Terstruktur & Fallback Offline (v2.0)",
     doc: "**`Akal`** — Primitif AI sebagai tipe data kelas satu. `Akal.tanyaAI(prompt, { skema: {...} })` mengembalikan data terstruktur tervalidasi tipe; tanpa API key/endpoint, Akal memakai **fallback offline deterministik** (tidak crash). Endpoint OpenAI-compatible/Gemini/Ollama diatur via env `MOHEDE_AI_ENDPOINT`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OLLAMA_HOST`. Alias: `AI`.",
     members: {
+      klasifikasi: { kind: "Method", sig: "Akal.klasifikasi(pesan, contoh)", params: ["pesan","contoh"], detail: "Naive Bayes lokal dari pasangan [label, teks].", doc: "Naive Bayes lokal dari pasangan [label, teks]." },
       tanyaAI: { kind: "Method", sig: "Akal.tanyaAI(prompt, opsi?)", params: ["prompt: Instruksi/diajuan teks", "opsi?: Peta { skema, model, endpoint, timeout, ketat }"], insertText: "tanyaAI(\"${1:prompt}\", { skema: { ${2:jawaban}: \"teks\" } })", isSnippet: true, detail: "Tanya AI dengan skema output terstruktur", doc: "Memanggil LLM (OpenAI/Gemini/Ollama) atau fallback offline deterministik; hasil divalidasi terhadap `skema` bila diberikan. Alias global: `tanyaAI(...)`." },
       tanya: { kind: "Method", sig: "Akal.tanya(prompt, opsi?)", params: ["prompt: Teks pertanyaan"], insertText: "tanya(\"${1:prompt}\")", isSnippet: true, detail: "Alias tanyaAI", doc: "Alias singkat `tanyaAI`." },
       ringkas: { kind: "Method", sig: "Akal.ringkas(teks)", params: ["teks: Teks yang diringkas"], insertText: "ringkas(${1:teks})", isSnippet: true, detail: "Ringkas teks via AI (offline-safe)", doc: "Mengembalikan peta `{ ringkasan }`." },
@@ -1753,6 +1794,7 @@ const MODULES = {
     detail: "Modul GUI Desktop Native Windows (tkinter, v2.0)",
     doc: "**`Jendela`** — Aplikasi desktop native tanpa browser: `Jendela.buat(judul, lebar, tinggi)` lalu `label`, `tombol` (dengan callback), `masukan`, `area`, dan `tampilkan()`. Mode headless (`{ modeUji: benar }` / env `MOHEDE_HEADLESS=1`) untuk pengujian. Alias: `Window`.",
     members: {
+      pesan: { kind: "Method", sig: "Jendela.pesan(judul, isi)", params: ["judul","isi"], detail: "Dialog pesan Windows. Mode uji memakai MOHEDE_HEADLESS=1.", doc: "Dialog pesan Windows. Mode uji memakai MOHEDE_HEADLESS=1." },
       buat: { kind: "Method", sig: "Jendela.buat(judul?, lebar?, tinggi?)", params: ["judul?: Judul jendela", "lebar?: Lebar piksel", "tinggi?: Tinggi piksel"], insertText: "buat(\"${1:Jendela Saya}\", ${2:800}, ${3:500})", isSnippet: true, detail: "Buat jendela aplikasi desktop", doc: "Membuat jendela tkinter native; opsi peta `{ modeUji: benar }` untuk headless." }
     }
   }

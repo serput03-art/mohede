@@ -1,4 +1,54 @@
 {
+  "Elemen HTML mandiri": {
+    "prefix": "lamanMandiri",
+    "body": ["buat judul = Tampilan.elemen(\"h1\", Tampilan.teksAman(\"$1\"))", "tulis Tampilan.dokumen(\"$2\", judul)"],
+    "description": "Buat HTML yang dapat dikompilasi mandiri"
+  },
+  "Layanan HTTP lokal": {
+    "prefix": "layananLokal",
+    "body": ["buat depan = Tampilan.dokumen(\"${1:Beranda}\", \"<h1>${2:Yaahowu}</h1>\")", "Layanan.sajikan(${3:8080}, {\"/\": depan}, ${4:0})"],
+    "description": "Sajikan satu halaman HTML di komputer ini"
+  },
+  "Transaksi Lumbung": {
+    "prefix": "transaksi",
+    "body": ["Lumbung.transaksi(\"${1:data.lmb}\", [[\"absen\", \"${2:nama}\"], [\"simpan\", \"$2\", \"${3:Nia}\"]])"],
+    "description": "Simpan jika kunci belum ada"
+  },
+  "Simulasi bola": {
+    "prefix": "fisika3d",
+    "body": ["buat bola = [[0, 5, 0, 1, 0, 0]]", "buat hasil = Dunia3D.simulasikan(bola, 9.81, 120)", "tulis hasil[0]"],
+    "description": "Hitung satu detik gerak bola tanpa layar"
+  },
+  "Dunia 3D": {
+    "prefix": "dunia3d",
+    "body": ["Dunia3D.tampilkan(\"$1\", 24, 9.81, 0)"],
+    "description": "Buka simulasi OpenGL"
+  },
+  "Shell kernel": {
+    "prefix": "intiKernel",
+    "body": ["tulis \"Selamat datang\"", "Inti.perintah(\"halo\", \"Yaahowu!\")"],
+    "description": "Buat citra dengan mohede kernel"
+  },
+  "Aplikasi mandiri": {
+    "prefix": "aplikasiMandiri",
+    "body": ["buat topik = Akal.klasifikasi(\"halo\", [[\"sapa\", \"halo\"], [\"bantu\", \"tolong\"]])", "buat laman = Tampilan.dokumen(\"Contoh\", Tampilan.teksAman(topik))", "Berkas.tulisTeks(\"demo.html\", laman)", "Jendela.pesan(\"Mohede\", topik)"],
+    "description": "Klasifikasi lokal, HTML dan dialog"
+  },
+  "Database Lumbung": {
+    "prefix": ["lumbung"],
+    "body": ["buat lokasi = \"${1:profil.lmb}\"", "Lumbung.simpan(lokasi, \"${2:nama}\", \"${3:Nia}\")", "tulis Lumbung.baca(lokasi, \"$2\")$0"],
+    "description": "Simpan dan baca teks tanpa SQLite"
+  },
+  "Sektor boot BIOS x86": {
+    "prefix": ["intiBIOS"],
+    "body": ["Inti.bersihkan()", "tulis \"${1:Ya'ahowu}\"", "Inti.henti()$0"],
+    "description": "Bangun dengan mohede inti sumber.mhd -o demo.img"
+  },
+  "Nilai cadangan": {
+    "prefix": ["cadangan", "jikaKosong"],
+    "body": ["${1:nilai} jikaKosong ${2:0}$0"],
+    "description": "Hitung cadangan hanya ketika nilai kiri kosong (??)"
+  },
   "Variabel buat": {
     "prefix": ["buat", "let", "variabel"],
     "body": [

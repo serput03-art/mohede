@@ -11,7 +11,14 @@
 > **Mengapa Mohede?**
 > Terinspirasi dari **Bahasa Nias (*Tanö Niha*)**, kata ***"mohede"*** berarti **berbicara / bertutur / bersuara**. Bahasa pemrograman **Mohede** (`.mhd`) dirancang agar menulis logika program, server API, tampilan web interaktif, hingga game 2D terasa sealami bertutur dalam Bahasa Indonesia — ringan dipelajari, kuat untuk produksi, dan dapat dikompilasi ke binary native `.exe` (C++23).
 
-Dukungan resmi bahasa **Mohede** (`.mhd`) untuk Visual Studio Code **v2.2.0**:
+Dukungan resmi bahasa **Mohede** (`.mhd`) untuk Visual Studio Code **v2.6.0**.
+
+Versi 2.6 mempercepat fungsi bulat murni dengan LTO. Ketik `lamanMandiri` untuk mencoba HTML native. Lumbung mendukung berkas hingga 2 GiB.
+
+Ketik `transaksi`, `intiKernel`, `aplikasiMandiri`, `layananLokal` atau `dunia3d` untuk mencoba fitur 2.5. Lumbung menerima daftar operasi atomik dan pencarian awalan. Compiler mandiri mendukung dokumen HTML, klasifikasi teks lokal, dialog Windows, tugas asinkron terisolasi dan adegan bola OpenGL. Ketik `fisika3d` untuk menghitung posisi dan kecepatan setelah tumbukan dengan `Dunia3D.simulasikan`. `Layanan.sajikan` melayani GET dan HEAD di 127.0.0.1. Di Windows, gunakan `Jendela.buat` untuk formulir dan `Akal.tanyaAI` untuk respons terstruktur melalui HTTP lokal atau HTTPS. `mohede kernel` memerlukan NASM dan menghasilkan disket virtual i386.
+
+- **Baru di v2.4.0** — Ketik `lumbung` untuk menyimpan teks tanpa SQLite dan `intiBIOS` untuk membuat contoh sektor boot. Perintah `mohede inti file.mhd -o demo.img` menggunakan CLI mandiri. CLI mandiri juga mendukung `komponen`, `modul` dan deklarasi konstan sederhana di blok `kompilasi` tingkat atas. Uji kinerja lintas bahasa tersedia melalui `python mohede.py bench --lintas`.
+- **Baru di v2.3.0** — Ketik `cadangan` untuk menyisipkan `nilai jikaKosong 0`. Alias `nilai ?? 0` juga tersedia. Hanya `kosong` yang memicu cadangan. Nilai nol dan `salah` tetap dipakai.
 - **Baru di v2.2.0 — Gaya Kertas Ramah Anak (Bebas `;` & `{}` Opsional) + 37 Tambalan Bug Stabilitas:**
   - **Tulis kode seperti menulis di kertas**: blok `maka ... selesai` (dan 1 baris `jika hujan maka tulis "Bawa payung"`), cetak tanpa kurung (`tulis "Halo", nama`, `ucapkan`, `bilang`), variabel kalimat (`nama adalah "Nia"`, `simpan skor = 0`, `ubah skor jadi 10`, `tambah skor dengan 5`, `tanya nama "Siapa namamu?"`), perulangan rentang inklusif (`hitung i dari 1 sampai 5 [langkah 2]`), perbandingan alami (`sama dengan`, `tidak sama dengan`, `lebih besar dari`, `lebih kecil dari`, `lebih besar atau sama dengan`), tugas tanpa `()` & `jalankan sapa` — **100% kompatibel `{ ... }`, lulus `check --ketat`, dan dikompilasi ke Native C++23 `.exe`**.
   - **Audit & Tambalan 37 Bug Menyeluruh**: perbaikan CLI (`mohede.py`, `mohede.cmd`, `mohede rapikan`/`fmt`, REPL), parser (`cocokkan` guard/map literal, interpolasi F2 rename, shorthand multi-baris), interpreter (`impor`/`gunakan` alias cache, kelas field, OR-pattern bind, `tampilan`+`cocokkan`), typechecker (`warisi` multi-level lintas file, exhaustiveness `logika`/bind, `[0]*5`), transpiler C++23 (self-init shadowing UB, unboxed param/modulo/fall-off, `jamin` param mutasi, `JSON.teks(1.0)`, `s++`, spread ketat, re-export modul), transpiler JS (`cocokkan`), LSP, dan diagnostik VS Code.
@@ -148,7 +155,7 @@ jalan.kode examples\09_gaya_kertas_anak.mhd
 jalan.kode periksa utama.mhd --ketat       # cek tipe ketat mandiri (--tanpa-python)
 jalan.kode rapikan .                       # rapikan 4 spasi secara atomik
 jalan.kode build utama.mhd -o app.exe      # bangun .exe mandiri bebas Python & DLL
-jalan.kode versi                           # Mohede 2.2.0 (Native Standalone C++23)
+jalan.kode versi                           # Mohede 2.6.0 (Native Standalone C++23)
 ```
 
 ### Perintah CLI (`mohede.py` / `mohede.bat`)
@@ -200,7 +207,7 @@ Logo resmi **Mohede | Spiral** menggunakan bentuk pita spiral dinamis yang melam
 
 ### Memasang paket `.vsix` ke VS Code lokal
 ```powershell
-code --install-extension mohede-2.2.0.vsix --force
+code --install-extension mohede-2.6.0.vsix --force
 code --list-extensions --show-versions
 ```
 Jika jendela VS Code sudah terbuka, jalankan **Developer: Reload Window** agar ikon `.mhd`, Grammar, IntelliSense, dan Snippets **Mohede** langsung aktif.
@@ -209,7 +216,7 @@ Jika jendela VS Code sudah terbuka, jalankan **Developer: Reload Window** agar i
 ```powershell
 cd vscode-mohede
 npx --yes @vscode/vsce package
-# -> menghasilkan mohede-2.2.0.vsix
+# -> menghasilkan mohede-2.6.0.vsix
 ```
 
 ### Publish ke VS Code Marketplace / OpenVSX
@@ -219,7 +226,7 @@ npx --yes @vscode/vsce package
    npx --yes @vscode/vsce login mohede
    npx --yes @vscode/vsce publish
    ```
-   Atau unggah langsung file **`mohede-2.2.0.vsix`** lewat tombol **`+ New extension`** di Marketplace Portal.
+   Atau unggah langsung file **`mohede-2.6.0.vsix`** lewat tombol **`+ New extension`** di Marketplace Portal.
 
 ---
 

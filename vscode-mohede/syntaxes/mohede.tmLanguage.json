@@ -295,7 +295,7 @@
       "patterns": [
         {
           "name": "keyword.operator.logical.mohede",
-          "match": "\\b(and|dan|or|atau|not|bukan|in|dari|dalam)\\b"
+          "match": "\\?\\?|\\b(jikaKosong|and|dan|or|atau|not|bukan|in|dari|dalam)\\b"
         }
       ]
     },
@@ -311,7 +311,7 @@
       "patterns": [
         {
           "name": "support.class.module.mohede",
-          "match": "\\b(Server|Http|Layanan|Web|UI|Tampilan|Berkas|File|DB|Database|BasisData|Game|Kanvas|Permainan|KlienHTTP|Ambil|Fetch|Waktu|Time|Kripto|Crypto|Regex|Pola|JSON|Akal|AI|Jendela|Window)\\b"
+          "match": "\\b(Server|Http|Layanan|Web|UI|Tampilan|Lumbung|Inti|Dunia3D|Berkas|File|DB|Database|BasisData|Game|Kanvas|Permainan|KlienHTTP|Ambil|Fetch|Waktu|Time|Kripto|Crypto|Regex|Pola|JSON|Akal|AI|Jendela|Window)\\b"
         }
       ]
     },

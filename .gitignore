@@ -16,6 +16,9 @@ bin/
 dist/
 paket_mohede/
 
+*.lmb
+*.lmb.lock/
+
 # Local SQLite databases generated during runs
 *.db
 *.db-journal
@@ -26,6 +29,9 @@ paket_mohede/
 node_modules/
 vscode-mohede/mohede-2.0.1.vsix
 vscode-mohede/mohede-2.1.0.vsix
+vscode-mohede/mohede-2.3.0.vsix
+vscode-mohede/mohede-2.4.0.vsix
+vscode-mohede/mohede-2.5.0.vsix
 
 # OS / Editor scratch
 .DS_Store

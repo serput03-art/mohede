@@ -1,0 +1,54 @@
+name: Uji CLI mandiri
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  portabel:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pasang Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\pasang.ps1 -DariSumber -Tujuan "$PWD/paket/bin"
+          Copy-Item pasang.ps1 paket/
+      - name: Pasang Linux dan macOS
+        if: runner.os != 'Windows'
+        run: |
+          PREFIX="$PWD/paket" sh pasang.sh
+          cp pasang.sh paket/
+      - name: Uji tanpa Python
+        shell: bash
+        run: |
+          set -eu
+          export MOHEDE_NO_PYTHON=1 MOHEDE_HEADLESS=1
+          cli=./paket/bin/mohede
+          "$cli" versi
+          "$cli" check --ketat examples/11_lumbung.mhd
+          "$cli" run examples/02_aplikasi_toko.mhd
+          "$cli" run examples/11_lumbung.mhd
+          "$cli" run examples/12_terbang.mhd
+          "$cli" inti examples/13_inti.mhd -o uji.img
+          "$cli" build examples/11_lumbung.mhd -o uji.exe
+          ./uji.exe | grep 'Skor tersimpan 20'
+          "$cli" run examples/15_transaksi.mhd | grep '80 20'
+          "$cli" run examples/16_aplikasi.mhd | grep 'bantuan'
+          "$cli" run examples/20_jendela.mhd | grep 'Yaahowu, Nia!'
+          "$cli" run examples/21_tumbukan.mhd | grep 'true true'
+          "$cli" build examples/21_tumbukan.mhd -o tumbukan.exe
+          ./tumbukan.exe | grep 'true true'
+          "$cli" run examples/22_laman.mhd | grep 'strong>sapa'
+          "$cli" build examples/14_lintas.mhd -o deret.exe
+          ./deret.exe | grep '121894264'
+          cp -R examples paket/
+          cp README.md paket/
+          tar -czf mohede-${{ runner.os }}-${{ runner.arch }}.tar.gz -C paket .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mohede-${{ runner.os }}-${{ runner.arch }}
+          path: mohede-*.tar.gz

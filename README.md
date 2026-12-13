@@ -12,22 +12,178 @@
 > **berbicara / bertutur / bersuara** — mencerminkan filosofi bahasa pemrograman
 > yang mengalir sealami bertutur dalam Bahasa Indonesia.
 
-**Mohede 2.2.0 ("Gaya Kertas Ramah Anak & Native Systems Edition": sintaks alami bebas titik koma & kurung kurawal opsional `maka ... selesai`, `tulis`, `nama adalah ...`, `hitung i dari 1 sampai 5`, `sama dengan`/`lebih besar dari`, `mohede rapikan`, pemeriksa tipe statis gradual `mohede check --ketat` + diagnostik tipe LSP, spesialisasi Native C++23 Unboxed `int64_t`/`double`/`bool`, pattern matching `cocokkan`/`pola`/`lainnya`, OOP `kelas`/`warisi`/`induk`/`adalah` & multi-file `impor` native `.exe`, `JSON` & `Kripto.sha256` native, plus seluruh fitur Future-Gen: `asinkron`/`tunggu`, kontrak `syarat`/`jamin`, `izin`, `latar`+`saluran`, `reaktif`/`kekal`, AI `Akal`, GUI `Jendela`, `rekam`/`putar`, `kompilasi`, manajer paket `tambah`/`lepas`, dan `mohede lsp`)** adalah
+**Mohede 2.6.0** adalah
 bahasa pemrograman fullstack modern buatan Indonesia dengan sintaks **100% Bahasa Indonesia** (`buat`, `tetap`, `tugas`, `kelas`, `warisi`,
 `tampilan`, `klien`, `ulangi ... kali`, `untuk setiap ... dari`,
 `coba`/`tangkap`), komponen UI deklaratif `tampilan`, blok reaktif browser
 `klien { ... }` yang dikompilasi ke **ES2022 JS** (`status`/`efek`/`pilih`/
 `dengar`/`ambilJSON`), raw & multi-line string (`r"""..."""`, `"""..."""`),
 ternary `? :`, spread `...`, mode dev **SSE Hot-Reload** (`python mohede.py dev`),
-streaming video **HTTP 206 + ETag + Gzip**, 10 modul bawaan zero-`pip` (`Layanan`, `Tampilan`, `KlienHTTP`, `Waktu`, `Kripto`, `Regex`, `JSON`, `BasisData`, `Berkas`, `Permainan`), CLI terpadu (`init`, `fmt`, `uji`, `bench`) — dan **transpiler C++23 `-O3 -march=native -flto` + region/Arena allocator + paralel multi-core bebas GIL (`paralelPeta`)** yang menghasilkan **`.exe` native mandiri** tanpa Python (**~21× lebih cepat dari Python 3**; `bench` kini juga membandingkan memori puncak lewat `memoriMB()`).
+streaming video **HTTP 206 + ETag + Gzip**, 10 modul bawaan zero-`pip` (`Layanan`, `Tampilan`, `KlienHTTP`, `Waktu`, `Kripto`, `Regex`, `JSON`, `BasisData`, `Berkas`, `Permainan`), CLI terpadu (`init`, `fmt`, `uji`, `bench`) — dan **transpiler C++23 `-O3 -march=native -flto` + region/Arena allocator + paralel multi-core bebas GIL (`paralelPeta`)** yang menghasilkan **`.exe` native mandiri** tanpa Python. Gunakan `bench --cepat` untuk mengukur waktu dan memori puncak di komputer Anda.
 
 - Ekstensi file resmi: **`.mhd`** *(kompatibel mundur dengan `.ns`)*
-- Versi: **2.2.0**
+- Versi: **2.6.0**
 - CLI utama: `jalan.kode` (`bin/mohede.exe` C++23 mandiri tanpa Python) / `python mohede.py` / `.\mohede.bat` / `.\mohede.cmd`
 - Panduan Agent AI & Roadmap: [`AGENTS.md`](AGENTS.md) & [`ROADMAP_KALAHKAN_PYTHON.md`](ROADMAP_KALAHKAN_PYTHON.md)
 - UI contoh & pesan error: Bahasa Indonesia
 
 ---
+
+## Memulai dengan Mohede 2.6.0
+
+### Instalasi per pengguna
+
+- **Windows x64** — Ekstrak paket Windows lalu jalankan `.\pasang.ps1 -TambahPath` di PowerShell. Buka terminal baru dan jalankan `mohede versi`. Tanpa `-TambahPath`, pemasang hanya menyalin berkas ke `%LOCALAPPDATA%\Programs\Mohede`. Dari checkout sumber, gunakan `.\pasang.ps1 -DariSumber -TambahPath` dengan MinGW-w64 g++ C++23.
+- **Linux dan macOS** — Ekstrak arsip sesuai sistem dan jalankan `sh pasang.sh` dari folder hasil ekstraksi. Jika arsip hanya memuat sumber, sediakan kompiler C++23 yang mendukung pustaka standar C++ dan thread. Pemasang memakai `c++` atau variabel `CXX` dan menaruh perintah di `$HOME/.local/bin`. Tambahkan `export PATH="$HOME/.local/bin:$PATH"` ke profil shell jika perlu. Untuk lokasi lain gunakan `PREFIX="$HOME/aplikasi" sh pasang.sh`.
+- **Portabel** — Jika arsip sudah berisi binary yang sesuai dengan OS dan arsitektur Anda, jalankan langsung dari `bin`. Simpan direktori contoh untuk mempelajari bahasa. Perintah `build` memerlukan kompiler C++ di mesin pembuat, sedangkan program hasil kompilasi tidak memerlukan Python. Buat ulang untuk tiap kombinasi OS dan CPU.
+
+Pemasang menyalin CLI mandiri dan alias `jalan.kode`. Ia tidak memasang Python, kompiler C++, maupun ekstensi VS Code. Untuk menghapus instalasi, hapus hanya kedua berkas tersebut di direktori pemasangan serta entri PATH yang Anda tambahkan. Pemasangan Windows telah diuji secara lokal. Paket Linux x64 dan macOS 13+ Apple Silicon dibuat lewat kompilasi silang. CLI Linux sudah menjalankan enam contoh dalam VM Linux x86_64. Biner macOS belum diuji di Mac. Paket macOS belum dinotarisasi Apple. Untuk Mac Intel, Linux ARM atau bila sistem menolak biner, gunakan arsip sumber dengan kompiler C++23. Alur [portabel.yml](.github/workflows/portabel.yml) menyiapkan build dan uji Linux, macOS serta Windows di runner terpisah.
+
+Untuk menjalankan benchmark dari arsip sumber di Linux atau macOS, gunakan `PREFIX="$PWD" sh pasang.sh` dari direktori yang berisi `mohede.py`. Perintah ini meletakkan CLI pendamping di `bin`. Di Windows, arsip portabel sudah menyertakan CLI tersebut. Jalankan `python peralatan/kemas.py` untuk membuat ulang arsip sumber di `dist`. Pada Windows x64 skrip ini juga mengemas CLI yang sudah dibangun. File SHA-256 di direktori yang sama dapat dipakai untuk memeriksa integritas arsip.
+
+### Batas dukungan
+
+| Fitur | Jalur yang tersedia |
+|---|---|
+| Loop bulat, OOP, impor, `komponen`, `modul`, Lumbung | CLI mandiri C++ untuk `run` dan `build`. Jalur Python juga bisa menginterpretasikannya. |
+| `kompilasi` tingkat atas | Compiler mandiri menghitung deklarasi angka, logika, teks literal, `kosong` dan daftar berisi nilai tersebut. Ekspresi angka dapat memakai operator. Referensi nama atau pemanggilan fungsi memerlukan jalur Python. |
+| Game Lintas Awan | Mohede menghasilkan satu HTML berisi renderer WebGL dan logika kontrol JavaScript. Browser dengan WebGL menjalankan game. |
+| Target `inti` | CLI mandiri menghasilkan satu sektor BIOS x86 dari subset bahasa. |
+| Target `kernel` | Disket virtual BIOS i386 dengan shell, paging, dua tugas dan penyimpanan sementara di RAM. Proses pembuatan memerlukan NASM. |
+| `Dunia3D` | Fisika di CPU pada Windows, Linux dan macOS. Renderer OpenGL native tersedia di Windows. |
+| Web mandiri | Pembuatan HTML serta server GET dan HEAD di komputer lokal. |
+| AI mandiri | Klasifikasi lokal dan validasi skema. Pemanggilan penyedia daring lewat WinHTTP di Windows. |
+| GUI mandiri | Dialog dan formulir Win32 di Windows. Mode tanpa layar untuk pengujian. |
+| `asinkron tugas` | Argumen skalar, variabel lokal, `tunggu`, timer dan baca berkas. |
+| Cakupan interpreter | Aplikasi dengan `klien`, routing dinamis, `jalankan latar`, `izin`, `reaktif`, `kekal`, SQLite atau penangkapan variabel asinkron masih dapat memerlukan `python mohede.py`. Gunakan `--tanpa-python` untuk memeriksa kompatibilitas mandiri. |
+| Benchmark lintas bahasa | `python mohede.py bench --lintas --cepat` dari paket sumber lengkap, dengan CLI mandiri hasil build di `bin`. |
+
+Lihat [laporan pengujian Mohede 2.6.0](HASIL_UJI_2.6.0.md) untuk pengukuran sembilan implementasi, batas Lumbung dan pengujian Linux serta Vulkan.
+
+### Pembaruan 2.6.0
+
+**Compiler mandiri.** `mohede build --tanpa-python` mengenali program tertutup dengan tugas `bulat`, parameter dan lokal bertipe bulat, operasi aritmetika, loop `selama` serta `tulis`. Compiler menerjemahkan bagian ini ke fungsi C++ skalar, menggunakan optimasi lintas unit saat penautan (LTO) dan mempertahankan pembungkusan 64 bit. Kode dengan tipe dinamis atau fitur lain tetap memakai runtime umum. Lihat [deret uji](examples/14_lintas.mhd).
+
+**Web dan asinkron.** [Laman mandiri](examples/22_laman.mhd) menyusun elemen HTML, gambar dan tautan, lalu menunggu klasifikasi teks lokal. Pekerja mandiri bisa menyusun daftar literal dan memanggil `Akal.klasifikasi`, `Tampilan.teksAman`, `Tampilan.dokumen` atau `Tampilan.elemen`. Belum semua opsi HTML dan operasi asinkron interpreter didukung. `Berkas.tulisTeks` serta `tambahTeks` mempertahankan akhir baris sebagaimana diberikan.
+
+**Vulkan di Windows x64.** [Penjelajah](examples/23_penjelajah.mhd) membuat data langkah dan posisi kamera sebanyak 180 bingkai. Program pendamping `mohede-vulkan.exe` membaca data tersebut. Ia menggunakan compute shader SPIR-V, model robot prosedural dengan sendi bergerak, tekstur lantai prosedural, pencahayaan dan bayangan. Presentasi memakai DIB Windows. Ini contoh renderer khusus dengan kontrol kamera lewat berkas, belum merupakan pemuat model umum. Gunakan GPU dan driver dengan dukungan Vulkan.
+
+```powershell
+.\bin\mohede.exe run --tanpa-python examples/23_penjelajah.mhd
+.\dist\mohede-vulkan.exe penjelajah.m3d
+```
+
+Esc menutup jendela. Untuk verifikasi tanpa tampilan, tambahkan `--uji` setelah nama berkas. Perintah itu menulis `pose-0.bmp` dan `pose-22.bmp` di direktori kerja. ZIP Windows menyertakan penampil dan contoh `dist/penjelajah.m3d`. Untuk membangunnya dari sumber jalankan `.\peralatan\vulkan\build.ps1` dengan g++, dlltool dan Node.js. Saat build pertama skrip mengambil header Vulkan Khronos dan glslang untuk membangun shader. Dependensi itu terpisah dari mesin Python.
+
+**Riwayat pengujian.** Lihat [catatan uji 2.5.0](HASIL_UJI_2.5.0.md) untuk mengulang pengujian basis data, kernel dan grafis. [Hasil uji lokal 2.4.0](HASIL_UJI_2.4.0.md) mencatat waktu sembilan implementasi, versi kompiler, pengujian game dan cara mengulang boot di emulator x86.
+
+### Database Lumbung
+
+```mhd
+buat berkas = "catatan.lmb"
+Lumbung.simpan(berkas, "nama", "Nia")
+tulis Lumbung.baca(berkas, "nama") ?? "Tamu"
+tulis Lumbung.ada(berkas, "nama"), Lumbung.jumlah(berkas)
+tulis Lumbung.hapus(berkas, "nama")
+```
+
+Lumbung menyimpan kunci dan nilai teks UTF-8 tanpa SQL, SQLite atau layanan eksternal. Gunakan `JSON.teks` dan `JSON.urai` untuk data terstruktur. `baca` menghasilkan `kosong` untuk kunci yang hilang. `hapus` menghasilkan `salah` bila kunci tidak ada. Interpreter memeriksa izin `basisdata`. Modul SQLite lama `BasisData` tetap terpisah dan dimuat saat dibuka. Gunakan nama berkas berbeda untuk kedua format.
+
+Untuk menyimpan beberapa perubahan sekaligus, kirim satu daftar operasi seperti di [contoh transfer](examples/15_transaksi.mhd).
+
+```mhd
+buat buku = "saldo.lmb"
+buat berhasil = Lumbung.transaksi(buku, [
+    ["absen", "akun/nia"],
+    ["simpan", "akun/nia", "100"],
+    ["simpan", "akun/edi", "0"]
+])
+tulis berhasil
+tulis Lumbung.awalan(buku, "akun/")
+```
+
+Operasi dijalankan berurutan pada salinan data. `cocok` memeriksa nilai, `absen` memeriksa ketiadaan kunci. Syarat yang gagal atau `hapus` untuk kunci yang hilang membatalkan seluruh transaksi dan menghasilkan `salah`. Format operasi yang keliru memicu galat tanpa menyimpan perubahan. `awalan` mengembalikan daftar kunci terurut.
+
+Berkas lama LMB1 tetap dapat dibaca. Transaksi yang berhasil atau penyimpanan di atas 16 MiB beralih otomatis ke **LMB2 dengan batas 2 GiB per berkas**, termasuk metadata. Buat salinan sebelum migrasi karena versi lama tidak memahami LMB2. Indeks kunci terurut menyimpan ukuran dan CRC32 per nilai. Pembacaan satu kunci memuat indeks dan nilai yang diminta. CRC32 indeks diperiksa saat dibuka. CRC32 nilai diperiksa saat nilai itu dibaca.
+
+Setiap penulisan memeriksa seluruh data dan mengganti berkas secara atomik, sehingga penggunaan RAM dan waktu tulis bertambah seiring ukuran data. Hanya satu penulis dapat memegang direktori `.lock`. Bila proses terhenti paksa, pastikan tidak ada penulis aktif sebelum membersihkan kunci yang tertinggal. Simpan cadangan terpisah. Lumbung belum memiliki jurnal pemulihan setelah listrik padam, enkripsi atau transaksi lintas berkas.
+
+**Pemulihan setelah interupsi.** Penulis menyelesaikan sinkronisasi snapshot sebelum penggantian atomik. Jalur Windows memakai penggantian write-through dan jalur POSIX menyinkronkan direktori. Jika proses berhenti di tengah transaksi, hentikan semua penulis dan simpan salinan data asli beserta folder `.lock`. Gunakan `python peralatan/pulihkan_lumbung.py saldo.lmb salinan.lmb` untuk memeriksa semua CRC dan membuat salinan valid. Opsi `--tertunda` memeriksa `saldo.lmb.lock/baru` yang mungkin belum dikomit. Gunakan nama tujuan lain. Alat memerlukan sistem berkas dengan dukungan hard link, tidak menimpa berkas tujuan dan membiarkan lock asli tetap utuh. Pemulihan ini memerlukan snapshot lengkap yang lolos pemeriksaan. Belum ada pemulihan otomatis dari jurnal atau pengujian pemadaman perangkat fisik. Pembacaan satu nilai tidak memuat seluruh basis data. Penulisan masih memerlukan memori sebanding dengan isi berkas.
+
+### Aplikasi mandiri tanpa Python
+
+Dari folder proyek di PowerShell, gunakan CLI lokal. Sesudah memasang Mohede ke PATH, perintah `mohede` dapat menggantikan `.\bin\mohede.exe` dari folder mana pun.
+
+```powershell
+.\bin\mohede.exe run --tanpa-python examples/16_aplikasi.mhd
+.\bin\mohede.exe run --tanpa-python examples/19_layanan.mhd
+.\bin\mohede.exe build --tanpa-python examples/20_jendela.mhd -o sapaan.exe
+.\sapaan.exe
+```
+
+- [Aplikasi](examples/16_aplikasi.mhd) memulai dua tugas, menunggu hasilnya, mengelompokkan teks dengan Naive Bayes, menulis `hasil-demo.html` dan membacanya secara asinkron. Setiap tugas mandiri memiliki pekerja sendiri. Hindari meluncurkan banyak tugas sekaligus. Tugas mandiri hanya memakai argumen skalar dan tidak menangkap variabel luar.
+- [Layanan HTTP](examples/19_layanan.mhd) menyajikan `/` dan `/tentang` di `http://127.0.0.1:8080`. Permintaan ikon dari browser ikut dihitung dalam batas tiga permintaan. Port nol memilih port bebas. Batas nol melayani sampai Ctrl+C. `Tampilan.dokumen` menerima isi HTML mentah. Bungkus teks dari pengguna dengan `Tampilan.teksAman`.
+- [Formulir](examples/20_jendela.mhd) memuat kolom input, label, area teks dan tombol yang memanggil tugas Mohede. Untuk tes tanpa jendela, tetapkan `MOHEDE_HEADLESS=1` pada proses uji.
+- `Akal.klasifikasi` bekerja lokal. `Akal.tanyaAI` menerima `skema` dan `ketat`. Pada Windows, jalur native menyediakan permintaan kompatibel OpenAI, Gemini atau Ollama. Pakai HTTPS atau HTTP loopback untuk layanan lokal. URL khusus memakai `apiKey` yang diberikan eksplisit. Kunci bawaan OpenAI tidak dikirim ke URL khusus. Tanpa penyedia, jawaban cadangan bersifat deterministik. Aktifkan `ketat: benar` agar kegagalan permintaan terlihat.
+
+### Fisika dan grafis native
+
+[Gravitasi](examples/18_fisika.mhd) menampilkan 32 bola. Panah kiri dan kanan memutar kamera, spasi melontarkan bola pertama dan Esc menutup layar. [Tumbukan](examples/21_tumbukan.mhd) memperlihatkan cara mengendalikan keadaan awal dan menggunakan hasil simulasi.
+
+```mhd
+buat bola = [[0, 9, 0, 1, 0, 0]]
+buat hasil = Dunia3D.simulasikan(bola, 9, 120)
+tulis hasil[0]
+```
+
+Setiap baris berisi `[x, y, z, vx, vy, vz]`. Satu langkah adalah 1/120 detik. Fungsi mengembalikan daftar baru. `Dunia3D.tampilkan("Demo", hasil, 9, 240)` menerima daftar tersebut atau jumlah bola 1–64. Batas nol menunggu sampai jendela ditutup. Mode tanpa layar memerlukan batas positif. Simulasi menghitung gravitasi, pantulan dinding dan benturan antarbola dengan radius 0,42. Kecepatan yang terlalu tinggi bisa melewati tumbukan di antara langkah. Renderer Win32 memakai OpenGL untuk menggambar, sedangkan CPU menghitung fisika. Jalur interpreter memerlukan CLI native di `bin` untuk kedua fungsi.
+
+### Kernel i386
+
+```sh
+mohede kernel examples/17_kernel.mhd -o sistem.img
+qemu-system-i386 -drive file=sistem.img,format=raw,if=floppy -boot a
+```
+
+Target [kernel](examples/17_kernel.mhd) menerima `tulis` dengan literal ASCII serta `Inti.perintah(nama, jawaban)`. Kernel dan data hasil kompilasi dibatasi 8 KiB setelah sektor boot. Boot disket virtual 1.474.560 byte pada emulator BIOS x86. Coba `bantuan`, `halo`, `waktu` lalu `memori`. Timer mengalihkan eksekusi antara shell dan indikator status. Papan ketik PS/2 menggunakan antrean interupsi.
+
+Coba `simpan nia halo`, `tambah nia mohede`, `daftar`, `baca nia` lalu `hapus nia`. Setiap berkas menggunakan satu halaman 4 KiB dari 64 halaman. Nama maksimal 15 karakter. Seluruh berkas hilang saat emulator direset. Perintah `henti` menghentikan CPU virtual. Kernel ini masih eksperimental. Kedua tugas berjalan dalam mode supervisor. Belum ada pemisahan proses pengguna, penyimpanan permanen, UEFI atau driver perangkat umum.
+
+### Game 3D dan target BIOS
+
+```sh
+mohede run --tanpa-python examples/12_terbang.mhd
+mohede inti examples/13_inti.mhd -o inti.img
+```
+
+Buka `lintas-awan.html` dari direktori kerja. Gunakan WASD, panah atau geser untuk terbang melewati 16 dari 24 cincin. Tekan P untuk jeda dan spasi untuk mulai. [Ruang3D](examples/ruang3d.mhd) menyediakan pembuat game lintasan. Ubah koordinat `[x, y, jarak]`, laju, target dan radius di [contoh](examples/12_terbang.mhd). Ini contoh WebGL dengan rute yang diprogram di Mohede.
+
+Citra `inti.img` berisi sektor boot 512 byte dengan tanda tangan BIOS. Citra `inti-floppy.img` dari uji emulator memuat sektor yang sama dalam disket virtual berukuran 1,44 MB. Gunakan disket ini jika emulator memerlukan ukuran standar. Jalankan sebagai floppy virtual pada emulator BIOS x86. Contoh dengan QEMU menggunakan `qemu-system-i386 -drive file=inti.img,format=raw,if=floppy -boot a`. Gunakan h untuk bantuan, c untuk membersihkan layar dan q untuk menghentikan CPU virtual. Target ini mendukung `tulis` satu literal ASCII, `selama benar`, satu variabel tombol per lingkup, `jika tombol == "h"`, `Inti.tombol()`, `Inti.bersihkan()` dan `Inti.henti()`. Batas kode dan teks 510 byte. Dukungan ini belum mencakup UEFI, pengelolaan proses, sistem berkas atau driver OS lengkap.
+
+### Kinerja yang dapat diulang
+
+`python mohede.py bench --lintas` mengukur median sembilan proses per implementasi setelah satu pemanasan. Opsi `--cepat` memakai tiga. Setiap program menghitung satu juta iterasi dari [deret acuan](examples/14_lintas.mhd) dengan akumulator awal 1 dan hasil akhir 121894264. Waktu peluncuran proses, runtime dan pencetakan ikut dihitung. Waktu kompilasi dilaporkan terpisah pada `bench` biasa dan dikecualikan dari `--lintas`. Kompiler eksternal yang tidak tersedia ditandai dilewati. Kegagalan kompilasi atau perbedaan hasil menyebabkan kode keluar 1. C# menggunakan csc .NET Framework di Windows atau .NET SDK. Untuk membandingkan perangkat, catat versi toolchain dan jalankan saat beban sistem rendah.
+
+VM dan interpreter mempercepat `selama` dengan penugasan bilangan bulat sederhana, termasuk ekspresi `+`, `-`, `*` dan sisa bagi dengan literal positif. Interpreter memakai optimasi ini saat tidak ada tracer, reaktivitas, persistensi atau thread lain. Compiler mandiri memeriksa jenis dan mutabilitas sebelum menjalankan loop bulat dengan aritmetika langsung. Kasus lain tetap memakai jalur dinamis.
+
+## Nilai cadangan di Mohede 2.3.0
+
+Gunakan `jikaKosong` atau `??` saat pengaturan yang belum diisi perlu nilai bawaan. Misalnya, pengguna yang sengaja mematikan suara harus tetap mendapat volume nol.
+
+```mhd
+buat volume = 0
+tulis volume jikaKosong 60       // 0
+tulis kosong ?? kosong ?? "Tamu" // Tamu
+tulis salah ?? benar             // false
+```
+
+Mohede menghitung operand kiri sekali. Hanya `kosong` yang memicu perhitungan operand kanan. Nilai `0`, `salah`, `""`, `[]` dan `{}` tetap dipakai. Kesalahan saat menghitung operand kiri tetap diteruskan. Untuk kunci objek yang mungkin hilang, gunakan `data.get("nama", kosong) ?? "Tamu"`.
+
+Urutan evaluasi dari prioritas tertinggi adalah `dan`, `atau`, `jikaKosong` lalu ternary `? :`. Operator cadangan dapat dirangkai dari kiri ke kanan. Lihat [contoh nilai cadangan](examples/10_nilai_cadangan.mhd) untuk penggunaan dengan fungsi.
+
+**Catatan kompatibilitas** — CLI mandiri, hasil kompilasi dan blok `klien` kini mengikuti interpreter dalam menghasilkan nilai logika untuk `dan` dan `atau`. Bila sebelumnya Anda memakai `atau` untuk memilih nilai, gunakan `??` untuk menangani `kosong` atau `kondisi ? a : b` untuk memilih berdasarkan kondisi.
+
+Untuk mencetak daftar secara langsung, sisipkan spasi seperti pada `tulis [1, 2]`. Penulisan `tulis[0]` tetap mengakses indeks jika `tulis` adalah nama variabel.
 
 ## Daftar Isi
 
@@ -73,10 +229,10 @@ jalan.kode                              # otomatis jalankan entry mohede.toml / 
 jalan.kode periksa utama.mhd --ketat    # pemeriksa tipe statis gradual mandiri
 jalan.kode rapikan .                    # formatter 4 spasi atomik mandiri
 jalan.kode build utama.mhd -o app.exe   # kompilasi .exe mandiri bebas Python & bebas DLL
-jalan.kode versi                        # -> Mohede 2.2.0 (Native Standalone C++23)
+jalan.kode versi                        # -> Mohede 2.6.0 (Native Standalone C++23)
 ```
 
-> **Auto-Fallback Cerdas & `--tanpa-python`:** Seluruh sintaks inti v2.2.0, Gaya Kertas, `cocokkan`, OOP `kelas`/`warisi`/`induk`, multi-file `impor`, `syarat`/`jamin`, `Berkas`, `Waktu`, `JSON`, dan `Kripto.sha256` berjalan **100% di `bin\mohede.exe` tanpa Python**. Jika berkas memakai modul web/DB/game/GUI (`Layanan`, `Tampilan`, `BasisData`, `Permainan`, `Jendela`, `Akal`), `jalan.kode` mendeteksinya **sebelum eksekusi** (0 side-effect ganda) dan meneruskannya ke `mohede.py` — atau gunakan flag `--tanpa-python` untuk menolak fallback secara tegas.
+> **Auto-Fallback Cerdas & `--tanpa-python`:** Gaya Kertas, `komponen`, `modul`, `Lumbung`, `cocokkan`, OOP `kelas`/`warisi`/`induk`, multi-file `impor`, `syarat`/`jamin`, `Berkas`, `Waktu`, `JSON`, dan `Kripto.sha256` berjalan **100% di `bin\mohede.exe` tanpa Python**. Jika berkas memakai modul web/DB/game/GUI (`Layanan`, `Tampilan`, `BasisData`, `Permainan`, `Jendela`, `Akal`), `jalan.kode` mendeteksinya **sebelum eksekusi** (0 side-effect ganda) dan meneruskannya ke `mohede.py` — atau gunakan flag `--tanpa-python` untuk menolak fallback secara tegas.
 
 Atau jalankan lewat CLI Python (`mohede.py`):
 
@@ -191,7 +347,12 @@ Folder [`examples/`](examples/) berisi:
 | `06_fitur_masa_depan.mhd` | Showcase v2.0.0: `kompilasi`, kontrak `syarat`/`jamin`, `izin`, `reaktif`/`kekal`, `jalankan latar`+`saluran`, `Akal` offline, paket `gunakan`, dan `Jendela` headless/GUI. |
 | `07_asinkron_dan_paket.mhd` | Showcase v2.0.1: tugas `asinkron` + `tunggu` paralel, `KlienHTTP` async ke server lokal, `Berkas` async, dan paket `gunakan`. |
 | `08_ketat_pola_native_oop.mhd` | Showcase v2.1.0: pemeriksa tipe `--ketat`, unboxed C++23, `cocokkan`, OOP `kelas`/`warisi` + multi-file `impor` native `.exe`, `JSON`, & `Kripto.sha256`. |
-| `09_gaya_kertas_anak.mhd` | **Showcase v2.2.0 — Gaya Kertas Ramah Anak**: tanpa `;` & tanpa `{ }`, `nama adalah ...`, `tulis`, `jika ... maka ... selesai`, `sama dengan`/`lebih besar dari`, `hitung ... sampai ...`, `tugas ... selesai`, `jalankan`, & `cocokkan ... selesai` (lulus `--ketat` & native `.exe`). |
+| `09_gaya_kertas_anak.mhd` | Gaya Kertas tanpa tanda titik koma dengan blok `maka ... selesai` dan pemeriksaan tipe ketat. |
+| [`10_nilai_cadangan.mhd`](examples/10_nilai_cadangan.mhd) | Pengaturan volume dan nama pengguna dengan `jikaKosong` dan `??`. |
+| [`11_lumbung.mhd`](examples/11_lumbung.mhd) | Skor persisten tanpa SQLite. |
+| [`12_terbang.mhd`](examples/12_terbang.mhd) | Game penerbangan 3D dengan pustaka Ruang3D. |
+| [`13_inti.mhd`](examples/13_inti.mhd) | Monitor keyboard untuk sektor boot BIOS x86. |
+| [`14_lintas.mhd`](examples/14_lintas.mhd) | LCG untuk benchmark identik. |
 
 ## Backend, Web Fullstack, dan Game 2D (v2.0.0)
 
@@ -395,12 +556,9 @@ python mohede.py bench                           # loop + Fibonacci: native vs i
 python mohede.py bench --cepat                   # skala kecil untuk pengujian
 ```
 
-Runtime C++ yang dihasilkan memakai representasi nilai ringkas
-(skalar inline dalam `std::variant`, list/map `shared_ptr` se-semantik
-referensi interpreter, string `std::string` dengan pendekatan string-view
-pada operasi baca) sehingga loop dan rekursi berjalan pada kecepatan
-native (puluhan kali lebih cepat per iterasi daripada interpreter;
-lihat `bench` untuk angka terukur di mesin Anda).
+Sejak 2.3.0, `bench` memeriksa hasil setiap perhitungan sebelum menampilkan rasio kecepatan. Jika hasil tidak cocok atau durasi native tidak sah, perintah berakhir dengan kode 1. Beban native dikelompokkan ke dua kompilasi, satu untuk mode Nilai dan satu untuk mode Unboxed. Durasi kompilasi dilaporkan terpisah dari waktu eksekusi.
+
+Python dan Mohede native menjalankan jumlah iterasi yang sama untuk uji paralel, LCG dan Fibonacci bertipe. Loop sederhana memakai ukuran berbeda dan dilaporkan per iterasi. Angka memori menunjukkan puncak proses Python yang juga menjalankan interpreter dan nilai tertinggi dari kedua proses native. Hasil bergantung pada perangkat, kompiler dan beban sistem.
 
 **Cakupan backend native** meliputi inti bahasa: `buat`/`tetap`, `tugas`
 (termasuk rekursi dan parameter default di ekor), percabangan, semua
