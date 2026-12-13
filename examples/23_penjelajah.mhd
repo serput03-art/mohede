@@ -1,0 +1,11 @@
+// Satu baris untuk tiap pose. Fase langkah, sudut kamera dan tinggi pandangan.
+buat lintasan = "MHD3D1\n"
+buat i = 0
+selama i < 180 {
+    buat fase = i * 6
+    buat sudut = i * 2
+    lintasan += teks(fase) + " " + teks(sudut) + " 1.68\n"
+    i += 1
+}
+Berkas.tulisTeks("penjelajah.m3d", lintasan)
+tulis "penjelajah.m3d"

@@ -1283,8 +1283,24 @@ def _fn_potong_organik(interp, args, node):
     )
 
 
+def _teks_aman(interp, args, node):
+    if not isinstance(args[0], str):
+        interp.error("teksAman membutuhkan teks", node)
+    return _html.escape(args[0])
+
+
+def _dokumen(interp, args, node):
+    judul = _teks_aman(interp, args, node)
+    if not isinstance(args[1], str):
+        interp.error("isi dokumen harus teks HTML", node)
+    return ('<!doctype html><html lang="id"><meta charset="utf-8"><title>'
+            + judul + "</title><body>" + args[1] + "</body></html>")
+
+
 def web_members():
     return {
+        "teksAman": (_teks_aman, 1, 1),
+        "dokumen": (_dokumen, 2, 2),
         "halaman": (_fn_halaman, 2, 3),
         "page": (_fn_halaman, 2, 3),
         "kartu": (_fn_kartu, 2, 3),

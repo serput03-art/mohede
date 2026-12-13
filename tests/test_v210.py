@@ -610,11 +610,11 @@ class TestBenchmarkContohDanEkstensiV210(unittest.TestCase):
         import shutil
         from mohede import __version__
 
-        self.assertEqual(__version__, "2.2.0")
+        self.assertEqual(__version__, "2.6.0")
         ext = ROOT / "vscode-mohede"
         pkg = json.loads((ext / "package.json").read_text(encoding="utf-8"))
-        self.assertEqual(pkg["version"], "2.2.0")
-        self.assertTrue((ext / "mohede-2.2.0.vsix").is_file())
+        self.assertEqual(pkg["version"], "2.6.0")
+        self.assertTrue((ext / "mohede-2.6.0.vsix").is_file())
 
         grammar = json.loads(
             (ext / "syntaxes" / "mohede.tmLanguage.json").read_text(encoding="utf-8"))
@@ -656,6 +656,7 @@ class TestBenchmarkContohDanEkstensiV210(unittest.TestCase):
         self.assertIn("[4. Mode Ketat Unboxed C++23 vs Python 3]", out)
         self.assertIn("LCG Unboxed Ketat", out)
         self.assertIn("Fib(33) Unboxed", out)
+        self.assertIn("Verifikasi hasil lulus", out)
 
 
 if __name__ == "__main__":

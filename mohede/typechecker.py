@@ -803,6 +803,8 @@ class TypeChecker:
         return sig.return_type
 
     def _check_binary_types(self, op: str, lt: str, rt: str, node) -> str:
+        if op == "??":
+            return rt if lt == "kosong" else lt
         if op in ("&&", "||", "==", "!=", "in"):
             return "logika"
         if op in ("<", "<=", ">", ">="):

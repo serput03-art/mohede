@@ -6,7 +6,6 @@ menerima (interp, args, node) agar error runtime menunjuk baris kode.
 
 import json
 import os
-import sqlite3
 import threading
 
 from .nsvalues import ns_method, ns_to_python, python_to_ns
@@ -51,7 +50,7 @@ def _fn_tulis_teks(interp, args, node):
         isi = stringify(isi)
     try:
         _ensure_parent(path)
-        with open(path, "w", encoding="utf-8") as fh:
+        with open(path, "w", encoding="utf-8", newline="") as fh:
             fh.write(isi)
     except OSError as exc:
         interp.error(f"Gagal menulis file '{path}': {exc}", node)
@@ -67,7 +66,7 @@ def _fn_tambah_teks(interp, args, node):
         isi = stringify(isi)
     try:
         _ensure_parent(path)
-        with open(path, "a", encoding="utf-8") as fh:
+        with open(path, "a", encoding="utf-8", newline="") as fh:
             fh.write(isi)
     except OSError as exc:
         interp.error(f"Gagal menambahkan teks ke '{path}': {exc}", node)
@@ -195,6 +194,7 @@ def berkas_members():
 # =====================================================================
 class DBHandle:
     def __init__(self, path):
+        import sqlite3
         self.path = path
         self._lock = threading.RLock()
         self._closed = False
@@ -228,6 +228,7 @@ class DBHandle:
         raise KeyError(name)
 
     def __ns_call__(self, name, args, interp, node):
+        import sqlite3
         aliases = {
             "query": "query", "select": "query",
             "satu": "one", "one": "one", "ambilSatu": "one",
@@ -303,6 +304,10 @@ class DBHandle:
 
 def _fn_db_buka(interp, args, node):
     interp.require_capability("basisdata", node, "membuka BasisData")
+    try:
+        import sqlite3
+    except ImportError:
+        interp.error("BasisData membutuhkan sqlite3. Lumbung tersedia tanpa SQLite.", node)
     path = ":memory:"
     if args:
         if isinstance(args[0], dict):

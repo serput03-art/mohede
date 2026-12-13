@@ -1,0 +1,11 @@
+// Beban acuan. Semua implementasi menjalankan operasi 64-bit yang sama.
+tugas deret(batas: bulat): bulat {
+    buat x: bulat = 1
+    buat i: bulat = 0
+    selama i < batas {
+        x = (x * 31 + i) % 1000000007
+        i += 1
+    }
+    kembalikan x
+}
+tulis deret(1000000)

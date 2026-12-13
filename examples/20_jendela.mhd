@@ -1,0 +1,13 @@
+// Tutup jendela setelah mencoba tombol. Bisa diuji dengan MOHEDE_HEADLESS=1.
+buat app = Jendela.buat("Sapaan Mohede", 460, 310)
+app.label("Nama kamu")
+buat nama = app.masukan("Nia")
+buat hasil = app.area("")
+tugas sapa() {
+    hasil.aturTeks("Yaahowu, " + nama.teks() + "!")
+}
+app.tombol("Sapa", sapa)
+app.picuTombol("Sapa")
+tulis hasil.teks()
+app.tampilkan()
+app.tutup()

@@ -1,0 +1,5 @@
+// Kompilasi dengan mohede kernel examples/17_kernel.mhd -o sistem.img
+tulis "Selamat datang di Mohede"
+tulis "Ketik bantuan untuk melihat perintah."
+Inti.perintah("halo", "Yaahowu dari kernel Mohede!")
+Inti.perintah("versi", "Mohede 2.5 / i386")

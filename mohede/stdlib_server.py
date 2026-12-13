@@ -773,8 +773,56 @@ def _fn_buat(interp, args, node):
     return MohedeHTTPApp(name, interp)
 
 
+def _sajikan(interp, args, node):
+    from http.server import HTTPServer
+    interp.require_capability("jaringan", node, "menjalankan layanan lokal")
+    port, rute, batas = args
+    rute = ns_to_python(rute, interp, node)
+    if (type(port) is not int or not 0 <= port <= 65535 or type(batas) is not int
+            or batas < 0 or not isinstance(rute, dict)
+            or not all(k.startswith("/") and isinstance(v, str) for k, v in rute.items())):
+        interp.error("sajikan(port, peta jalur HTML, batas)", node)
+
+    class Halaman(BaseHTTPRequestHandler):
+        def setup(self):
+            self.request.settimeout(5)
+            super().setup()
+
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            jalur = self.path.split("?")[0]
+            if self.command not in ("GET", "HEAD"):
+                status, isi = 405, "Metode tidak didukung"
+            elif jalur not in rute:
+                status, isi = 404, "Tidak ditemukan"
+            else:
+                status, isi = 200, rute[jalur]
+            data = isi.encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(data)
+        do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = do_GET
+
+    try:
+        with HTTPServer(("127.0.0.1", port), Halaman) as srv:
+            print(f"http://127.0.0.1:{srv.server_port}", flush=True)
+            jumlah = 0
+            while not batas or jumlah < batas:
+                srv.handle_request()
+                jumlah += 1
+            return jumlah
+    except OSError as exc:
+        interp.error(f"Layanan lokal gagal: {exc}", node)
+
+
 def server_members():
     return {
+        "sajikan": (_sajikan, 3, 3),
         "buat": (_fn_buat, 0, 1),
         "create": (_fn_buat, 0, 1),
         "baru": (_fn_buat, 0, 1),

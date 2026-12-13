@@ -467,7 +467,7 @@ static inline bool keLogikaStrict(const Nilai& v) {
 }
 static inline long long ns_mod_i64(long long x, long long y) {
     if (y == 0) gagal("Modulo dengan nol");
-    long long r = x % y;
+    long long r = y == -1 ? 0 : x % y;  // LLONG_MIN % -1
     if (r != 0 && ((r < 0) != (y < 0))) r += y;
     return r;
 }
@@ -686,7 +686,7 @@ static Nilai modulo(const Nilai& a, const Nilai& b) {
     if (a.isInt() && b.isInt()) {
         long long x = a.asIntRaw(), y = b.asIntRaw();
         if (y == 0) gagal("Modulo dengan nol");
-        long long r = x % y;
+        long long r = y == -1 ? 0 : x % y;  // LLONG_MIN % -1
         if (r != 0 && ((r < 0) != (y < 0))) r += y;
         return Nilai(r);
     }
@@ -2088,7 +2088,7 @@ NATIVE_MODULE_CALLS = {
 }
 
 MODULE_NAMES = {
-    "Server", "Http", "Layanan", "Web", "UI", "Tampilan", "Berkas",
+    "Server", "Http", "Layanan", "Web", "UI", "Tampilan", "Berkas", "Lumbung", "Inti", "Dunia3D",
     "File", "DB", "Database", "BasisData", "Game", "Kanvas",
     "Permainan", "KlienHTTP", "Ambil", "Fetch", "Waktu", "Time",
     "Kripto", "Crypto", "Regex", "Pola", "JSON", "Akal", "AI",
@@ -3165,6 +3165,16 @@ class Transpiler:
             "static Nilai ns_tabrakan2(const vector<Nilai>& a) { "
             "cekArity(\"cekTabrakan\", a.size(), 2, 2); "
             "return Nilai(ns_tabrakan(a[0], a[1])); }")
+        if getattr(self, "_pakai_lumbung", False):
+            parts.append(Path(__file__).with_name("lumbung.hpp").read_text(encoding="utf-8"))
+            parts.append(r"""
+static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
+    return lumbung::operasi(nama, args, [](const Nilai& v) -> const string& {
+        if (!v.isString()) gagal("argumen Lumbung wajib teks");
+        return v.asStringRaw();
+    }, [](const auto& x) { return Nilai(x); });
+}
+""")
         parts.extend(self._all_global_decls)
         parts.extend(self._all_protos)
         parts.extend(self._all_defs)
@@ -4068,7 +4078,7 @@ class Transpiler:
 
         for var in free_vars:
             if self.is_module_name(var):
-                if var in ("Waktu", "Time", "Berkas", "File",
+                if var in ("Waktu", "Time", "Berkas", "File", "Lumbung",
                            "JSON", "Kripto", "Crypto"):
                     continue
                 raise UnsupportedFeature(
@@ -4615,6 +4625,10 @@ class Transpiler:
         left = self.gen_expr(node.left)
         right = self.gen_expr(node.right)
         op = node.op
+        if op == "??":
+            temp = self.fresh("nilai")
+            return (f"([&]() -> Nilai {{ Nilai {temp} = {left}; "
+                    f"return {temp}.isNull() ? ({right}) : {temp}; }}())")
         if op == "&&":
             return f"Nilai(kebenaran({left}) && kebenaran({right}))"
         if op == "||":
@@ -4781,6 +4795,10 @@ class Transpiler:
                         f"{_cpp_string(callee.name)}, {vec})")
             if isinstance(callee.obj, ast.Var) \
                     and self.is_module_name(callee.obj.name):
+                if callee.obj.name == "Lumbung" and callee.name in (
+                        "simpan", "baca", "ada", "hapus", "jumlah", "transaksi", "awalan"):
+                    self._pakai_lumbung = True
+                    return f'ns_lumbung("{callee.name}", {vec})'
                 native_helper = NATIVE_MODULE_CALLS.get(
                     (callee.obj.name, callee.name))
                 if native_helper:

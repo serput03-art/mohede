@@ -1,0 +1,11 @@
+// Keadaan bola berisi posisi (x, y, z) dan kecepatan (vx, vy, vz).
+buat awal = [
+    [-0.43, 3, 0, 2, 0, 0],
+    [ 0.43, 3, 0, -2, 0, 0]
+]
+buat sesudah = Dunia3D.simulasikan(awal, 0, 1)
+tulis sesudah[0][3] < 0, sesudah[1][3] > 0
+tulis awal[0][3] == 2
+
+// Beri kedua bola gravitasi dan tampilkan hasilnya.
+tulis Dunia3D.tampilkan("Tumbukan", sesudah, 9.81, 240)

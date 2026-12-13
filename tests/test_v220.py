@@ -74,7 +74,65 @@ def _compile_and_run_native(src, source_path=None):
         return res
 
 
+class TestNilaiCadangan(unittest.TestCase):
+    PROGRAM = """
+buat jikaKosong = 8
+buat n = 0
+tulis n++ jikaKosong n++
+tulis n, kosong ?? kosong jikaKosong jikaKosong
+tulis salah ?? benar, ("" ?? "x") == "", panjang([] ?? [1])
+tulis 0 atau 7, 1 dan 2, [] dan 5
+tulis 0 dan n++, 1 atau n++
+tulis n
+tulis kosong ?? 2 > 1 ? 10 : 20
+tulis salah atau salah ?? benar
+tulis [] ? 1 : 2, bukan {}, bukan [0]
+"""
+    OUTPUT = "0\n1 8\nfalse true 0\ntrue true false\nfalse true\n1\n10\nfalse\n2 true false\n"
+
+    def test_interpreter(self):
+        self.assertEqual(_run_interp(self.PROGRAM), self.OUTPUT)
+        self.assertEqual(_run_interp("tulis 7 ?? (1 / 0)"), "7\n")
+        self.assertEqual(_run_interp("tulis [], [1, 2]"), "[] [1, 2]\n")
+        self.assertEqual(_run_interp("buat tulis = [1]\ntulis[0] = 7\ncetak(tulis[0])"), "7\n")
+
+    def test_klien(self):
+        block = _parse("buat skrip = klien {\n" + self.PROGRAM + "}").statements[0].value.body
+        result = subprocess.run(["node", "-e", transpile_js_block(block)],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, self.OUTPUT)
+
+    def test_transpiler_cpp(self):
+        result = _compile_and_run_native(self.PROGRAM)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, self.OUTPUT)
+
+    def test_tipe_dan_sintaks(self):
+        self.assertFalse(check_program(_parse('buat x: bulat = kosong ??\n 42')))
+        self.assertTrue(check_program(_parse('buat x: bulat = kosong ?? "salah"')))
+        self.assertTrue(check_program(_parse('buat x: bulat = salah jikaKosong 42')))
+        self.assertTrue(check_program(_parse('buat x = 1 ?? takDikenal')))
+        with self.assertRaises(MohedeError):
+            _parse("tulis 1 ??")
+
+    def test_angka_tidak_valid(self):
+        for literal in ("1e999", "²"):
+            with self.subTest(literal=literal):
+                with self.assertRaises(MohedeError) as err:
+                    _parse("tulis " + literal)
+                self.assertEqual((err.exception.line, err.exception.col), (1, 7))
+
+
 class TestRegresiCliV220(unittest.TestCase):
+    def test_bench_tolak_hasil_berbeda_atau_waktu_rusak(self):
+        _CLI._cek_hasil_bench("contoh", "12", "12", "12")
+        with self.assertRaisesRegex(RuntimeError, "contoh"):
+            _CLI._cek_hasil_bench("contoh", "12", "13")
+        for waktu in ("", "nan", "0", "-1", "bukan angka"):
+            with self.subTest(waktu=waktu), self.assertRaises(RuntimeError):
+                _CLI._baca_bench("contoh", "12\n" + waktu)
+
     def test_cmd_fmt_cek_file_rapi_dan_rapikan(self):
         with tempfile.TemporaryDirectory() as td:
             f = Path(td) / "rapi.mhd"
@@ -444,12 +502,12 @@ class TestGayaKertasV220(unittest.TestCase):
         """
         self.assertEqual(_run_interp(src).strip(), "true\n3 4 5 1 2 3")
 
-    def test_versi_220_dan_vscode_language_data_node(self):
-        self.assertEqual(__version__, "2.2.0")
+    def test_versi_230_dan_vscode_language_data_node(self):
+        self.assertEqual(__version__, "2.6.0")
         ext = ROOT / "vscode-mohede"
         pkg = json.loads((ext / "package.json").read_text(encoding="utf-8"))
-        self.assertEqual(pkg["version"], "2.2.0")
-        self.assertTrue((ext / "mohede-2.2.0.vsix").is_file())
+        self.assertEqual(pkg["version"], "2.6.0")
+        self.assertTrue((ext / "mohede-2.6.0.vsix").is_file())
 
         node = shutil.which("node")
         self.assertIsNotNone(node)

@@ -60,6 +60,7 @@ def _module_member_names():
     try:
         from .stdlib_ai import akal_members
         from .stdlib_data import berkas_members, db_members
+        from .lumbung import lumbung_members
         from .stdlib_extra import (http_client_members, json_members,
                                    kripto_members, regex_members,
                                    waktu_members)
@@ -70,6 +71,9 @@ def _module_member_names():
         members.update({
             "Akal": list(akal_members()),
             "AI": list(akal_members()),
+            "Inti": ["tombol", "bersihkan", "henti", "perintah"],
+            "Dunia3D": ["tampilkan", "simulasikan"],
+            "Lumbung": list(lumbung_members()),
             "Berkas": list(berkas_members()),
             "File": list(berkas_members()),
             "BasisData": ["buka", "open", "buat", "connect"],

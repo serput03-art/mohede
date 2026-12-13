@@ -1,0 +1,5 @@
+// Batasi tiga permintaan agar contoh berhenti sendiri.
+// Buka http://127.0.0.1:8080/ di browser.
+buat depan = Tampilan.dokumen("Mohede", "<h1>Yaahowu!</h1><p>Mohede 2.5</p>")
+buat rute = {"/": depan, "/tentang": Tampilan.dokumen("Tentang", "Layanan Mohede")}
+Layanan.sajikan(8080, rute, 3)

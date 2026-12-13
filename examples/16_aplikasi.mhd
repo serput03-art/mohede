@@ -1,0 +1,19 @@
+// Jalankan dari folder kerja yang boleh menyimpan hasil-demo.html.
+asinkron tugas hitung(nilai, jeda) {
+    tunggu Waktu.tidurAsinkron(jeda)
+    kembalikan nilai * nilai
+}
+
+buat pertama = hitung(7, 0.12)
+buat kedua = hitung(4, 0.01)
+tulis tunggu kedua
+tulis tunggu pertama
+
+buat contoh = [["sapaan", "halo teman"], ["bantuan", "tolong buka panduan"]]
+buat topik = Akal.klasifikasi("tolong panduan", contoh)
+tulis topik
+buat isi = "<h1>" + Tampilan.teksAman("Nia & Mohede") + "</h1><p>" + topik + "</p>"
+Berkas.tulisTeks("hasil-demo.html", Tampilan.dokumen("Demo Mohede", isi))
+buat baca = Berkas.bacaTeksAsinkron("hasil-demo.html")
+tulis panjang(tunggu baca)
+Jendela.pesan("Mohede", "Topik " + topik + ". Buka hasil-demo.html.")

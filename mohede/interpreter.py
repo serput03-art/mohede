@@ -716,6 +716,8 @@ class Interpreter:
     # ---------------------------------------------------------- reaktif & kekal
     def _after_var_change(self, found_env, name, value, node=None):
         self._trace("variabel", node, nama=name, nilai=value)
+        if not self._reactive and not self._persistent:
+            return
         key = (id(found_env), name)
         if key in self._persistent:
             self._persist_value(name, value, node)
@@ -981,6 +983,69 @@ class Interpreter:
         if join_error is not None:
             raise join_error
 
+    def _loop_bulat(self, node, env):
+        """Resolusi nama satu kali untuk blok datar yang hanya mengubah bilangan bulat."""
+        if (self.tracer is not None or self._reactive or self._persistent
+                or threading.active_count() != 1 or not node.body.statements):
+            return False
+        import operator
+        banding = {"<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge}
+        operasi = {"+=": operator.add, "-=": operator.sub, "*=": operator.mul,
+                   "=": lambda _, nilai: nilai}
+        aritmetika = {"+": operator.add, "-": operator.sub, "*": operator.mul, "%": operator.mod}
+        cond = node.condition
+        if not isinstance(cond, ast.Binary) or cond.op not in banding:
+            return False
+
+        def pemilik(var):
+            if not isinstance(var, ast.Var):
+                return None
+            scope = env
+            while scope is not None and var.name not in scope.vars:
+                scope = scope.parent
+            if scope is not None and type(scope.vars[var.name]) is int:
+                return scope
+            return None
+
+        def baca(expr):
+            if isinstance(expr, ast.Literal) and type(expr.value) is int:
+                return lambda: expr.value
+            if isinstance(expr, ast.Binary) and expr.op in aritmetika:
+                if expr.op == "%" and not (isinstance(expr.right, ast.Literal)
+                                           and type(expr.right.value) is int and expr.right.value > 0):
+                    return None
+                kiri, kanan = baca(expr.left), baca(expr.right)
+                if kiri and kanan:
+                    op = aritmetika[expr.op]
+                    return lambda: op(kiri(), kanan())
+                return None
+            scope = pemilik(expr)
+            if scope is not None:
+                return lambda: scope.vars[expr.name]
+            return None
+
+        kiri, kanan = baca(cond.left), baca(cond.right)
+        if not kiri or not kanan:
+            return False
+        langkah = []
+        for stmt in node.body.statements:
+            if not isinstance(stmt, ast.ExprStmt) or not isinstance(stmt.expr, ast.AssignExpr):
+                return False
+            expr = stmt.expr
+            scope = pemilik(expr.target)
+            operand = baca(expr.value)
+            if scope is None or operand is None or expr.op not in operasi:
+                return False
+            name = expr.target.name
+            if name in scope.consts or scope.var_types.get(name) not in (None, "bulat", "int"):
+                return False
+            langkah.append((scope.vars, name, operasi[expr.op], operand))
+        uji = banding[cond.op]
+        while uji(kiri(), kanan()):
+            for variables, name, op, operand in langkah:
+                variables[name] = op(variables[name], operand())
+        return True
+
     def exec_stmt(self, node, env):
         if isinstance(node, ast.LetDecl):
             value = None
@@ -1089,6 +1154,8 @@ class Interpreter:
                 else:
                     self.exec_stmt(node.else_branch, env)
         elif isinstance(node, ast.WhileStmt):
+            if self._loop_bulat(node, env):
+                return
             while truthy(self.eval_expr(node.condition, env)):
                 self._check_task_cancel(node)
                 self._trace("cabang", node, nilai=True)
@@ -1366,8 +1433,12 @@ class Interpreter:
                 return self.eval_expr(node.then_expr, env)
             return self.eval_expr(node.else_expr, env)
         if isinstance(node, ast.ClientBlock):
+            from .transpiler import UnsupportedFeature
             from .transpiler_js import transpile_js_block
-            return transpile_js_block(node.body)
+            try:
+                return transpile_js_block(node.body)
+            except UnsupportedFeature as err:
+                self.error(err.feature, err.node or node)
         if isinstance(node, ast.Binary):
             return self._eval_binary(node, env)
         if isinstance(node, ast.Unary):
@@ -1502,6 +1573,9 @@ class Interpreter:
 
     def _eval_binary(self, node, env):
         op = node.op
+        if op == "??":
+            left = self.eval_expr(node.left, env)
+            return self.eval_expr(node.right, env) if left is None else left
         if op == "&&":
             if not truthy(self.eval_expr(node.left, env)):
                 return False
@@ -2314,6 +2388,13 @@ class Interpreter:
                 ns_env.define(member_name, builtin, False)
             return Namespace(namespace_name, ns_env, "modul")
 
+        def khusus_inti(interp, args, node):
+            interp.error("Inti khusus target BIOS. Gunakan mohede inti sumber.mhd -o demo.img", node)
+
+        env.define("Inti", _module("Inti", {nama: (khusus_inti, 0, 0)
+                    for nama in ("tombol", "bersihkan", "henti")} | {"perintah": (khusus_inti, 2, 2)}), False)
+        from .lumbung import lumbung_members
+        env.define("Lumbung", _module("Lumbung", lumbung_members()), False)
         berkas = _module("Berkas", berkas_members())
         env.define("Berkas", berkas, False)
         env.define("File", berkas, False)
@@ -2342,6 +2423,8 @@ class Interpreter:
         env.define("Akal", akal, False)
         env.define("AI", akal, False)
 
+        from .stdlib_window import dunia_members
+        env.define("Dunia3D", _module("Dunia3D", dunia_members()), False)
         jendela = _module("Jendela", jendela_members())
         env.define("Jendela", jendela, False)
         env.define("Window", jendela, False)

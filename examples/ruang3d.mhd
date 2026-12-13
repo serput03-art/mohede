@@ -1,0 +1,199 @@
+// Renderer WebGL lokal. Satu HTML mandiri tanpa koneksi internet atau pustaka JS.
+tugas terbang(nama: teks, rute: daftar, laju: angka, sasaran: bulat, radius: angka) {
+    assert(panjang(rute) > 0 dan sasaran > 0 dan sasaran <= panjang(rute), "Sasaran di luar rute")
+    assert(laju > 0 dan laju <= 40 dan radius > 0, "Laju atau radius tidak valid")
+    buat jarak = 0
+    untuk setiap titik dari rute {
+        assert(panjang(titik) == 3, "Tiap titik berisi x, y dan jarak")
+        buat x: angka = titik[0]
+        buat y: angka = titik[1]
+        buat z: angka = titik[2]
+        assert(x >= -9 dan x <= 9 dan y >= 1.4 dan y <= 9, "Cincin di luar batas")
+        assert(z >= jarak + 3, "Jarak cincin terlalu dekat")
+        jarak = z
+    }
+    buat setelan = { lintasan: rute, laju: laju, sasaran: sasaran, radius: radius }
+    buat awal = r"""<!doctype html>
+<html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lintas Awan · Mohede</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#fff;font-family:system-ui,sans-serif;background:#12204b;overflow:hidden;touch-action:none;user-select:none}
+#sky,canvas,#veil{position:absolute;inset:0;width:100%;height:100%}
+#sky{background:radial-gradient(circle at 68% 37%,#fffaca 0 5vw,#ffbe78 5.2vw,transparent 19vw),linear-gradient(#223183,#9467ce 24%,#fb918c 39%,#ffce8c 48%,#395990 54%)}
+#veil{pointer-events:none;background:linear-gradient(0deg,#070d29c9,transparent 35%,transparent 79%,#080c3650)}
+header,footer{position:fixed;left:5vw;right:5vw;display:flex;justify-content:space-between;align-items:center;font:bold 12px monospace;letter-spacing:2px}
+header{top:5vh}footer{bottom:5vh;font-size:11px;letter-spacing:1px}b{color:#76ffec}
+#panel{position:absolute;left:6vw;bottom:14vh;max-width:420px;text-shadow:0 3px 24px #0a1449}
+h1{margin:8px 0 18px;font-size:clamp(42px,6vw,100px);font-style:italic;line-height:.86;letter-spacing:-.065em}
+p{margin:0 0 22px;line-height:1.5;font-size:15px;max-width:325px}
+button{border:0;border-radius:32px;background:#91ffe7;color:#121c43;padding:17px 27px;font-weight:800;cursor:pointer;letter-spacing:1px}
+button:hover{background:white}#score{font-size:18px;letter-spacing:0}
+#track{position:fixed;top:10vh;left:5vw;right:5vw;height:3px;background:#ffffff30}
+#progress{display:block;width:0;height:100%;background:#88ffef}
+#msg{position:absolute;top:21%;width:100%;text-align:center;font-weight:800;text-shadow:0 1px 6px #121942}
+@media(max-width:690px){#panel{bottom:13vh}header,footer{letter-spacing:0;font-size:10px}p{font-size:13px;max-width:225px}#score{font-size:15px}}
+</style>
+<div id="sky"></div><canvas></canvas><div id="veil"></div>
+<header><span>◢ &nbsp; MOHEDE &nbsp; / &nbsp; ARKADE 01</span><span id="score"></span></header>
+<div id="track"><i id="progress"></i></div><div id="msg"></div>
+<section id="panel"><b id="tag">01 &nbsp; / &nbsp; SELAT SENJA</b><h1 id="judul">LINTAS<br>AWAN</h1>
+<p id="info"></p><button id="mulai">TERBANG &nbsp; →</button></section>
+<footer><span>WASD · PANAH · GESER</span><span>P &nbsp; JEDA</span><span id="rekor"></span></footer>
+<script>
+"use strict";
+const cfg = """
+    buat akhir = r""";
+const el = id => document.getElementById(id);
+const canvas=document.querySelector("canvas"), gl=canvas.getContext("webgl",{alpha:true,antialias:true});
+if(!gl){el("info").textContent="Aktifkan WebGL untuk memainkan Lintas Awan.";el("mulai").hidden=true;throw Error("WebGL");}
+const program=gl.createProgram();
+function shader(type,code){
+  const s=gl.createShader(type); gl.shaderSource(s,code); gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+  gl.attachShader(program,s);
+}
+shader(gl.VERTEX_SHADER, "attribute vec3 pos,warna;uniform vec3 mata;uniform float aspek;varying vec3 c;void main(){vec3 p=pos-mata;float d=p.z;gl_Position=vec4(p.x*1.48/aspek,p.y*1.48+d*.075,d*1.001-.20,d);c=mix(warna,vec3(1.,.65,.62),smoothstep(14.,105.,d)*.91);}");
+shader(gl.FRAGMENT_SHADER,"precision mediump float; varying vec3 c;void main(){gl_FragColor=vec4(c,1.);}");
+gl.linkProgram(program);
+if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+gl.useProgram(program);gl.enable(gl.DEPTH_TEST);
+const buf=gl.createBuffer(),eye=gl.getUniformLocation(program,"mata"),ratio=gl.getUniformLocation(program,"aspek");
+gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+["pos","warna"].forEach((key,i)=>{const a=gl.getAttribLocation(program,key);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,24,12*i);});
+const pi=Math.PI, cos=Math.cos, sin=Math.sin, min=Math.min, max=Math.max;
+const grid=new Float32Array(250000);
+let count=0;
+function tri(a,b,c,k,f=1){
+  for(const p of [a,b,c]){
+    grid[count++]=p[0]; grid[count++]=p[1]; grid[count++]=p[2];
+    grid[count++]=k[0]*f;grid[count++]=k[1]*f;grid[count++]=k[2]*f;
+  }
+}
+function quad(a,b,c,d,k,f=1){tri(a,b,c,k,f);tri(c,d,a,k,f*.95);}
+const mint=[.33,1,.89],snow=[1,.96,.89],navy=[.09,.12,.31],rose=[1,.24,.38];
+function ring(cx,cy,cz,r){
+  const pt=(i,r,w)=>[cx+cos(i*pi/24)*r,cy+sin(i*pi/24)*r,cz+w];
+  for(let i=0;i<48;i++){
+    const a=pt(i,r,0),b=pt(i+1,r,0),c=pt(i+1,r+.22,0),d=pt(i,r+.22,0);
+    quad(a,b,c,d,i%12<2?snow:mint);
+    quad(a,b,pt(i+1,r,.45),pt(i,r,.45),[.12,.54,.66],.85+.2*sin(i*pi/24));
+    if(i%12===0)tri(d,pt(i,r+.50,0),pt(i+1,r+.22,0),snow);
+  }
+}
+function island(x,z,h,w){
+  const peak=[x+w*.14,h,z],cap=[x-w*.12,h*.71,z-w*.37];
+  const p=i=>[x+w*cos(i*pi/4),-.35,z+w*sin(i*pi/4)];
+  for(let i=0;i<8;i++){
+    const a=p(i),b=p(i+1);
+    tri(a,b,peak,[.26,.22,.49],.65+i%3*.21);
+    if(i>3)tri(a,b,cap,[.31,.39,.68],i%2?.78:.6);
+    const snowline=q=>q.map((v,j)=>v*.24+peak[j]*.76);
+    tri(snowline(a),snowline(b),[peak[0],h+.06,z], [.92,.68,.79],i%2?.93:.78);
+  }
+}
+function sea(){
+  const start=4*Math.floor((z-8)/4);
+  const p=(i,j)=>[i*4,.18*sin(i*7+j*.4+time)+.12*cos(i-j*1.1),j];
+  for(let j=start;j<start+108;j+=4)for(let i=-16;i<16;i++){
+    const glow=max(0,1-Math.abs(4*i-(j-z)*.37)/7);
+    const col=[.12+.62*glow,.37+.26*glow,.63+.06*glow];
+    quad(p(i,j),p(i+1,j),p(i+1,j+4),p(i,j+4),col,.83+.18*sin(i*4+j*2));
+  }
+  for(let i=Math.floor(z/12);i<z/12+10;i++)for(const s of [-1,1]){
+    const h=7+6*sin(i*22.5+s), w=4+2*cos(i*7);
+    island(s*(15+w+5*cos(i*42+s)),i*12+7,h,w);
+    island(s*(34+8*cos(i)),i*12+13,14+9*cos(i*14+s),10);
+  }
+}
+function plane(){
+  const roll=-vx*.065, aim=vy*.06;
+  const p=(u,v,d)=>[x+u*cos(roll)-v*sin(roll),y+u*sin(roll)+v*cos(roll)+d*aim,z+d];
+  const nose=p(0,0,1.55),tail=p(0,-.08,-1.05),spine=p(0,.21,.2);
+  for(const s of [-1,1]){
+    const tip=p(s*1.56,0,-.84),root=p(s*.24,-.05,-.63),fin=p(.28*s,.6,-1.05);
+    tri(nose,tip,spine,s>0?snow:[.64,.74,.94]);tri(spine,tip,root,navy);
+    tri(p(.38*s,.1,.63),p(1.4*s,.08,-.74),p(.93*s,.1,-.48),rose);
+    tri(nose,spine,root,s>0?mint:[.12,.53,.78]);tri(spine,root,tail,snow);
+    tri(tail,fin,p(s*.25,.12,-.21),rose);
+    tri(root,tail,p(s*.11,-.07,-1.65-.2*sin(time*25)),mint);
+    tri(tip,p(s*1.43,0,-.77),p(s*1.56,0,-2.4),[.75,.84,1]);
+  }
+}
+function draw(){
+  const scale=min(devicePixelRatio||1,1.8), w=Math.floor(innerWidth*scale),h=Math.floor(innerHeight*scale);
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);}
+  count=0; sea();
+  for(let i=next;i<min(next+12,N) && cfg.lintasan[i][2]<z+95;i++) ring(...cfg.lintasan[i],cfg.radius);
+  plane();gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.uniform3f(eye,x*.8,y+1.57,z-6);gl.uniform1f(ratio,w/h);
+  gl.bufferData(gl.ARRAY_BUFFER,grid.subarray(0,count),gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,count/6);
+}
+let x=0,y=4,z=0,vx=0,vy=0,time=0,points=0,next=0,last=0,flash=0,best=0,mode="siap",pointer=null;
+const keys=new Set(),N=cfg.lintasan.length;
+try{best=Number(localStorage.getItem("mohede.lintas.v1"))||0;}catch{}
+function hud(){
+  el("score").textContent=points+" / "+N+"   ◯";
+  el("rekor").textContent="REKOR  "+best;
+  el("progress").style.width=(next*100/N)+"%";
+}
+function start(){
+  keys.clear();pointer=null;
+  if(mode!=="jeda"){x=z=vx=vy=points=next=0;y=4;hud();}
+  mode="main";el("panel").hidden=true;el("msg").textContent="";
+}
+function pause(){
+  if(mode==="jeda"){start();return;}
+  if(mode!=="main")return;
+  mode="jeda";el("panel").hidden=false;el("judul").textContent="JEDA";
+  el("info").textContent="Penerbangan ditahan.";el("mulai").textContent="LANJUT";
+}
+function finish(){
+  mode="akhir";best=max(best,points);hud();
+  try{localStorage.setItem("mohede.lintas.v1",best);}catch{}
+  el("panel").hidden=false;el("judul").textContent=points>=cfg.sasaran?"BERHASIL":"COBA LAGI";
+  el("info").textContent="Kamu melewati "+points+" dari "+N+" cincin. Target "+cfg.sasaran+".";
+  el("mulai").textContent="ULANGI RUTE";
+}
+el("info").textContent="Lewati "+cfg.sasaran+" dari "+N+" cincin di atas laut sebelum matahari terbenam.";
+el("mulai").onclick=start;
+onkeydown=e=>{
+  if(e.code.startsWith("Arrow")||e.code==="Space")e.preventDefault();
+  if(!e.repeat && e.code==="KeyP")pause();
+  if(!e.repeat && e.code==="Space" && mode!=="main")start();
+  keys.add(e.code);
+};
+onkeyup=e=>keys.delete(e.code);
+onblur=()=>{keys.clear();pointer=null;if(mode==="main")pause();};
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);pointer=[e.clientX,e.clientY,x,y];};
+canvas.onpointermove=e=>{if(pointer){pointer[4]=e.clientX;pointer[5]=e.clientY;}};
+canvas.onpointerup=canvas.onpointercancel=()=>pointer=null;
+function update(dt){
+  if(mode!=="main")return;
+  const k=(a,b)=>Number(keys.has(a)||keys.has(b));
+  const clamp=v=>min(1,max(-1,v));
+  let dx=k("KeyD","ArrowRight")-k("KeyA","ArrowLeft"),dy=k("KeyW","ArrowUp")-k("KeyS","ArrowDown");
+  if(pointer && pointer.length>4){
+    dx=clamp(pointer[2]+(pointer[4]-pointer[0])*18/innerWidth-x);
+    dy=clamp(pointer[3]-(pointer[5]-pointer[1])*12/innerHeight-y);
+  }
+  const drag=1-Math.exp(-9*dt);
+  vx+=(dx*9-vx)*drag;vy+=(dy*7-vy)*drag;
+  x=max(-9,min(9,x+vx*dt));y=max(1.4,min(9,y+vy*dt));
+  z+=dt*(cfg.laju+4*next/N);
+  const [a,b,d]=cfg.lintasan[next];
+  if(z>=d){
+    const ok=Math.hypot(a-x,b-y)<=cfg.radius;
+    if(ok)points++;
+    next++;hud();el("msg").textContent=ok?"+1":"Terlewat";flash=time+.5;
+    if(next===N)finish();
+  }
+}
+function frame(t){
+  const dt=min(.05,(t-last)/1000);last=t;time+=dt;
+  if(time>flash)el("msg").textContent="";
+  update(dt);draw();requestAnimationFrame(frame);
+}
+hud();draw();requestAnimationFrame(frame);
+</script></html>"""
+    Berkas.tulis(nama, awal + JSON.teks(setelan) + akhir)
+}

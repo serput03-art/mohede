@@ -1,0 +1,6 @@
+// Lumbung menyimpan teks UTF-8 di berkas sendiri, tanpa server dan SQLite.
+buat lokasi = "permainan.lmb"
+buat skor = int(Lumbung.baca(lokasi, "skor") ?? "0")
+Lumbung.simpan(lokasi, "skor", teks(skor + 10))
+tulis "Skor tersimpan", Lumbung.baca(lokasi, "skor")
+tulis "Jumlah kunci", Lumbung.jumlah(lokasi)

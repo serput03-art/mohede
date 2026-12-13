@@ -1,0 +1,18 @@
+// Target khusus "mohede inti". Uji citra .img di emulator BIOS x86.
+Inti.bersihkan()
+tulis "Mohede / Inti 01"
+tulis "h bantuan   c bersihkan   q berhenti"
+selama benar {
+    buat tombol = Inti.tombol()
+    jika tombol == "h" {
+        tulis "Ya'ahowu! Tekan c untuk layar baru, q untuk berhenti."
+    }
+    jika tombol == "c" {
+        Inti.bersihkan()
+        tulis "Mohede / Tekan h untuk bantuan"
+    }
+    jika tombol == "q" {
+        tulis "Sampai jumpa."
+        Inti.henti()
+    }
+}

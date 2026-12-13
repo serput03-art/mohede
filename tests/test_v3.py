@@ -405,7 +405,7 @@ class TestEkstensiV3(unittest.TestCase):
         ext = ROOT / "vscode-mohede"
         pkg = json.loads((ext / "package.json").read_text(
             encoding="utf-8"))
-        self.assertEqual(pkg["version"], "2.2.0")
+        self.assertEqual(pkg["version"], "2.6.0")
         self.assertEqual(pkg["displayName"], "Mohede")
         self.assertEqual(pkg["contributes"]["languages"][0]["extensions"], [".mhd"])
         self.assertEqual(pkg["main"], "./extension.js")
@@ -414,7 +414,7 @@ class TestEkstensiV3(unittest.TestCase):
         self.assertTrue((ext / "CHANGELOG.md").is_file())
         self.assertTrue((ext / "images" / "mohede-icon.png").is_file())
         self.assertTrue((ext / "images" / "mohede-icon.svg").is_file())
-        self.assertTrue((ext / "mohede-2.2.0.vsix").is_file())
+        self.assertTrue((ext / "mohede-2.6.0.vsix").is_file())
         self.assertTrue((ROOT / "releases" / "nusascript-4.2.0-mohede-update.vsix").is_file())
         self.assertTrue((ext / "images" / "mohede-file-dark.svg").is_file())
         self.assertTrue((ext / "images" / "mohede-file-light.svg").is_file())
@@ -449,7 +449,7 @@ class TestEkstensiV3(unittest.TestCase):
                        "mohede.py build", "mohede.py dev", "Layanan", "Tampilan",
                        "BasisData", "Permainan", "status", "efek", "dengar",
                        "ambilJSON", "panggungGulir", "akordeonPita",
-                       "mohede-2.2.0.vsix"):
+                       "mohede-2.6.0.vsix"):
             self.assertIn(needle, readme)
 
         changelog = (ext / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -483,6 +483,21 @@ class TestEkstensiV3(unittest.TestCase):
             // 1. Kata kunci & builtin Bahasa Indonesia v3-v4
             const general = ld.getCompletions(doc, "bu");
             const labels = new Set(general.map(i => i.label));
+            for (const [mod, method] of [["Lumbung","simpan"], ["Inti","tombol"],
+                ["Lumbung","transaksi"], ["Lumbung","awalan"], ["Inti","perintah"],
+                ["Tampilan","dokumen"], ["Tampilan","teksAman"], ["Dunia3D","tampilkan"], ["Dunia3D","simulasikan"],
+                ["Tampilan","elemen"], ["Tampilan","tautan"], ["Tampilan","gambar"], ["Layanan","sajikan"], ["Jendela","pesan"], ["Akal","klasifikasi"]]) {
+              assert(labels.has(mod));
+              assert(ld.getCompletions("",mod + ".").some(i => i.label === method));
+            }
+            assert.deepStrictEqual(ld.analyzeDiagnostics('Lumbung.simpan("p", "x", "42")\nInti.henti()'), []);
+            assert.deepStrictEqual(ld.analyzeDiagnostics('Lumbung.transaksi("demo", [])\nDunia3D.tampilkan("Tes", 1, 9, 3)\nDunia3D.simulasikan(1, 9, 3)\nAkal.klasifikasi("a", [["b", "a"]])\nInti.perintah("hai", "Hai")\nLayanan.sajikan(0, {"/": "hai"}, 1)'), []);
+            assert(labels.has("jikaKosong"));
+            assert(!ld.RESERVED_VAR_NAMES.has("jikaKosong"));
+            assert.deepStrictEqual(ld.analyzeDiagnostics(
+              'buat a = kosong jikaKosong 0\nbuat b = a ?? 1'), []);
+            assert(ld.analyzeDiagnostics('buat a = kosong ?? hilang')
+              .some(d => d.message.includes("hilang")));
             for (const kw of [
               "buat", "tetap", "tugas", "tampilan", "klien",
               "ulangi", "untuk setiap", "coba", "tangkap",

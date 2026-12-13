@@ -1,0 +1,4 @@
+// Tombol kiri dan kanan memutar kamera. Spasi melontarkan bola pertama.
+// Gunakan 0 sebagai argumen terakhir untuk bermain sampai tombol Esc ditekan.
+buat bingkai = Dunia3D.tampilkan("Mohede / Gravitasi", 32, 9.81, 240)
+tulis bingkai

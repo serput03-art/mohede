@@ -71,7 +71,7 @@ class TestNativeCliDanJalanKode(unittest.TestCase):
 
         v = self._run_native("versi", "--tanpa-python")
         self.assertEqual(v.returncode, 0, v.stderr)
-        self.assertIn("Mohede 2.2.0", v.stdout)
+        self.assertIn("Mohede 2.6.0", v.stdout)
         self.assertIn("Native Standalone C++23", v.stdout)
 
         h = self._run_native("bantuan", "--tanpa-python")
@@ -411,6 +411,18 @@ class TestNativeCliDanJalanKode(unittest.TestCase):
             self.assertNotEqual(proc.returncode, 0, "Standalone mohede.exe harus menolak tanpa mohede.py resmi")
             self.assertFalse(marker.exists(), "CWE-426: mohede.exe mengeksekusi mohede.py dari CWD!")
 
+    def test_nilai_cadangan_dan_angka_melimpah(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "cek.mhd"
+            for expr, valid in [('kosong ?? 3', True), ('kosong jikaKosong "x"', False)]:
+                src.write_text("buat x: bulat = " + expr, encoding="utf-8")
+                res = self._run_native("check", "--ketat", "--tanpa-python", str(src))
+                self.assertEqual(res.returncode == 0, valid, res.stdout + res.stderr)
+            src.write_text("tulis 1e999", encoding="utf-8")
+            res = self._run_native("run", "--tanpa-python", str(src))
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("Error Leksikal", res.stdout + res.stderr)
+
     # 9. Matriks paritas penuh 3-mesin: Python interpreter == C++ VM == C++ build .exe
     def test_matriks_paritas_vm_build_dan_python(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -423,6 +435,13 @@ class TestNativeCliDanJalanKode(unittest.TestCase):
             missing_f = base / "tidak_ada_sama_sekali.txt"
 
             code = f'''
+buat jumlahPanggilan = 0
+tulis [], [1, 2]
+tulis jumlahPanggilan++ jikaKosong jumlahPanggilan++
+tulis jumlahPanggilan, kosong ?? kosong jikaKosong 99
+tulis 0 atau 7, 1 dan 2, [] dan 5, salah ?? benar, "" ?? "x"
+tulis 7 ?? (1 / 0), 1 atau (1 / 0), 0 dan (1 / 0)
+
 // 1. Block-scope shadowing
 buat x = 10
 jika benar {{

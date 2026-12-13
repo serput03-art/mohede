@@ -49,6 +49,12 @@ function __mhdLen(x) {
   if (typeof x === 'object') return Object.keys(x).length;
   return 0;
 }
+function __mhdLogika(x) {
+  if (Array.isArray(x)) return x.length !== 0;
+  if (x && typeof x === 'object' && Object.getPrototypeOf(x) === Object.prototype)
+    return Object.keys(x).length !== 0;
+  return !!x;
+}
 function __mhdIn(item, wadah) {
   if (wadah == null) return false;
   if (Array.isArray(wadah) || typeof wadah === 'string') return wadah.indexOf(item) !== -1;
@@ -150,7 +156,7 @@ class _JSEmitter:
             body = self.emit_block_body(node, indent + 2)
             return f"{pad}{{\n{body}\n{pad}}}"
         if isinstance(node, ast.IfStmt):
-            cond = self.emit_expr(node.condition)
+            cond = f"__mhdLogika({self.emit_expr(node.condition)})"
             then_s = self.emit_block_body(node.then_block, indent + 2)
             out = f"{pad}if ({cond}) {{\n{then_s}\n{pad}}}"
             if node.else_branch is not None:
@@ -162,7 +168,7 @@ class _JSEmitter:
                     out += f" else {{\n{else_s}\n{pad}}}"
             return out
         if isinstance(node, ast.WhileStmt):
-            cond = self.emit_expr(node.condition)
+            cond = f"__mhdLogika({self.emit_expr(node.condition)})"
             body = self.emit_block_body(node.body, indent + 2)
             return f"{pad}while ({cond}) {{\n{body}\n{pad}}}"
         if isinstance(node, ast.RepeatStmt):
@@ -205,7 +211,7 @@ class _JSEmitter:
                 init = self.emit_stmt(node.init, 0).rstrip(";")
             elif isinstance(node.init, ast.ExprStmt):
                 init = self.emit_expr(node.init.expr)
-            cond = self.emit_expr(node.condition) if node.condition else ""
+            cond = f"__mhdLogika({self.emit_expr(node.condition)})" if node.condition else ""
             step = self.emit_expr(node.step) if node.step else ""
             body = self.emit_block_body(node.body, indent + 2)
             return f"{pad}for ({init}; {cond}; {step}) {{\n{body}\n{pad}}}"
@@ -269,13 +275,15 @@ class _JSEmitter:
             return "{" + ", ".join(items) + "}"
         if isinstance(node, ast.Ternary):
             return (
-                f"(({self.emit_expr(node.condition)}) ? "
+                f"(__mhdLogika({self.emit_expr(node.condition)}) ? "
                 f"({self.emit_expr(node.then_expr)}) : "
                 f"({self.emit_expr(node.else_expr)}))"
             )
         if isinstance(node, ast.Binary):
             left = self.emit_expr(node.left)
             right = self.emit_expr(node.right)
+            if node.op in ("&&", "||"):
+                return f"(__mhdLogika({left}) {node.op} __mhdLogika({right}))"
             if node.op == "in":
                 return f"__mhdIn({left}, {right})"
             if node.op == "==":
@@ -284,6 +292,8 @@ class _JSEmitter:
                 return f"({left} !== {right})"
             return f"({left} {node.op} {right})"
         if isinstance(node, ast.Unary):
+            if node.op == "!":
+                return f"(!__mhdLogika({self.emit_expr(node.operand)}))"
             return f"({node.op}{self.emit_expr(node.operand)})"
         if isinstance(node, ast.AssignExpr):
             return f"({self.emit_expr(node.target)} {node.op} {self.emit_expr(node.value)})"
@@ -291,6 +301,11 @@ class _JSEmitter:
             t = self.emit_expr(node.target)
             return f"({node.op}{t})" if node.prefix else f"({t}{node.op})"
         if isinstance(node, ast.Call):
+            if (isinstance(node.callee, ast.Dot) and isinstance(node.callee.obj, ast.Var)
+                    and (node.callee.obj.name in ("Lumbung", "Inti", "Dunia3D", "Akal", "Jendela", "Tampilan")
+                         or (node.callee.obj.name == "Layanan" and node.callee.name == "sajikan"))):
+                from .transpiler import UnsupportedFeature
+                raise UnsupportedFeature(f"{node.callee.obj.name} tidak tersedia di blok klien", node)
             if isinstance(node.callee, ast.Var):
                 name = node.callee.name
                 if name == "lower" and len(node.args) == 1:
@@ -338,7 +353,7 @@ class _JSEmitter:
                 decls = " ".join(f"const {b} = {subj};" for b in dict.fromkeys(binds))
                 cond = pat_cond
                 if arm.guard is not None:
-                    g = self.emit_expr(arm.guard)
+                    g = f"__mhdLogika({self.emit_expr(arm.guard)})"
                     cond = g if pat_cond == "true" else f"({pat_cond} && ({g}))"
                 if not arm.body_is_block:
                     ret_part = f"return {self.emit_expr(arm.body)};"

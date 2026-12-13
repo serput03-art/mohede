@@ -1,0 +1,11 @@
+// Semua perubahan berlaku bersama. Syarat gagal membatalkan seluruh transaksi.
+buat buku = "demo-transfer.lmb"
+Lumbung.transaksi(buku, [["simpan", "akun/nia", "100"], ["simpan", "akun/edi", "0"]])
+buat berhasil = Lumbung.transaksi(buku, [
+    ["cocok", "akun/nia", "100"],
+    ["simpan", "akun/nia", "80"],
+    ["simpan", "akun/edi", "20"]
+])
+tulis berhasil
+tulis panjang(Lumbung.awalan(buku, "akun/"))
+tulis Lumbung.baca(buku, "akun/nia"), Lumbung.baca(buku, "akun/edi")

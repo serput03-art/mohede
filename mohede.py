@@ -16,6 +16,7 @@ import contextlib
 import dataclasses
 import hashlib
 import io
+import math
 import os
 import re
 import shutil
@@ -40,7 +41,7 @@ from mohede.transpiler import (                   # noqa: E402
 
 
 _SUBCOMMANDS = {
-    "run", "dev", "repl", "check", "version", "build", "bench",
+    "run", "dev", "repl", "check", "version", "build", "bench", "inti", "kernel",
     "init", "fmt", "rapikan", "uji", "paket", "rekam", "putar",
     "tambah", "lepas", "lsp",
 }
@@ -673,14 +674,28 @@ def _time_python(code):
     return time.perf_counter() - started, out.getvalue().strip()
 
 
-def _time_native(source, enable_unbox=True):
-    wrapped = (
-        "buat __t0 = Waktu.ms()\n"
-        + source
-        + "\nbuat __dt = (Waktu.ms() - __t0) / 1000.0\n"
-        + 'cetak("__MHD_ELAPSED__:" + teks(__dt))\n'
-        + 'cetak("__MHD_MEM__:" + teks(memoriMB()))\n'
-    )
+def _cek_hasil_bench(nama, *hasil):
+    if not hasil or not hasil[0] or len(set(hasil)) != 1:
+        raise RuntimeError(f"Hasil {nama} berbeda: {', '.join(hasil)}")
+
+
+def _baca_bench(nama, data):
+    try:
+        nilai, waktu = data.splitlines()
+        detik = float(waktu)
+        if not nilai or not math.isfinite(detik) or detik <= 0:
+            raise ValueError
+    except ValueError:
+        raise RuntimeError(f"Hasil atau waktu {nama} tidak valid") from None
+    return detik, nilai
+
+
+def _time_native(beban, enable_unbox=True):
+    """Kompilasi sekali per mode. Setiap beban mencetak satu hasil dan diukur terpisah."""
+    wrapped = "".join(
+        f"buat awal{i} = Waktu.ms()\n{source}\ncetak((Waktu.ms() - awal{i}) / 1000.0)\n"
+        for i, source in enumerate(beban.values())
+    ) + "cetak(memoriMB())\n"
     program = _parse(wrapped, "<bench-native>")
     cpp_code = transpile_program(program, enable_unbox=enable_unbox)
     benchdir = Path(tempfile.mkdtemp(
@@ -690,36 +705,26 @@ def _time_native(source, enable_unbox=True):
             else "bench_native"
         exe_path = benchdir / exe_name
         compiler, compile_seconds = _compile_cpp_code(cpp_code, exe_path)
-        started = time.perf_counter()
         proc = subprocess.run([str(exe_path)], capture_output=True,
                               text=True, encoding="utf-8",
                               errors="replace")
-        wall = time.perf_counter() - started
     finally:
         _cleanup_build_dir(benchdir)
 
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.strip() or "binary native gagal")
     lines = proc.stdout.strip().splitlines()
-    elapsed = wall
-    memory_mb = 0.0
-    kept = []
-    for line in lines:
-        if line.startswith("__MHD_ELAPSED__:"):
-            try:
-                elapsed = max(float(line.split(":", 1)[1]), 1e-6)
-            except ValueError:
-                pass
-        elif line.startswith("__MHD_MEM__:"):
-            try:
-                memory_mb = float(line.split(":", 1)[1])
-            except ValueError:
-                pass
-        else:
-            kept.append(line)
-    return elapsed, "\n".join(kept).strip(), compiler, \
-        compile_seconds, memory_mb
-
+    if len(lines) != 2 * len(beban) + 1:
+        raise RuntimeError("Jumlah hasil benchmark native tidak sesuai")
+    try:
+        memori = float(lines[-1])
+        if not math.isfinite(memori) or memori < 0:
+            raise ValueError
+    except ValueError:
+        raise RuntimeError("Data memori benchmark tidak valid") from None
+    hasil = {nama: _baca_bench(nama, "\n".join(lines[2 * i:2 * i + 2]))
+             for i, nama in enumerate(beban)}
+    return hasil, compiler, compile_seconds, memori
 
 
 def _bench_parallel_source(jobs, work_n):
@@ -739,7 +744,7 @@ def _bench_parallel_source(jobs, work_n):
     )
 
 
-def _bench_strict_unboxed_source(lcg_n, fib_n):
+def _bench_lcg_source(lcg_n):
     return (
         "tugas lcgKetat(batas: bulat): bulat {\n"
         "    buat acc: bulat = 1\n"
@@ -750,52 +755,35 @@ def _bench_strict_unboxed_source(lcg_n, fib_n):
         "    }\n"
         "    kembalikan acc\n"
         "}\n"
+        f"cetak(lcgKetat({int(lcg_n)}))\n"
+    )
+
+
+def _bench_fib_ketat_source(fib_n):
+    return (
         "tugas fibKetat(n: bulat): bulat {\n"
         "    jika n < 2 { kembalikan n }\n"
         "    kembalikan fibKetat(n - 1) + fibKetat(n - 2)\n"
         "}\n"
-        "buat __s0 = Waktu.ms()\n"
-        f"buat __r_lcg = lcgKetat({int(lcg_n)})\n"
-        "buat __dt_lcg = (Waktu.ms() - __s0) / 1000.0\n"
-        "buat __s1 = Waktu.ms()\n"
-        f"buat __r_fib = fibKetat({int(fib_n)})\n"
-        "buat __dt_fib = (Waktu.ms() - __s1) / 1000.0\n"
-        'cetak("__LCG_T__:" + teks(__dt_lcg))\n'
-        'cetak("__LCG_V__:" + teks(__r_lcg))\n'
-        'cetak("__FIB_T__:" + teks(__dt_fib))\n'
-        'cetak("__FIB_V__:" + teks(__r_fib))\n'
+        f"cetak(fibKetat({int(fib_n)}))\n"
     )
 
 
-def _run_native_strict_pair(lcg_n, fib_n, enable_unbox=True):
-    src = _bench_strict_unboxed_source(lcg_n, fib_n)
-    _tot, raw, compiler, compile_s, _mem = _time_native(
-        src, enable_unbox=enable_unbox)
-    vals = {}
-    for line in raw.splitlines():
-        if ":" in line:
-            k, v = line.split(":", 1)
-            vals[k] = v.strip()
-    t_lcg = max(float(vals.get("__LCG_T__", "1e-6")), 1e-6)
-    v_lcg = vals.get("__LCG_V__", "")
-    t_fib = max(float(vals.get("__FIB_T__", "1e-6")), 1e-6)
-    v_fib = vals.get("__FIB_V__", "")
-    return t_lcg, v_lcg, t_fib, v_fib, compiler, compile_s
-
-
 def cmd_bench(args):
+    if getattr(args, "lintas", False):
+        from mohede.lintas import ukur
+        return ukur(args.cepat)
     cepat = getattr(args, "cepat", False)
     if cepat:
         loop_small, fib_small = 200_000, 20
         loop_native, fib_native = 10_000_000, 30
-        par_jobs, par_work_py, par_work_nat = 8, 120_000, 1_500_000
-        lcg_py_n, lcg_nat_n, fib_typed_n = 1_000_000, 25_000_000, 33
+        par_jobs, par_work = 8, 1_500_000
+        lcg_n, fib_typed_n = 25_000_000, 33
     else:
         loop_small, fib_small = 1_000_000, 24
         loop_native, fib_native = 100_000_000, 35
-        par_jobs, par_work_py, par_work_nat = 8, 500_000, 10_000_000
-        lcg_py_n, lcg_nat_n, fib_typed_n = 3_000_000, 100_000_000, 36
-
+        par_jobs, par_work = 8, 10_000_000
+        lcg_n, fib_typed_n = 100_000_000, 36
 
     print("=" * 68)
     print(f"Benchmark Mohede {__version__} vs Python 3 — Loop, Fib, Multi-Core & Unboxed")
@@ -819,7 +807,7 @@ def cmd_bench(args):
         "def kerja(benih):\n"
         "    total = 0\n"
         "    i = 0\n"
-        f"    while i < {par_work_py}:\n"
+        f"    while i < {par_work}:\n"
         "        total += ((i + benih) * 31) % 997\n"
         "        i += 1\n"
         "    return total\n"
@@ -841,7 +829,7 @@ def cmd_bench(args):
     t_py_fib, out_p2 = _time_python(py_fib)
     print(f"  Python 3 (setara)    : {t_py_fib:.3f} dtk [hasil: {out_p2}]")
 
-    print(f"[3. Multi-Core Thread] {par_jobs}x {par_work_py:,} iterasi (Python terhambat GIL)")
+    print(f"[3. Multi-Core Thread] {par_jobs}x {par_work:,} iterasi (Python ThreadPoolExecutor)")
     t_py_par, out_pp = _time_python(py_par)
     print(f"  Python 3 Threads     : {t_py_par:.3f} dtk [hasil: {out_pp}]")
 
@@ -851,16 +839,22 @@ def cmd_bench(args):
               "di PATH (pasang g++/clang++ untuk hasil native).")
         return 0
     try:
-        t_nat_loop, out_n, compiler, compile_s, mem_native = _time_native(
-            _bench_loop_source(loop_native), enable_unbox=False)
-        t_nat_fib, out_n2, _c2, compile_s2, _mem2 = _time_native(
-            _bench_fib_source(fib_native), enable_unbox=False)
-        t_nat_par, out_np, _c3, compile_s3, _mem3 = _time_native(
-            _bench_parallel_source(par_jobs, par_work_nat), enable_unbox=True)
-        t_lcg_box, v_lcg_box, t_fib_box, v_fib_box, _c4, cs_box = \
-            _run_native_strict_pair(lcg_nat_n, fib_typed_n, enable_unbox=False)
-        t_lcg_unb, v_lcg_unb, t_fib_unb, v_fib_unb, _c5, cs_unb = \
-            _run_native_strict_pair(lcg_nat_n, fib_typed_n, enable_unbox=True)
+        ketat = {"LCG": _bench_lcg_source(lcg_n), "Fib ketat": _bench_fib_ketat_source(fib_typed_n)}
+        boxed, compiler, cs_box, mem_box = _time_native({
+            "loop": _bench_loop_source(loop_native),
+            "Fib": _bench_fib_source(fib_native), **ketat,
+        }, enable_unbox=False)
+        unboxed, _, cs_unb, mem_unb = _time_native({
+            "paralel": _bench_parallel_source(par_jobs, par_work), **ketat,
+        }, enable_unbox=True)
+        mem_native = max(mem_box, mem_unb)
+        t_nat_loop, out_n = boxed["loop"]
+        t_nat_fib, out_n2 = boxed["Fib"]
+        t_nat_par, out_np = unboxed["paralel"]
+        t_lcg_box, v_lcg_box = boxed["LCG"]
+        t_fib_box, v_fib_box = boxed["Fib ketat"]
+        t_lcg_unb, v_lcg_unb = unboxed["LCG"]
+        t_fib_unb, v_fib_unb = unboxed["Fib ketat"]
     except (UnsupportedFeature, RuntimeError) as err:
         print(f"Native C++23           : gagal ({err})")
         return 1
@@ -868,7 +862,7 @@ def cmd_bench(args):
     py_lcg = (
         "acc = 1\n"
         "i = 0\n"
-        f"while i < {lcg_py_n}:\n"
+        f"while i < {lcg_n}:\n"
         "    acc = (acc * 31 + i) % 1000000007\n"
         "    i += 1\n"
         "print(acc)\n")
@@ -880,20 +874,35 @@ def cmd_bench(args):
     t_py_fib_t, v_py_fib_t = _time_python(py_fib_typed)
 
 
-    cxx = Path(compiler).name
+    try:
+        _cek_hasil_bench("loop interpreter", out_i, out_p)
+        _cek_hasil_bench("Fib interpreter", out_i2, out_p2)
+        _cek_hasil_bench("loop native", out_n, str(loop_native * (loop_native - 1) // 2))
+        a, b = 0, 1
+        for _ in range(fib_native):
+            a, b = b, a + b
+        _cek_hasil_bench("Fib native", out_n2, str(a))
+        _cek_hasil_bench("paralel", out_pp, out_np)
+        _cek_hasil_bench("LCG", v_py_lcg, v_lcg_box, v_lcg_unb)
+        _cek_hasil_bench("Fib ketat", v_py_fib_t, v_fib_box, v_fib_unb)
+    except RuntimeError as err:
+        print(f"Verifikasi gagal: {err}")
+        return 1
 
+    cxx = Path(compiler).name
+    print(f"Verifikasi hasil lulus. Kompilasi mode Nilai {cs_box:.1f} dtk, Unboxed {cs_unb:.1f} dtk.")
     print(f"[1. Loop Native C++23] {loop_native:,} iterasi ({cxx} -O3 "
           f"-march=native -flto): "
-          f"{t_nat_loop:.3f} dtk [hasil: {out_n}] (kompilasi {compile_s:.1f} dtk)")
+          f"{t_nat_loop:.3f} dtk [hasil: {out_n}]")
     print(f"[2. Fib Native C++23] fib({fib_native}) ({cxx} -O3 "
           f"-march=native -flto): "
-          f"{t_nat_fib:.3f} dtk [hasil: {out_n2}] (kompilasi {compile_s2:.1f} dtk)")
-    print(f"[3. Paralel Native C++23] {par_jobs}x {par_work_nat:,} iterasi bebas GIL ({cxx} -O3): "
-          f"{t_nat_par:.3f} dtk [hasil: {out_np}] (kompilasi {compile_s3:.1f} dtk)")
+          f"{t_nat_fib:.3f} dtk [hasil: {out_n2}]")
+    print(f"[3. Paralel Native C++23] {par_jobs}x {par_work:,} iterasi bebas GIL ({cxx} -O3): "
+          f"{t_nat_par:.3f} dtk [hasil: {out_np}]")
     print(f"[4. Mode Ketat Unboxed C++23 vs Python 3] — non-collapsible LCG & fib({fib_typed_n}): bulat")
-    print(f"  4a. LCG Python 3      ({lcg_py_n:,} iter)  : {t_py_lcg:.3f} dtk [hasil: {v_py_lcg}]")
-    print(f"  4a. LCG Native Nilai  ({lcg_nat_n:,} iter) : {t_lcg_box:.3f} dtk [hasil: {v_lcg_box}] (kompilasi {cs_box:.1f} dtk)")
-    print(f"  4a. LCG Native Unboxed({lcg_nat_n:,} iter) : {t_lcg_unb:.3f} dtk [hasil: {v_lcg_unb}] (kompilasi {cs_unb:.1f} dtk)")
+    print(f"  4a. LCG Python 3      ({lcg_n:,} iter)  : {t_py_lcg:.3f} dtk [hasil: {v_py_lcg}]")
+    print(f"  4a. LCG Native Nilai  ({lcg_n:,} iter) : {t_lcg_box:.3f} dtk [hasil: {v_lcg_box}]")
+    print(f"  4a. LCG Native Unboxed({lcg_n:,} iter) : {t_lcg_unb:.3f} dtk [hasil: {v_lcg_unb}]")
     print(f"  4b. Fib Python 3      (fib({fib_typed_n}))         : {t_py_fib_t:.3f} dtk [hasil: {v_py_fib_t}]")
     print(f"  4b. Fib Native Nilai  (fib({fib_typed_n}))         : {t_fib_box:.3f} dtk [hasil: {v_fib_box}]")
     print(f"  4b. Fib Native Unboxed(fib({fib_typed_n}): bulat)  : {t_fib_unb:.3f} dtk [hasil: {v_fib_unb}]")
@@ -901,7 +910,7 @@ def cmd_bench(args):
 
     print(f"Memori puncak          : proses Python/interpreter "
           f"{mem_python:.1f} MB vs binary native {mem_native:.1f} MB "
-          f"(peak working set; native tanpa interpreter Python)")
+          f"(puncak memori proses)")
     print("-" * 68)
 
     per_iter_interp = t_interp_loop / max(loop_small, 1)
@@ -911,31 +920,32 @@ def cmd_bench(args):
     ratio_interp = per_iter_interp / per_iter_native if per_iter_native else 0
     ratio_py_loop = per_iter_py / per_iter_native if per_iter_native else 0
 
-    par_py_per_op = t_py_par / max(par_jobs * par_work_py, 1)
+    par_py_per_op = t_py_par / max(par_jobs * par_work, 1)
 
-    par_nat_per_op = t_nat_par / max(par_jobs * par_work_nat, 1)
+    par_nat_per_op = t_nat_par / max(par_jobs * par_work, 1)
     ratio_py_par = par_py_per_op / par_nat_per_op if par_nat_per_op else 0
 
-    lcg_py_ns = (t_py_lcg / max(lcg_py_n, 1)) * 1e9
+    lcg_py_ns = (t_py_lcg / max(lcg_n, 1)) * 1e9
 
-    lcg_box_ns = (t_lcg_box / max(lcg_nat_n, 1)) * 1e9
-    lcg_unb_ns = (t_lcg_unb / max(lcg_nat_n, 1)) * 1e9
+    lcg_box_ns = (t_lcg_box / max(lcg_n, 1)) * 1e9
+    lcg_unb_ns = (t_lcg_unb / max(lcg_n, 1)) * 1e9
     ratio_lcg_py = lcg_py_ns / lcg_unb_ns if lcg_unb_ns else 0
     ratio_lcg_box = lcg_box_ns / lcg_unb_ns if lcg_unb_ns else 0
     ratio_fib_py = t_py_fib_t / t_fib_unb if t_fib_unb else 0
     ratio_fib_box = t_fib_box / t_fib_unb if t_fib_unb else 0
 
+    print("Rasio di atas 1 berarti waktu eksekusi native lebih singkat.")
     print(f"Loop per iterasi   : Python {per_iter_py * 1e9:.1f} ns vs Mohede Native "
-          f"{per_iter_native * 1e9:.2f} ns (Mohede ~{ratio_py_loop:.1f}x lebih cepat dari Python, "
-          f"~{ratio_interp:.1f}x dari interpreter)")
+          f"{per_iter_native * 1e9:.2f} ns (Python/native {ratio_py_loop:.2f}x, "
+          f"interpreter/native {ratio_interp:.2f}x)")
     print(f"Multi-Core bebas GIL: Python {par_py_per_op * 1e9:.1f} ns/op vs Mohede Native "
-          f"{par_nat_per_op * 1e9:.2f} ns/op (Mohede ~{ratio_py_par:.1f}x lebih cepat dari Python)")
+          f"{par_nat_per_op * 1e9:.2f} ns/op (Python/native {ratio_py_par:.2f}x)")
     print(f"LCG Unboxed Ketat  : Python {lcg_py_ns:.1f} ns/iter vs Nilai {lcg_box_ns:.2f} ns vs Unboxed "
-          f"{lcg_unb_ns:.2f} ns (Unboxed ~{ratio_lcg_py:.1f}x lebih cepat dari Python, "
-          f"~{ratio_lcg_box:.1f}x dari Nilai)")
+          f"{lcg_unb_ns:.2f} ns (Python/Unboxed {ratio_lcg_py:.2f}x, "
+          f"Nilai/Unboxed {ratio_lcg_box:.2f}x)")
     print(f"Fib({fib_typed_n}) Unboxed  : Python {t_py_fib_t:.3f} dtk vs Nilai {t_fib_box:.3f} dtk vs Unboxed "
-          f"{t_fib_unb:.3f} dtk (Unboxed ~{ratio_fib_py:.1f}x lebih cepat dari Python, "
-          f"~{ratio_fib_box:.1f}x dari Nilai)")
+          f"{t_fib_unb:.3f} dtk (Python/Unboxed {ratio_fib_py:.2f}x, "
+          f"Nilai/Unboxed {ratio_fib_box:.2f}x)")
     return 0
 
 # =====================================================================
@@ -1813,6 +1823,18 @@ def cmd_putar(args):
 
 
 
+def cmd_inti(args):
+    cli = Path(__file__).resolve().parent / "bin" / ("mohede.exe" if os.name == "nt" else "mohede")
+    if not cli.is_file():
+        print("Target inti memerlukan CLI mandiri. Gunakan perintah mohede inti dari instalasi native.", file=sys.stderr)
+        return 1
+    try:
+        return subprocess.run([str(cli), args.command, args.file, "-o", args.output]).returncode
+    except OSError as err:
+        print(f"Tidak dapat menjalankan CLI mandiri untuk target inti: {err}", file=sys.stderr)
+        return 1
+
+
 def cmd_lsp(args):
     """Jalankan Mohede Language Server di atas stdio (JSON-RPC)."""
     from mohede.lsp import serve_stdio
@@ -1855,12 +1877,23 @@ def build_parser():
     p_build.add_argument("-o", "--output", default=None,
                          help="path output .exe (default: <file>.exe)")
     p_build.set_defaults(func=cmd_build)
+    p_kernel = sub.add_parser("kernel", help="buat disket virtual dengan kernel i386 melalui NASM")
+    p_kernel.add_argument("file")
+    p_kernel.add_argument("-o", "--output", required=True)
+    p_kernel.set_defaults(func=cmd_inti)
+
+    p_inti = sub.add_parser("inti", help="buat sektor boot BIOS x86 dengan compiler mandiri")
+    p_inti.add_argument("file")
+    p_inti.add_argument("-o", "--output", required=True)
+    p_inti.set_defaults(func=cmd_inti)
     p_bench = sub.add_parser(
         "bench", help="benchmark kecepatan native vs interpreter vs "
                       "Python")
 
     p_bench.add_argument("--cepat", action="store_true",
                          help="jumlah iterasi kecil (untuk pengujian)")
+    p_bench.add_argument("--lintas", action="store_true",
+                         help="ukur beban LCG identik pada Mohede, Python, C++, Rust, Go dan C#")
     p_bench.set_defaults(func=cmd_bench)
     p_check = sub.add_parser(
         "check", help="periksa sintaks (dan tipe dengan --ketat) file .mhd")

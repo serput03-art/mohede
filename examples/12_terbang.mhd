@@ -1,0 +1,16 @@
+// Jalankan dengan mohede run examples/12_terbang.mhd lalu buka lintas-awan.html.
+// Posisi [x, y, jarak] dan tingkat kesulitan dibuat di Mohede.
+impor "ruang3d.mhd" sebagai Ruang3D
+
+buat rute = []
+kompilasi {
+    buat jalur = [0, 2, 5, 3, 0, -4, -6, -2, 2, 5, 1, -3]
+    buat tinggi = [4, 5, 6, 5, 3, 4, 6, 7, 6, 4, 3, 5]
+}
+hitung i dari 0 sampai 23 {
+    buat j = i % panjang(jalur)
+    buat arah = i < 12 ? 1 : -1
+    rute.push([jalur[j] * arah, tinggi[j], 18 + 17 * i])
+}
+Ruang3D.terbang("lintas-awan.html", rute, 10, 16, 2.25)
+tulis "Buka lintas-awan.html di browser dengan WebGL."

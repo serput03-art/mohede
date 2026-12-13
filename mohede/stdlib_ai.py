@@ -117,8 +117,8 @@ def _provider_config(opsi):
     model = opsi.get("model") or os.environ.get("MOHEDE_AI_MODEL") or ""
     api_key = opsi.get("apiKey") or opsi.get("api_key") or ""
     if endpoint:
-        return ("openai", endpoint, model or "mohede-ai",
-                api_key or os.environ.get("OPENAI_API_KEY", ""))
+        # Kunci bawaan OpenAI hanya untuk layanan OpenAI, bukan URL khusus.
+        return ("openai", endpoint, model or "mohede-ai", api_key)
     if provider.lower() == "ollama" or os.environ.get("OLLAMA_HOST"):
         host = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
         return ("ollama", host.rstrip("/"), model or "llama3.1", "")
@@ -277,8 +277,39 @@ def _fn_ringkas(interp, args, node):
     ], node)
 
 
+def _klasifikasi(interp, args, node):
+    """Naive Bayes multinomial dengan penghalusan Laplace, tanpa jaringan."""
+    from collections import Counter
+    from math import log
+    import re
+    def kata(teks):
+        huruf = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+        return re.findall(r"[a-z0-9\x80-\U0010ffff]+", teks.translate(huruf))
+    pesan, contoh = args
+    if not isinstance(pesan, str) or not isinstance(contoh, list) or not contoh:
+        interp.error("klasifikasi membutuhkan pesan dan contoh [label, teks]", node)
+    frek, jumlah, kosakata = {}, Counter(), set()
+    for item in contoh:
+        if not isinstance(item, list) or len(item) != 2 or not all(isinstance(x, str) for x in item):
+            interp.error("contoh harus [label, teks]", node)
+        label, teks = item
+        jumlah[label] += 1
+        token = kata(teks)
+        frek.setdefault(label, Counter()).update(token)
+        kosakata.update(token)
+    query = [w for w in kata(pesan) if w in kosakata]
+    def skor(k):
+        semua = sum(frek[k].values()) + len(kosakata)
+        hasil = log(jumlah[k])
+        for w in query:
+            hasil += log((1 + frek[k][w]) / semua)
+        return hasil
+    return max(sorted(jumlah), key=skor)
+
+
 def akal_members():
     return {
+        "klasifikasi": (_klasifikasi, 2, 2),
         "tanyaAI": (ai_tanya, 1, 2),
         "tanya": (ai_tanya, 1, 2),
         "askAI": (ai_tanya, 1, 2),

@@ -245,8 +245,53 @@ def _fn_buat(interp, args, node):
             f"(headless) untuk pengujian tanpa GUI.", node)
 
 
+def _pesan(interp, args, node):
+    interp.require_capability("antarmuka", node, "menampilkan dialog")
+    if not all(isinstance(a, str) for a in args):
+        interp.error("pesan membutuhkan judul dan isi teks", node)
+    if os.environ.get("MOHEDE_HEADLESS") != "1":
+        try:
+            from tkinter import messagebox
+            messagebox.showinfo(*args)
+        except Exception as exc:
+            interp.error(f"Gagal menampilkan dialog: {exc}", node)
+    return True
+
+
+def _dunia(interp, args, node):
+    import json
+    import subprocess
+    from pathlib import Path
+    if len(args) == 4:
+        interp.require_capability("antarmuka", node, "menampilkan dunia 3D")
+        if not isinstance(args[0], str):
+            interp.error("Judul harus berupa teks", node)
+    bola, gravitasi, jumlah = args[-3:]
+    if (type(bola) not in (int, list) or type(gravitasi) not in (float, int)
+            or type(jumlah) is not int):
+        interp.error("Periksa bola, gravitasi dan jumlah langkah atau bingkai", node)
+    if isinstance(bola, list) and (not 1 <= len(bola) <= 64 or any(
+            not isinstance(b, list) or len(b) != 6 or
+            any(type(v) not in (int, float) for v in b) for b in bola)):
+        interp.error("Gunakan 1..64 bola dengan [x,y,z,vx,vy,vz]", node)
+    cli = Path(__file__).resolve().parents[1] / "bin" / ("mohede.exe" if os.name == "nt" else "mohede")
+    try:
+        p = subprocess.run([cli, "adegan"], input=json.dumps(args, allow_nan=False),
+                           capture_output=True, encoding="utf-8", errors="replace")
+        if p.returncode:
+            interp.error(p.stderr.strip() or "Simulasi 3D gagal", node)
+        return json.loads(p.stdout)
+    except (OSError, ValueError) as exc:
+        interp.error(f"Dunia3D memerlukan CLI native di bin. {exc}", node)
+
+
+def dunia_members():
+    return {"tampilkan": (_dunia, 4, 4), "simulasikan": (_dunia, 3, 3)}
+
+
 def jendela_members():
     return {
+        "pesan": (_pesan, 2, 2),
         "buat": (_fn_buat, 0, 3),
         "create": (_fn_buat, 0, 3),
         "baru": (_fn_buat, 0, 3),

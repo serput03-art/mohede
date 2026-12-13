@@ -1,0 +1,8 @@
+asinkron tugas pesan(kalimat) {
+    buat kategori = Akal.klasifikasi(kalimat, [["sapa", "halo"], ["tanya", "apa kabar"]])
+    kembalikan Tampilan.elemen("strong", kategori)
+}
+buat pekerjaan = pesan("halo")
+buat link = Tampilan.tautan("Nia & Budi", "/teman")
+buat logo = Tampilan.gambar("ikon.png", "Mohede")
+tulis Tampilan.elemen("section", [logo, link, tunggu pekerjaan], {"kelas":"kartu"})

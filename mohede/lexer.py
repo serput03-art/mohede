@@ -9,6 +9,7 @@ Kata kunci mendukung dua bahasa sekaligus (alias):
     English   : if,   else,      for,   while, fn,    return,      ...
 """
 
+import math
 from dataclasses import dataclass
 
 from .errors import MohedeError
@@ -77,8 +78,6 @@ KEYWORDS = {
     "cocokkan": "MATCH",
 }
 
-_MULTI = ["**", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=",
-          "&&", "||", "++", "--", "=>", ".."]
 _SINGLE = {
     "+": "PLUS", "-": "MINUS", "*": "STAR", "/": "SLASH", "%": "PERCENT",
     "(": "LPAREN", ")": "RPAREN", "{": "LBRACE", "}": "RBRACE",
@@ -87,6 +86,7 @@ _SINGLE = {
     "?": "QUESTION", "|": "PIPE",
 }
 _MULTI_TYPE = {
+    "??": "COALESCE",
     "**": "POWER", "==": "EQ", "!=": "NE", "<=": "LE", ">=": "GE",
     "+=": "PLUS_ASSIGN", "-=": "MINUS_ASSIGN", "*=": "STAR_ASSIGN",
     "/=": "SLASH_ASSIGN", "%=": "PERCENT_ASSIGN", "&&": "AND", "||": "OR",
@@ -193,7 +193,7 @@ class Lexer:
 
             # operator multi-karakter
             two = src[self.pos:self.pos + 2]
-            if two in _MULTI:
+            if two in _MULTI_TYPE:
                 self._advance_char()
                 self._advance_char()
                 self.tokens.append(
@@ -241,7 +241,12 @@ class Lexer:
                 while self._peek().isdigit():
                     self._advance_char()
         text = self.source[start:self.pos].replace("_", "")
-        value = float(text) if is_float else int(text)
+        try:
+            value = float(text) if is_float else int(text)
+        except ValueError:
+            self._error("Angka tidak valid atau di luar jangkauan", line, col)
+        if is_float and not math.isfinite(value):
+            self._error("Angka tidak valid atau di luar jangkauan", line, col)
         return Token("NUMBER", value, line, col)
 
     def _string(self, raw_mode=False):

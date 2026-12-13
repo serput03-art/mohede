@@ -223,9 +223,11 @@ class Parser:
                 and self.peek().type == "IDENT" \
                 and self._is_ident("dengan", offset=2):
             return self.parse_paper_compound()
+        # Bedakan argumen daftar di 'tulis [1]' dari indeks 'tulis[1]'.
         if t == "IDENT" and tok.value in ("tulis", "ucapkan", "bilang", "cetak", "tampilkan") \
+                and not (self.peek().type == "LBRACK" and self.peek().col == tok.col + len(tok.value)) \
                 and self.peek().type not in (
-                    "LPAREN", "DOT", "LBRACK", "ASSIGN",
+                    "LPAREN", "DOT", "ASSIGN",
                     "PLUS_ASSIGN", "MINUS_ASSIGN", "STAR_ASSIGN",
                     "SLASH_ASSIGN", "PERCENT_ASSIGN",
                     "PLUSPLUS", "MINUSMINUS", "ARROW",
@@ -996,7 +998,7 @@ class Parser:
         return expr
 
     def parse_ternary(self):
-        expr = self.parse_or()
+        expr = self.parse_coalesce()
         if self.match("QUESTION"):
             q_tok = self.previous()
             self.skip_newlines()
@@ -1017,6 +1019,14 @@ class Parser:
             right = sub()
             left = ast.Binary(mapping[op_tok.type], left, right,
                               op_tok.line, op_tok.col)
+        return left
+
+    def parse_coalesce(self):
+        left = self.parse_or()
+        while self.check("COALESCE") or self._is_ident("jikaKosong"):
+            tok = self.advance()
+            self.skip_newlines()
+            left = ast.Binary("??", left, self.parse_or(), tok.line, tok.col)
         return left
 
     def parse_or(self):

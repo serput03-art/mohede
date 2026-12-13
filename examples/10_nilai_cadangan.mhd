@@ -1,0 +1,16 @@
+// Nilai dari pengguna mengalahkan pengaturan bawaan, termasuk nol.
+buat volumePengguna = 0
+buat volumePerangkat = 60
+tulis volumePengguna jikaKosong volumePerangkat
+
+// Cadangan boleh berantai. Fungsi hanya dipanggil jika keduanya kosong.
+tugas namaBawaan() {
+    tulis "Memilih nama bawaan"
+    kembalikan "Tamu"
+}
+
+buat namaPanggilan = kosong
+buat namaAkun = "Nia"
+tulis namaPanggilan ?? namaAkun ?? namaBawaan()
+tulis namaPanggilan jikaKosong namaBawaan()
+tulis salah ?? benar
