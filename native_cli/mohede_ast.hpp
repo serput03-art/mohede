@@ -1,9 +1,10 @@
 #pragma once
 // =====================================================================
-// mohede_ast.hpp — Struktur Error, Runtime Value, OOP, & Node AST v2.2.0
+// mohede_ast.hpp — Struktur Error, Runtime Value, OOP, & Node AST v2.6.0
 // =====================================================================
 
 #include <algorithm>
+#include <functional>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -193,7 +194,7 @@ struct Expr {
 
 enum class StmtKind {
     Let, Const, ExprStmt, If, While, Repeat, ForIn, ForC, ForRange,
-    Return, Break, Continue, Try, Block, FnDecl, ClassDecl, Import
+    Return, Break, Continue, Try, Block, FnDecl, ClassDecl, Import, Namespace
 };
 
 struct Stmt {
@@ -201,6 +202,8 @@ struct Stmt {
     int line = 1;
     int col = 1;
     bool isConst = false;
+    bool asinkron = false;
+    bool compileTime = false;     // deklarasi murni di blok kompilasi tingkat atas
     bool isUsePkg = false;        // true jika `gunakan`, false jika `impor`
     std::string name;             // Let/Const/ForIn/ForRange/Try.catch_var/FnDecl/ClassDecl/Import.alias
     std::string parentName;       // ClassDecl warisi Induk atau Mod.Induk
@@ -248,6 +251,9 @@ struct Value {
     std::shared_ptr<InstanceObj> inst;
     std::shared_ptr<ModuleObj> mod;
 
+    std::shared_ptr<void> panel;
+    int widget = -1;
+    std::function<Value()> tunda;
     Value() = default;
     static Value null() { return Value(); }
     static Value integer(long long v) { Value x; x.t = VT::Int; x.i = v; return x; }
@@ -302,6 +308,7 @@ struct Environment {
 };
 
 struct UserFunction {
+    bool asinkron = false;
     std::string name;
     std::vector<ParamSpec> params;
     std::string returnType;

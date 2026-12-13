@@ -1,5 +1,5 @@
 // =====================================================================
-// mohede_main.cpp — CLI Mandiri C++23 Mohede v2.2.0 (`bin/mohede.exe`)
+// mohede_main.cpp — CLI Mandiri C++23 Mohede v2.6.0 (`bin/mohede.exe`)
 // Dipanggil langsung atau lewat perintah terminal `jalan.kode`.
 // Nol ketergantungan Python untuk seluruh fitur inti & Gaya Kertas;
 // auto-fallback statis pra-eksekusi ke `mohede.py` khusus fitur
@@ -24,6 +24,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <winsock2.h>
 #include <windows.h>
 #include <io.h>
 #include <shellapi.h>
@@ -38,13 +39,18 @@
 #include "mohede_checker.hpp"
 #include "mohede_fmt.hpp"
 #include "mohede_build.hpp"
+#include "mohede_inti.hpp"
+#include "mohede_kernel.hpp"
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 namespace {
 
 using namespace mohede;
 namespace fs = std::filesystem;
 
-constexpr const char* MOHEDE_VERSION = "2.2.0";
+constexpr const char* MOHEDE_VERSION = "2.6.0";
 
 bool is_stdin_tty() {
 #ifdef _WIN32
@@ -59,8 +65,10 @@ std::string wide_to_utf8(const wchar_t* ws) {
     if (!ws || !*ws) return "";
     int n = WideCharToMultiByte(CP_UTF8, 0, ws, -1, nullptr, 0, nullptr, nullptr);
     if (n <= 1) return "";
-    std::string out(static_cast<size_t>(n - 1), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, ws, -1, out.data(), n - 1, nullptr, nullptr);
+    std::string out(static_cast<size_t>(n), '\0');
+    if (WideCharToMultiByte(CP_UTF8, 0, ws, -1, out.data(), n, nullptr, nullptr) != n)
+        return "";
+    out.pop_back();  // n mencakup terminator NUL
     return out;
 }
 #endif
@@ -88,6 +96,12 @@ fs::path get_exe_dir(const char* argv0) {
     if (len > 0 && len < 32768) {
         return fs::path(std::wstring(buf, len)).parent_path();
     }
+#elif defined(__APPLE__)
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::vector<char> buf(size);
+    if (_NSGetExecutablePath(buf.data(), &size) == 0)
+        return fs::canonical(buf.data()).parent_path();
 #else
     fs::path procExe = fs::weakly_canonical("/proc/self/exe", ec);
     if (!ec && !procExe.empty()) return procExe.parent_path();
@@ -132,7 +146,11 @@ int exec_python_fallback(const fs::path& exeDir,
         return 1;
     }
     std::vector<std::string> cmd;
+#ifdef _WIN32
     cmd.push_back("python");
+#else
+    cmd.push_back("python3");
+#endif
     cmd.push_back(path_to_u8(*pyScript));
     for (const auto& a : pyArgs) cmd.push_back(a);
     int rc = proc_detail::run_subprocess(cmd);
@@ -156,6 +174,8 @@ void print_help() {
         << "                                  Periksa sintaks (dan tipe dengan --ketat) (alias: check)\n"
         << "  jalan.kode rapikan <path> [--cek]\n"
         << "                                  Rapikan indentasi 4 spasi secara atomik (alias: fmt)\n"
+        << "  jalan.kode kernel <file.mhd> -o sistem.img   Kernel i386 (NASM)\n"
+        << "  jalan.kode inti <file.mhd> -o demo.img   Buat sektor boot BIOS x86\n"
         << "  jalan.kode build <file.mhd> [-o out.exe]\n"
         << "                                  Kompilasi berkas .mhd menjadi .exe mandiri\n"
         << "  jalan.kode repl                 Buka mode interaktif (REPL)\n"
@@ -511,9 +531,8 @@ int main(int argc, char** argv) {
         return run_repl();
     }
     if (cmd == "bench") {
-        if (args.size() > 1 && args[1] == "--cepat") {
-            return run_bench();
-        }
+        if (std::find(args.begin(), args.end(), "--lintas") != args.end())
+            return exec_python_fallback(exeDir, args, noPython, "benchmark lintas bahasa dengan Python");
         return run_bench();
     }
     if (cmd == "run" || cmd == "jalankan") {
@@ -565,6 +584,40 @@ int main(int argc, char** argv) {
         }
         if (target.empty()) target = ".";
         return run_fmt(u8path_mohede(target), cekOnly, exeDir, noPython);
+    }
+    if (cmd == "adegan" && (args.size()==5 || args.size()==1)) {
+        try {
+            if(args.size()==5) {
+                std::cout << grafis::tampilkan(args[1], grafis::susun(std::stoll(args[2])), std::stod(args[3]), std::stoll(args[4])) << "\n";
+            } else {
+                std::string baris;
+                std::getline(std::cin,baris);
+                Value data=json_parse(baris);
+                if(data.t!=VT::List || (data.list->size()!=3 && data.list->size()!=4))
+                    throw std::runtime_error("argumen adegan tidak sesuai");
+                auto hasil=data.list->size()==3 ? fitur::panggil<9,Value,RuntimeError2>(*data.list,0)
+                                               : fitur::panggil<6,Value,RuntimeError2>(*data.list,0);
+                std::cout<<json_stringify(hasil)<<"\n";
+            }
+            return 0;
+        } catch (const std::exception& e) {
+            std::cerr<<"Error Dunia3D: "<<e.what()<<"\n";
+            return 1;
+        }
+    }
+    if (cmd == "kernel") {
+        if (args.size()!=4 || args[2]!="-o") {
+            std::cerr<<"Gunakan mohede kernel sumber.mhd -o sistem.img\n";
+            return 1;
+        }
+        return kernel::bangun(u8path_mohede(args[1]),u8path_mohede(args[3]));
+    }
+    if (cmd == "inti") {
+        if (args.size() != 4 || args[2] != "-o") {
+            std::cerr << "Gunakan mohede inti sumber.mhd -o demo.img\n";
+            return 1;
+        }
+        return buat_inti(u8path_mohede(args[1]), u8path_mohede(args[3]));
     }
     if (cmd == "build") {
         std::string file;

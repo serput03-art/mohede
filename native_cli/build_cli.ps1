@@ -10,11 +10,25 @@ if (-not (Test-Path $BinDir)) {
     New-Item -ItemType Directory -Path $BinDir | Out-Null
 }
 
-Write-Host "Membangun Mohede v2.2.0 Native Standalone CLI -> $Out ..."
-& g++ -O3 -std=c++23 -static -pthread -Wall -Wextra "-I$PSScriptRoot" -o $Out $Src -lpsapi -lshell32
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "Kompilasi bin\mohede.exe gagal (exit code $LASTEXITCODE)."
-    exit $LASTEXITCODE
+Write-Host "Membangun Mohede v2.6.0 Native Standalone CLI -> $Out ..."
+# Jangan menautkan langsung ke binary yang mungkin masih dipakai oleh run atau build.
+$Temp = Join-Path $BinDir ("mohede-" + [Guid]::NewGuid().ToString("N") + ".exe")
+& g++ -O3 -std=c++23 -static -pthread -Wall -Wextra "-I$PSScriptRoot" -o $Temp $Src -lpsapi -lshell32 -luser32 -lgdi32 -lopengl32 -lwinhttp -lws2_32
+if ($LASTEXITCODE -ne 0) { throw "Kompilasi gagal (exit code $LASTEXITCODE)." }
+if (Test-Path -LiteralPath $Out) {
+    $Backup = $Temp + ".bak"
+    for ($i = 0; $i -lt 120; ++$i) {
+        try {
+            [IO.File]::Replace($Temp, $Out, $Backup)
+            break
+        } catch [IO.IOException], [UnauthorizedAccessException] {
+            if ($i -eq 119) { throw "Tutup CLI lama. Binary baru masih tersedia di $Temp. $_" }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    Remove-Item -LiteralPath $Backup
+} else {
+    [IO.File]::Move($Temp, $Out)
 }
 
 $SizeMB = [Math]::Round(((Get-Item $Out).Length / 1MB), 2)

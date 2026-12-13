@@ -1,6 +1,7 @@
 #pragma once
+#include <unordered_set>
 // =====================================================================
-// mohede_parser.hpp — Recursive-Descent Parser Mohede v2.2.0 + Gaya Kertas
+// mohede_parser.hpp — Recursive-Descent Parser Mohede v2.6.0 + Gaya Kertas
 // Paritas penuh dengan mohede/parser.py:
 //   - Semua kata Gaya Kertas bersifat kontekstual (0 bentrokan keyword)
 //   - Blok klasik { ... } maupun Gaya Kertas `maka ... selesai` / 1-baris
@@ -37,7 +38,18 @@ public:
         prog->source = source_;
         skipSeparators();
         while (!atEnd()) {
-            prog->body.push_back(parseStatement());
+            if (match(TT::Kompilasi)) {
+                skipSeparators();
+                for (const auto& st : parseBlock()) {
+                    if ((st->kind != StmtKind::Let && st->kind != StmtKind::Const) ||
+                        !st->value || !ekspresiKonstan(*st->value))
+                        throw NeedsPythonFallback("blok kompilasi di luar deklarasi konstan mandiri");
+                    st->compileTime = true;
+                    prog->body.push_back(st);
+                }
+            } else {
+                prog->body.push_back(parseStatement());
+            }
             skipSeparators();
         }
         return prog;
@@ -54,6 +66,28 @@ public:
     }
 
 private:
+    // Hanya deklarasi literal tanpa panggilan, I/O, maupun resolusi nama
+    // dinamis. Jangan pernah menjalankan kode pengguna selama pemeriksaan.
+    static bool ekspresiKonstan(const Expr& e, bool skalar = false) {
+        switch (e.kind) {
+            case ExprKind::BoolLit: case ExprKind::NullLit:
+            case ExprKind::NumInt: case ExprKind::NumFloat: return true;
+            case ExprKind::StrLit:
+                if (skalar) return false;
+                for (const auto& p : e.parts) if (p.isExpr) return false;
+                return true;
+            case ExprKind::ListLit:
+                if (skalar) return false;
+                for (const auto& item : e.args) if (!ekspresiKonstan(*item)) return false;
+                return true;
+            case ExprKind::Unary: return ekspresiKonstan(*e.left, true);
+            case ExprKind::Binary:
+            case ExprKind::Logical:
+                return ekspresiKonstan(*e.left, true) && ekspresiKonstan(*e.right, true);
+            default: return false;
+        }
+    }
+
     std::vector<Token> toks_;
     std::string filename_;
     std::string source_;
@@ -235,11 +269,26 @@ private:
 
         // Python-only top-level/statement constructs -> deterministic fallback
         if (t == TT::View) throw NeedsPythonFallback("deklarasi 'tampilan' (UI deklaratif)");
-        if (t == TT::Component) throw NeedsPythonFallback("deklarasi 'komponen'");
-        if (t == TT::Module) throw NeedsPythonFallback("deklarasi 'modul'");
+        if (t == TT::Component || t == TT::Module) {
+            advance();
+            auto st = std::make_shared<Stmt>();
+            st->kind = StmtKind::Namespace;
+            st->line = tok.line; st->col = tok.col;
+            st->name = expect(TT::Ident, "Diharapkan nama komponen atau modul").text;
+            skipNewlines();
+            st->body = parseBlock();
+            return st;
+        }
         if (t == TT::Izin) throw NeedsPythonFallback("kapabilitas 'izin(...)'");
         if (t == TT::Kompilasi) throw NeedsPythonFallback("blok 'kompilasi { ... }'");
-        if (t == TT::Async) throw NeedsPythonFallback("fungsi 'asinkron'");
+        if (t == TT::Async) {
+            advance();
+            if (!check(TT::Fn)) throw NeedsPythonFallback("lambda asinkron");
+            auto fn = parseFnDecl();
+            cekAsinkron(*fn);
+            fn->asinkron = true;
+            return fn;
+        }
         if (t == TT::Reaktif) throw NeedsPythonFallback("variabel 'reaktif'");
         if (t == TT::Kekal) throw NeedsPythonFallback("variabel 'kekal'");
 
@@ -313,7 +362,9 @@ private:
             (tok.text == "tulis" || tok.text == "ucapkan" || tok.text == "bilang" ||
              tok.text == "cetak" || tok.text == "tampilkan")) {
             TT nxt = peek(1).type;
-            if (nxt != TT::Lparen && nxt != TT::Dot && nxt != TT::Lbrack &&
+            // 'tulis [1]' mencetak daftar, 'tulis[1]' mengambil indeks.
+            bool indexed = nxt == TT::Lbrack && peek(1).col == tok.col + static_cast<int>(tok.text.size());
+            if (nxt != TT::Lparen && nxt != TT::Dot && !indexed &&
                 nxt != TT::Assign && nxt != TT::PlusAssign && nxt != TT::MinusAssign &&
                 nxt != TT::StarAssign && nxt != TT::SlashAssign && nxt != TT::PercentAssign &&
                 nxt != TT::PlusPlus && nxt != TT::MinusMinus && nxt != TT::Arrow &&
@@ -656,6 +707,66 @@ private:
         } else if (!syarat) {
             pos_ = save;
         }
+    }
+
+    // Pekerja asinkron mandiri hanya membaca parameter skalar, variabel
+    // lokal dan modul statis. Tolak penangkapan sel global sebelum eksekusi.
+    static void cekAsinkron(const Stmt& fn) {
+        auto tolak = [] { throw NeedsPythonFallback("tugas asinkron dengan penangkapan atau efek bersama"); };
+        if (fn.syarat || fn.jamin) tolak();
+        std::unordered_set<std::string> lokal;
+        for (const auto& p : fn.params) {
+            if (p.defaultExpr) tolak();
+            lokal.insert(p.name);
+        }
+        auto periksa = [&](auto&& self, const ExprP& e) -> void {
+            if (!e) return;
+            switch (e->kind) {
+                case ExprKind::NumInt: case ExprKind::NumFloat:
+                case ExprKind::BoolLit: case ExprKind::NullLit: return;
+                case ExprKind::StrLit:
+                    for (const auto& p : e->parts) if (p.isExpr) self(self,p.expr);
+                    return;
+                case ExprKind::ListLit:
+                    for(const auto& x:e->args) self(self,x);
+                    return;
+                case ExprKind::Var:
+                    if (!lokal.count(e->name)) tolak();
+                    return;
+                case ExprKind::Assign: case ExprKind::Update:
+                    if (e->left->kind != ExprKind::Var || !lokal.count(e->left->name)) tolak();
+                    self(self,e->right); return;
+                case ExprKind::Unary: case ExprKind::Binary: case ExprKind::Logical:
+                case ExprKind::Ternary:
+                    self(self,e->left); self(self,e->right); self(self,e->third); return;
+                case ExprKind::Call: {
+                    auto m=e->left;
+                    if (m->kind != ExprKind::Member || m->left->kind != ExprKind::Var) tolak();
+                    auto nama = m->left->name + "." + m->name;
+                    if (nama!="Tampilan.teksAman" && nama!="Tampilan.dokumen" && nama!="Tampilan.elemen" &&
+                        nama!="Akal.klasifikasi" && nama!="Waktu.tidurAsinkron" && nama!="Waktu.tidur" &&
+                        nama!="Berkas.bacaTeksAsinkron" && nama!="Waktu.ms") tolak();
+                    for (const auto& arg : e->args) self(self,arg);
+                    return;
+                }
+                default: tolak();
+            }
+        };
+        auto blok = [&](auto&& self, const std::vector<StmtP>& isi) -> void {
+            auto luar=lokal;
+            for (const auto& s:isi) {
+                periksa(periksa,s->value);
+                switch (s->kind) {
+                    case StmtKind::Let: case StmtKind::Const: lokal.insert(s->name); break;
+                    case StmtKind::Return: case StmtKind::ExprStmt: break;
+                    case StmtKind::If: case StmtKind::While:
+                        self(self,s->body); self(self,s->elseBody); break;
+                    default: tolak();
+                }
+            }
+            lokal=std::move(luar);
+        };
+        blok(blok,fn.body);
     }
 
     StmtP parseFnDecl() {
@@ -1189,7 +1300,7 @@ private:
     }
 
     ExprP parseTernary() {
-        auto cond = parseOr();
+        auto cond = parseCoalesce();
         if (match(TT::Question)) {
             Token q = prev();
             skipNewlines();
@@ -1207,6 +1318,22 @@ private:
             return e;
         }
         return cond;
+    }
+
+    ExprP parseCoalesce() {
+        auto left = parseOr();
+        while (check(TT::Coalesce) || isIdent("jikaKosong")) {
+            Token op = advance();
+            skipNewlines();
+            auto e = std::make_shared<Expr>();
+            e->kind = ExprKind::Logical;
+            e->name = "??";
+            e->left = left;
+            e->right = parseOr();
+            e->line = op.line; e->col = op.col;
+            left = e;
+        }
+        return left;
     }
 
     ExprP parseOr() {
@@ -1449,7 +1576,12 @@ private:
 
     ExprP parseUnary() {
         if (check(TT::Await)) {
-            throw NeedsPythonFallback("ekspresi 'tunggu' (async/await)");
+            auto tok = advance();
+            auto e = std::make_shared<Expr>();
+            e->kind = ExprKind::Unary;
+            e->line = tok.line; e->col = tok.col; e->name = "tunggu";
+            e->left = parseUnary();
+            return e;
         }
         if (check(TT::PlusPlus) || check(TT::MinusMinus)) {
             Token op = advance();

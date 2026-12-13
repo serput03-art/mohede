@@ -3,7 +3,7 @@
 // mohede_build.hpp — Transpiler AST -> C++23 Mandiri (`mohede build`)
 // Menghasilkan binary `.exe` native bebas Python & bebas DLL eksternal
 // (`g++ -O3 -std=c++23 -static -pthread -lpsapi`) dengan paritas penuh
-// v2.2.0: Gaya Kertas, fast `long long` ForRange, cocokkan, OOP
+// v2.6.0: Gaya Kertas, fast `long long` ForRange, cocokkan, OOP
 // kelas/warisi/ini/induk/adalah, syarat/jamin, multi-file impor,
 // runtime type check, Berkas, Waktu, JSON (RFC 8259), & Kripto.sha256.
 // =====================================================================
@@ -42,6 +42,7 @@
 #include "mohede_lexer.hpp"
 #include "mohede_parser.hpp"
 #include "mohede_vm.hpp"
+#include "mohede_skalar.hpp"
 
 namespace mohede {
 
@@ -192,7 +193,7 @@ inline bool is_builtin_type_name(const std::string& raw) {
 // Embedded Self-Contained C++23 Runtime Header untuk binary hasil `build`
 // ---------------------------------------------------------------------
 inline const char* emitted_runtime_header() {
-    return R"MHD_RT_EOF(// Dihasilkan oleh Mohede v2.2.0 Native Standalone Compiler (C++23)
+    return R"MHD_RT_EOF(// Dihasilkan oleh Mohede v2.6.0 Native Standalone Compiler (C++23)
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -268,6 +269,9 @@ struct Value {
     std::shared_ptr<Inst> inst;
     std::shared_ptr<Mod> mod;
 
+    std::shared_ptr<void> panel;
+    int widget = -1;
+    std::function<Value()> tunda;
     Value() = default;
     static Value null() { return Value(); }
     static Value integer(long long v) { Value x; x.t = VT::Int; x.i = v; return x; }
@@ -375,6 +379,7 @@ struct Inst {
 struct Mod {
     std::string name;
     std::unordered_map<std::string, Value> members;
+    std::unordered_map<std::string, CellP> fields;
 };
 
 inline fs::path u8p(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
@@ -667,7 +672,7 @@ inline Value val_bin(const std::string& op, const Value& l, const Value& r, int 
         if (!l.isNumber() || !r.isNumber()) throw RuntimeErr("Modulo membutuhkan angka", line, col);
         if (l.t == VT::Int && r.t == VT::Int) {
             if (r.i == 0) throw RuntimeErr("Modulo dengan nol", line, col);
-            long long m = l.i % r.i;
+            long long m = r.i == -1 ? 0 : l.i % r.i;  // LLONG_MIN % -1
             if (m != 0 && ((m < 0) != (r.i < 0))) m += r.i;
             return Value::integer(m);
         }
@@ -754,6 +759,8 @@ inline Value val_member_get(const Value& obj, const std::string& prop, int line)
         throw RuntimeErr("Properti '" + prop + "' tidak ditemukan", line);
     }
     if (obj.t == VT::Mod) {
+        auto field = obj.mod->fields.find(prop);
+        if (field != obj.mod->fields.end()) return get_cell(field->second, prop.c_str(), line);
         auto it = obj.mod->members.find(prop);
         if (it != obj.mod->members.end()) return it->second;
         throw RuntimeErr("Modul '" + obj.mod->name + "' tidak memiliki anggota '" + prop + "'", line);
@@ -841,6 +848,10 @@ inline Value val_index_set(const Value& obj, const Value& idx, Value val, int li
 }
 
 inline Value val_method_call(const Value& obj, const std::string& prop, std::vector<Value> args, int line) {
+#ifdef MHD_HAS_GUI
+    if (obj.panel) return ui::aksi<Value,RuntimeErr>(obj,prop,args,line,
+        [line](Value fn){return val_call(fn,{},line);});
+#endif
     if (obj.t == VT::Inst) {
         if (Value* fv = obj.inst->findField(prop)) return val_call(*fv, std::move(args), line);
         auto m = obj.inst->cls->lookupMethod(prop, obj.inst->cls);
@@ -854,6 +865,8 @@ inline Value val_method_call(const Value& obj, const std::string& prop, std::vec
         return m.first(obj.inst, args, line);
     }
     if (obj.t == VT::Mod) {
+        auto field = obj.mod->fields.find(prop);
+        if (field != obj.mod->fields.end()) return val_call(get_cell(field->second, prop.c_str(), line), std::move(args), line);
         auto it = obj.mod->members.find(prop);
         if (it == obj.mod->members.end())
             throw RuntimeErr("Modul '" + obj.mod->name + "' tidak memiliki metode '" + prop + "'", line);
@@ -1381,7 +1394,13 @@ inline double peak_memory_mb() {
     return 0.0;
 #else
     struct rusage ru{};
-    if (getrusage(RUSAGE_SELF, &ru) == 0) return static_cast<double>(ru.ru_maxrss) / 1024.0;
+    if (getrusage(RUSAGE_SELF, &ru) == 0) {
+#ifdef __APPLE__
+        return static_cast<double>(ru.ru_maxrss) / (1024.0 * 1024.0);
+#else
+        return static_cast<double>(ru.ru_maxrss) / 1024.0;
+#endif
+    }
     return 0.0;
 #endif
 }
@@ -1719,6 +1738,85 @@ struct Globals {
         auto addM = [](const std::shared_ptr<Mod>& m, std::initializer_list<const char*> names, FnBody fn) {
             for (const char* n : names) m->members[n] = Value::funcOf(n, fn);
         };
+        {
+            auto m = std::make_shared<Mod>();
+            m->name = "Tampilan";
+            addM(m, {"teksAman"}, fitur::panggil<0, Value, RuntimeErr>);
+            addM(m, {"elemen","tag"}, fitur::web<0,Value,RuntimeErr>);
+            addM(m, {"tautan"}, fitur::web<1,Value,RuntimeErr>);
+            addM(m, {"gambar"}, fitur::web<2,Value,RuntimeErr>);
+            addM(m, {"dokumen"}, fitur::panggil<1, Value, RuntimeErr>);
+            addM(m, {"gaya"}, fitur::panggil<7, Value, RuntimeErr>);
+            addM(m, {"skrip"}, fitur::panggil<8, Value, RuntimeErr>);
+            map["Tampilan"] = mk_cell(Value::modOf(m), false);
+        }
+        {
+            auto m = std::make_shared<Mod>();
+            m->name = "Akal";
+            addM(m, {"klasifikasi"}, fitur::panggil<2, Value, RuntimeErr>);
+#ifdef MHD_HAS_JARINGAN
+            addM(m, {"tanyaAI","tanya","askAI"}, [](std::vector<Value>& a,int ln) {
+                return akal::panggil<0,Value,RuntimeErr>(a,ln,
+                    [](const std::string& s){return json_parse(s);},
+                    [](const Value& v){return json_stringify(v);});
+            });
+            addM(m, {"validasi","validate"}, [](std::vector<Value>& a,int ln) {
+                return akal::panggil<1,Value,RuntimeErr>(a,ln,
+                    [](const std::string& s){return json_parse(s);},
+                    [](const Value& v){return json_stringify(v);});
+            });
+            addM(m, {"status"}, [](std::vector<Value>& a,int ln) {
+                return akal::panggil<2,Value,RuntimeErr>(a,ln,
+                    [](const std::string& s){return json_parse(s);},
+                    [](const Value& v){return json_stringify(v);});
+            });
+            addM(m, {"ringkas","summarize"}, [](std::vector<Value>& a,int ln) {
+                return akal::panggil<3,Value,RuntimeErr>(a,ln,
+                    [](const std::string& s){return json_parse(s);},
+                    [](const Value& v){return json_stringify(v);});
+            });
+#endif
+            map["Akal"] = mk_cell(Value::modOf(m), false);
+        }
+        {
+            auto m = std::make_shared<Mod>();
+            m->name = "Jendela";
+#ifdef MHD_HAS_GUI
+            addM(m, {"buat","baru","create","window"}, ui::buat<Value,RuntimeErr>);
+#endif
+            addM(m, {"pesan"}, fitur::panggil<3, Value, RuntimeErr>);
+            map["Jendela"] = mk_cell(Value::modOf(m), false);
+        }
+        {
+            auto m = std::make_shared<Mod>();
+            m->name = "Dunia3D";
+            addM(m, {"tampilkan"}, fitur::panggil<6, Value, RuntimeErr>);
+            addM(m, {"simulasikan"}, fitur::panggil<9, Value, RuntimeErr>);
+            map["Dunia3D"] = mk_cell(Value::modOf(m), false);
+        }
+        addM(berkas, {"bacaTeksAsinkron"}, fitur::panggil<5, Value, RuntimeErr>);
+#ifdef MHD_HAS_JARINGAN
+        auto layanan = std::make_shared<Mod>();
+        layanan->name = "Layanan";
+        addM(layanan, {"sajikan"}, jaringan::sajikan<Value, RuntimeErr>);
+        map["Layanan"] = mk_cell(Value::modOf(layanan), false);
+#endif
+        auto inti = std::make_shared<Mod>();
+        inti->name = "Inti";
+        addM(inti, {"tombol", "bersihkan", "henti", "perintah"}, [](std::vector<Value>&, int ln) -> Value {
+            throw RuntimeErr("Inti khusus target BIOS. Gunakan mohede inti sumber.mhd -o demo.img", ln);
+        });
+        map["Inti"] = mk_cell(Value::modOf(inti), false);
+        auto db = std::make_shared<Mod>();
+        db->name = "Lumbung";
+        addM(db, {"simpan"}, lumbung::native<0, Value, RuntimeErr>);
+        addM(db, {"baca"}, lumbung::native<1, Value, RuntimeErr>);
+        addM(db, {"ada"}, lumbung::native<2, Value, RuntimeErr>);
+        addM(db, {"hapus"}, lumbung::native<3, Value, RuntimeErr>);
+        addM(db, {"jumlah"}, lumbung::native<4, Value, RuntimeErr>);
+        addM(db, {"transaksi"}, lumbung::native<5, Value, RuntimeErr>);
+        addM(db, {"awalan"}, lumbung::native<6, Value, RuntimeErr>);
+        map["Lumbung"] = mk_cell(Value::modOf(db), false);
         addM(berkas, {"bacaTeks", "readText", "baca"}, [](std::vector<Value>& args, int ln) -> Value {
             if (args.size() != 1) throw RuntimeErr("Berkas.bacaTeks() butuh path", ln);
             std::ifstream f(u8p(to_str(args[0])), std::ios::binary);
@@ -1805,6 +1903,7 @@ struct Globals {
         // Modul Waktu / Time
         auto waktu = std::make_shared<Mod>();
         waktu->name = "Waktu";
+        addM(waktu, {"tidurAsinkron"}, fitur::panggil<4, Value, RuntimeErr>);
         addM(waktu, {"sekarang", "now"}, [](std::vector<Value>&, int) -> Value {
             return Value::floating(std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count());
         });
@@ -1890,6 +1989,8 @@ class CppEmitter {
     int indent_ = 1;
     int matchDepth_ = 0;
     bool inMethod_ = false;
+    bool butuhJaringan_ = false;
+    bool butuhGUI_ = false;
 
     std::string fresh(const std::string& pfx) { return pfx + std::to_string(++nextId_); }
     std::string ind() const { return std::string(static_cast<size_t>(indent_ * 4), ' '); }
@@ -2151,8 +2252,10 @@ class CppEmitter {
         }
         out_ << ind() << "mhd_rt::decl_cell(" << cpp << ", mhd_rt::Value::funcOf("
              << cpp_str_lit(st.name) << ", ";
+        if (st.asinkron) out_ << "fitur::asinkron<mhd_rt::Value,mhd_rt::RuntimeErr>(";
         emitFunctionBodyLambda(st.name, st.params, st.typeName, st.syarat, st.jamin,
                                true, nullptr, st.body, false, "", st.line);
+        if (st.asinkron) out_ << ")";
         out_ << "), false, " << cpp_str_lit(st.name) << ", " << st.line << ");\n";
     }
 
@@ -2218,13 +2321,109 @@ class CppEmitter {
         out_ << ind() << "}\n";
     }
 
+    // Hanya nama lokal, literal bulat, dan operasi murni. Jika jenis atau
+    // mutabilitas berubah, jalur Value biasa tetap menjalankan seluruh loop.
+    struct LoopBulat {
+        std::map<std::string, std::string> locals;
+        std::unordered_set<std::string> writes;
+    };
+
+    std::string aritmetikaBulat(const std::string& a, const std::string& op,
+                               const std::string& b) {
+        if (a.empty() || b.empty() || (op != "+" && op != "-" && op != "*")) return "";
+        return "static_cast<long long>(static_cast<uint64_t>(" + a + ") " + op +
+               " static_cast<uint64_t>(" + b + "))";
+    }
+
+    std::string ekspresiBulat(const Expr& e, LoopBulat& loop) {
+        if (e.kind == ExprKind::NumInt) return std::to_string(e.i) + "LL";
+        if (e.kind == ExprKind::Var) {
+            auto cell = lookupVar(e.name);
+            if (cell.empty()) return "";
+            auto& local = loop.locals[cell];
+            if (local.empty()) local = fresh("angka_");
+            return local;
+        }
+        if (e.kind != ExprKind::Binary) return "";
+        auto kiri = ekspresiBulat(*e.left, loop);
+        auto kanan = ekspresiBulat(*e.right, loop);
+        if (kiri.empty() || kanan.empty()) return "";
+        if (e.name == "%" && e.right->kind == ExprKind::NumInt && e.right->i > 0)
+            return "([](long long v){auto r = v % " + kanan +
+                   "; return r < 0 ? r + " + kanan + " : r;}(" + kiri + "))";
+        return aritmetikaBulat(kiri, e.name, kanan);
+    }
+
+    void cobaLoopBulat(const Stmt& st) {
+        const auto& cond = *st.value;
+        if (cond.kind != ExprKind::Binary || st.body.empty() ||
+            (cond.name != "<" && cond.name != "<=" && cond.name != ">" && cond.name != ">=")) return;
+        LoopBulat loop;
+        auto kiri = ekspresiBulat(*cond.left, loop);
+        auto kanan = ekspresiBulat(*cond.right, loop);
+        if (kiri.empty() || kanan.empty()) return;
+        std::ostringstream body;
+        for (const auto& s : st.body) {
+            if (s->kind != StmtKind::ExprStmt || !s->value) return;
+            const auto& e = *s->value;
+            if (e.kind != ExprKind::Assign || e.left->kind != ExprKind::Var) return;
+            auto dst = ekspresiBulat(*e.left, loop);
+            auto src = ekspresiBulat(*e.right, loop);
+            if (e.name != "=" && e.name != "+=" && e.name != "-=" && e.name != "*=") return;
+            if (e.name != "=") src = aritmetikaBulat(dst, e.name.substr(0, 1), src);
+            if (dst.empty() || src.empty()) return;
+            loop.writes.insert(lookupVar(e.left->name));
+            body << ind() << "        " << dst << " = " << src << ";\n";
+        }
+        out_ << ind() << "if (true";
+        for (const auto& [cell, local] : loop.locals) {
+            out_ << " && " << cell << "->defined && " << cell << "->v.t == mhd_rt::VT::Int";
+            if (loop.writes.count(cell)) out_ << " && !" << cell << "->isConst";
+        }
+        out_ << ") {\n";
+        for (const auto& [cell, local] : loop.locals)
+            out_ << ind() << "    long long " << local << " = " << cell << "->v.i;\n";
+        out_ << ind() << "    while (" << kiri << " " << cond.name << " " << kanan << ") {\n"
+             << body.str() << ind() << "    }\n";
+        for (const auto& cell : loop.writes)
+            out_ << ind() << "    " << cell << "->v.i = " << loop.locals.at(cell) << ";\n";
+        out_ << ind() << "} else ";
+    }
+
+    // Parser telah membatasi isi blok ini ke ekspresi literal. Gunakan
+    // evaluator yang sama dengan run, lalu tanam hasilnya ke program.
+    Program programKonstan_;
+    std::unique_ptr<VM> vmKonstan_;
+    std::string emitKonstan(const Expr& e) {
+        if (e.kind == ExprKind::ListLit) {
+            std::string s = "mhd_rt::Value::listOf({";
+            for (const auto& item : e.args) s += emitKonstan(*item) + ",";
+            return s + "})";
+        }
+        if (e.kind == ExprKind::StrLit) return emitExpr(e);
+        if (!vmKonstan_) vmKonstan_ = std::make_unique<VM>(programKonstan_);
+        auto v = vmKonstan_->evalExpr(e, vmKonstan_->globalEnv);
+        Expr hasil;
+        switch (v.t) {
+            case VT::Int: hasil.kind = ExprKind::NumInt; hasil.i = v.i; break;
+            case VT::Float:
+                if (!std::isfinite(v.d)) throw RuntimeError2("Angka kompilasi tidak hingga", e.line);
+                hasil.kind = ExprKind::NumFloat; hasil.d = v.d; break;
+            case VT::Bool: hasil.kind = ExprKind::BoolLit; hasil.b = v.b; break;
+            case VT::Null: hasil.kind = ExprKind::NullLit; break;
+            default: throw NeedsPythonFallback("tipe nilai blok kompilasi");
+        }
+        return emitExpr(hasil);
+    }
+
     void emitStmt(const Stmt& st) {
         switch (st.kind) {
             case StmtKind::Let:
             case StmtKind::Const: {
                 // Evaluasi RHS DULU sebelum menambah variabel ke scope blok saat ini
                 // sehingga `buat x = 10; jika benar { tulis x; buat x = 20 }` bekerja 100%!
-                std::string valExpr = st.value ? emitExpr(*st.value) : "mhd_rt::Value::null()";
+                std::string valExpr = st.compileTime ? emitKonstan(*st.value) :
+                    st.value ? emitExpr(*st.value) : "mhd_rt::Value::null()";
                 std::string tmpVal = fresh("_lv_");
                 out_ << ind() << "mhd_rt::Value " << tmpVal << " = " << valExpr << ";\n";
                 std::string declClsVar;
@@ -2281,6 +2480,7 @@ class CppEmitter {
                 out_ << "\n";
                 break;
             case StmtKind::While:
+                cobaLoopBulat(st);
                 out_ << ind() << "while (mhd_rt::is_truthy(" << emitExpr(*st.value) << ")) {\n";
                 ++indent_;
                 out_ << ind() << "try {\n";
@@ -2448,6 +2648,24 @@ class CppEmitter {
             case StmtKind::ClassDecl:
                 emitClassDecl(st);
                 break;
+            case StmtKind::Namespace: {
+                auto module = fresh("ns_");
+                out_ << ind() << "auto " << module << " = std::make_shared<mhd_rt::Mod>();\n";
+                out_ << ind() << module << "->name = " << cpp_str_lit(st.name) << ";\n";
+                scopes_.push_back({});
+                emitBlockBody(st.body);
+                for (const auto& [name, cell] : scopes_.back().vars)
+                    out_ << ind() << module << "->fields[" << cpp_str_lit(name) << "] = " << cell << ";\n";
+                scopes_.pop_back();
+                auto cell = lookupInTop(st.name);
+                if (cell.empty()) {
+                    cell = defineVar(st.name);
+                    out_ << ind() << "auto " << cell << " = mhd_rt::mk_uninit();\n";
+                }
+                out_ << ind() << "mhd_rt::decl_cell(" << cell << ", mhd_rt::Value::modOf(" << module
+                     << "), false, " << cpp_str_lit(st.name) << ", " << st.line << ");\n";
+                break;
+            }
             case StmtKind::Import: {
                 std::string alias = importAliasOf(st);
                 std::string defName = path_to_u8(u8path_mohede(st.importPath).stem());
@@ -2467,6 +2685,8 @@ class CppEmitter {
     }
 
     std::string emitExpr(const Expr& e) {
+        if (e.kind == ExprKind::Var && e.name=="Jendela") butuhGUI_ = true;
+        if (e.kind == ExprKind::Var && (e.name == "Akal" || e.name == "Layanan")) butuhJaringan_ = true;
         switch (e.kind) {
             case ExprKind::NumInt:
                 return "mhd_rt::Value::integer(" + std::to_string(e.i) + "LL)";
@@ -2534,6 +2754,7 @@ class CppEmitter {
             case ExprKind::Spread:
                 return emitExpr(*e.left);
             case ExprKind::Unary:
+                if (e.name=="tunggu") return "fitur::tunggu<mhd_rt::Value,mhd_rt::RuntimeErr>(" + emitExpr(*e.left) + "," + std::to_string(e.line) + ")";
                 if (e.name == "-") return "mhd_rt::val_neg(" + emitExpr(*e.left) + ", " + std::to_string(e.line) + ")";
                 if (e.name == "!") return "mhd_rt::Value::boolean(!mhd_rt::is_truthy(" + emitExpr(*e.left) + "))";
                 return emitExpr(*e.left);
@@ -2543,8 +2764,12 @@ class CppEmitter {
             case ExprKind::Logical: {
                 std::ostringstream ss;
                 ss << "[&]() -> mhd_rt::Value { mhd_rt::Value _l = " << emitExpr(*e.left) << "; ";
-                if (e.name == "&&") ss << "return mhd_rt::is_truthy(_l) ? " << emitExpr(*e.right) << " : _l; }()";
-                else ss << "return mhd_rt::is_truthy(_l) ? _l : " << emitExpr(*e.right) << "; }()";
+                if (e.name == "??") {
+                    ss << "return _l.t == mhd_rt::VT::Null ? " << emitExpr(*e.right) << " : _l; }()";
+                } else {
+                    ss << "return mhd_rt::Value::boolean(mhd_rt::is_truthy(_l) " << e.name
+                       << " mhd_rt::is_truthy(" << emitExpr(*e.right) << ")); }()";
+                }
                 return ss.str();
             }
             case ExprKind::Ternary:
@@ -2773,6 +2998,20 @@ public:
         scopes_.pop_back();
 
         std::ostringstream full;
+        full << "#include <map>\n#include <type_traits>\n#include <filesystem>\n#include <fstream>\n"
+                "#include <vector>\n#include <cstdint>\n#include <stdexcept>\n#include <string>\n"
+             << "#include <array>\n#ifdef _WIN32\n#ifndef NOMINMAX\n#define NOMINMAX\n#endif\n#include <winsock2.h>\n#include <windows.h>\n#else\n#include <fcntl.h>\n#include <unistd.h>\n#endif\n"
+             << mhd_sinkron_source << "\n" << mhd_lumbung_source << "\n";
+        full << "#include <set>\n#include <chrono>\n#include <cmath>\n#include <cstdlib>\n#include <future>\n#include <thread>\n#include <iostream>\n#include <iterator>\n"
+                "#ifdef _WIN32\n#ifndef NOMINMAX\n#define NOMINMAX\n#endif\n#include <winsock2.h>\n#include <windows.h>\n#include <GL/gl.h>\n#endif\n"
+             << mhd_fisika_source << "\n" << mhd_layar_source << "\n"
+             << mhd_adegan_source << "\n" << mhd_fitur_source << "\n";
+        if (butuhGUI_) full << "#define MHD_HAS_GUI\n" << mhd_ui_os << "\n" << mhd_ui_source << "\n";
+        if (butuhJaringan_) {
+            full << "#define MHD_HAS_JARINGAN\n#include <sstream>\n#include <algorithm>\n"
+                    "#ifdef _WIN32\n#include <winhttp.h>\n#else\n#include <sys/socket.h>\n#include <netinet/in.h>\n#include <unistd.h>\n#endif\n"
+                 << mhd_jaringan_source << "\n" << mhd_http_source << "\n" << mhd_akal_source << "\n";
+        }
         full << emitted_runtime_header() << "\n";
         full << modDecls_.str() << "\n";
         full << modDefs_.str() << "\n";
@@ -2821,7 +3060,9 @@ inline void build_standalone_exe(const fs::path& sourcePath, const fs::path& out
     scan_for_python_only_features(*prog, sourcePath);
 
     build_detail::CppEmitter emitter;
-    std::string cppCode = emitter.transpile(*prog, sourcePath);
+    auto cppCode = SkalarBulat{}.coba(*prog);
+    const bool skalar = !cppCode.empty();
+    if (!skalar) cppCode = emitter.transpile(*prog, sourcePath);
 
     static std::atomic<unsigned long> seq{0};
     fs::path buildRoot = fs::current_path() / ".mohede_build";
@@ -2845,16 +3086,25 @@ inline void build_standalone_exe(const fs::path& sourcePath, const fs::path& out
     }
 
     std::vector<std::string> cmd = {
-        "g++", "-O3", "-std=c++23", "-static", "-pthread",
+#ifdef _WIN32
+        "g++", "-static",
+#else
+        std::getenv("CXX") ? std::getenv("CXX") : "c++",
+#endif
+        "-O3", "-std=c++23", "-pthread",
         "-o", path_to_u8(outExePath), path_to_u8(tmpCpp)
     };
 #ifdef _WIN32
-    cmd.push_back("-lpsapi");
+    cmd.insert(cmd.end(), {"-lpsapi","-luser32","-lgdi32","-lopengl32","-lwinhttp","-lws2_32"});
 #endif
+    if (skalar) {
+        // Semantik Mohede membungkus aritmetika 64-bit termasuk saat LTO.
+        cmd.insert(cmd.end(), {"-fwrapv", "-flto", "-fno-exceptions", "-fno-rtti"});
+    }
     int rc = proc_detail::run_subprocess(cmd);
     if (rc != 0) {
-        throw RuntimeError2("Kompilasi C++23 via g++ gagal (exit code " + std::to_string(rc) +
-                            "). Pastikan MinGW-w64 g++ (C++23) terpasang di PATH.", 1);
+        throw RuntimeError2("Kompilasi C++23 gagal (exit code " + std::to_string(rc) +
+                            "). Pastikan compiler C++23 tersedia di PATH.", 1);
     }
 }
 

@@ -367,7 +367,7 @@ private:
         for (const auto& kv : builtin_return_types()) {
             define(kv.first, "tugas", false, false);
         }
-        for (const char* mod : {"Berkas", "File", "Waktu", "Time", "JSON", "Kripto", "Crypto"}) {
+        for (const char* mod : {"Layanan", "Tampilan", "Akal", "Jendela", "Dunia3D", "Inti", "Lumbung", "Berkas", "File", "Waktu", "Time", "JSON", "Kripto", "Crypto"}) {
             define(mod, std::string("stdlib:") + mod, false, false);
         }
 
@@ -532,6 +532,10 @@ private:
             }
             case StmtKind::ExprStmt:
                 if (st.value) checkExpr(*st.value);
+                break;
+            case StmtKind::Namespace:
+                checkBlock(st.body);
+                define(st.name, "semua", false, false);
                 break;
             case StmtKind::Block:
                 checkBlock(st.body);
@@ -751,16 +755,19 @@ private:
                 return checkExpr(*e.left);
             case ExprKind::Unary: {
                 std::string ot = checkExpr(*e.left);
+                if (e.name == "tunggu") return "semua";
                 if (e.name == "!") return "logika";
                 if (ot != "semua" && !is_numeric(ot)) {
                     err("Operator '" + e.name + "' membutuhkan angka, mendapat " + dispType(ot), e.line, e.col);
                 }
                 return ot;
             }
-            case ExprKind::Logical:
-                checkExpr(*e.left);
-                checkExpr(*e.right);
+            case ExprKind::Logical: {
+                auto lt = checkExpr(*e.left);
+                auto rt = checkExpr(*e.right);
+                if (e.name == "??") return lt == "kosong" ? rt : lt;
                 return "logika";
+            }
             case ExprKind::Ternary: {
                 checkExpr(*e.left);
                 std::string t1 = checkExpr(*e.right);

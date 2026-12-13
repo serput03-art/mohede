@@ -1,11 +1,12 @@
 #pragma once
 // =====================================================================
-// mohede_lexer.hpp — Lexer (Tokenizer) Mohede v2.2.0
+// mohede_lexer.hpp — Lexer (Tokenizer) Mohede v2.6.0
 // Paritas penuh dengan mohede/lexer.py (dwibahasa, raw & triple strings,
 // UTF-8 BOM, ++/--, ..., .., ?, |, =>; kata Gaya Kertas tetap Ident).
 // =====================================================================
 
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <string>
 #include <unordered_map>
@@ -32,7 +33,7 @@ enum class TT {
     Eq, Ne, Lt, Le, Gt, Ge, Bang,
     PlusAssign, MinusAssign, StarAssign, SlashAssign, PercentAssign,
     PlusPlus, MinusMinus,
-    Power, Arrow, DotDot, Spread, Question, Pipe
+    Power, Arrow, DotDot, Spread, Question, Coalesce, Pipe
 };
 
 struct Token {
@@ -225,6 +226,7 @@ public:
                 else if (two == "%=") mt = TT::PercentAssign;
                 else if (two == "&&") mt = TT::And;
                 else if (two == "||") mt = TT::Or;
+                else if (two == "??") mt = TT::Coalesce;
                 else if (two == "++") mt = TT::PlusPlus;
                 else if (two == "--") mt = TT::MinusMinus;
                 else if (two == "=>") mt = TT::Arrow;
@@ -324,17 +326,21 @@ private:
         tok.line = line;
         tok.col = col;
         tok.text = buf;
-        if (isFloat) {
-            tok.type = TT::Float;
-            tok.d = std::stod(buf);
-        } else {
+        if (!isFloat) {
             tok.type = TT::Int;
             try {
                 tok.i = std::stoll(buf);
-            } catch (...) {
-                tok.type = TT::Float;
-                tok.d = std::stod(buf);
+                return tok;
+            } catch (const std::out_of_range&) {
+                // Pertahankan konversi bilangan besar ke pecahan.
             }
+        }
+        tok.type = TT::Float;
+        char* end = nullptr;
+        tok.d = std::strtod(buf.c_str(), &end);
+        if (*end || !std::isfinite(tok.d)) {
+            throw CompileError("Angka tidak valid atau di luar jangkauan",
+                               line, col, "Error Leksikal", line_at(src_, line));
         }
         return tok;
     }

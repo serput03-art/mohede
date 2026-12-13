@@ -1,0 +1,90 @@
+#version 450
+// Model bidang jarak. Posisi langkah dan kamera berasal dari program .mhd.
+layout(local_size_x=8, local_size_y=8) in;
+layout(set=0,binding=0,std430) writeonly buffer Frame {uint px[];};
+layout(push_constant) uniform Pose {float phase;float yaw;float height;float pad;} k;
+float box(vec3 p,vec3 b,float r) {
+    vec3 q=abs(p)-b;
+    return length(max(q,0.))+min(max(max(q.x,q.y),q.z),0.)-r;
+}
+float segment(vec3 p, vec3 a,vec3 b,float r){
+    vec3 v=b-a;
+    return length((p-a)-v*clamp(dot(p-a,v)/dot(v,v),0.,1.))-r;
+}
+vec2 pick(vec2 a,float d,float id){return d<a.x?vec2(d,id):a;}
+vec2 model(vec3 p){
+    float t=k.phase,w=sin(t),h=.038*cos(t*2.);
+    vec3 q=p-vec3(0,h,0);
+    vec2 d=vec2(box(q-vec3(0,1.17,0),vec3(.275,.22,.16),.11),1);
+    d=pick(d,box(q-vec3(0,1.15,-.25),vec3(.205,.185,.085),.07),2);
+    d=pick(d,box(q-vec3(0,1.18,.266),vec3(.128,.051,.002),.014),2);
+    d=pick(d,box(q-vec3(0,1.18,.284),vec3(.075,.013,.002),.005),3);
+    q.x-=.03*w;
+    d=pick(d,box(q-vec3(0,1.835,0),vec3(.33,.20,.219),.152),1);
+    d=pick(d,box(q-vec3(0,1.828,.265),vec3(.28,.104,.047),.098),2);
+    d=pick(d,box(vec3(abs(q.x)-.148,q.y-1.83,q.z-.411),vec3(.008,.044,.008),.021),3);
+    d=pick(d,segment(q,vec3(.22,2.1,0),vec3(.28,2.35,0),.018),2);
+    d=pick(d,length(q-vec3(.28,2.35,0))-.059,4);
+    d=pick(d,length(vec3(abs(q.x)-.46,q.y-1.84,q.z))-.106,4);
+    for(int j=-1;j<=1;j+=2){
+        float s=float(j),f=w*s,lift=max(cos(t)*s,0.);
+        vec3 hip=vec3(.196*s,.88+h,0);
+        vec3 knee=vec3(.216*s,.535+lift*.055,.05+.133*f+.13*lift);
+        vec3 foot=vec3(.223*s,.14+lift*.19,.035+.297*f);
+        d=pick(d,segment(p,hip,knee,.107),2);
+        d=pick(d,segment(p,knee,foot,.117),1);
+        d=pick(d,box(p-foot,vec3(.085,.045,.132),.081),2);
+        d=pick(d,box(p-foot-vec3(0,.05,.048),vec3(.088,.05,.090),.07),4);
+        vec3 shoulder=vec3(.439*s,1.31+h,0);
+        vec3 elbow=vec3(.524*s,1.019+h,-.22*f);
+        vec3 hand=vec3(.486*s,.796+h+.13*abs(f),.138-.39*f);
+        d=pick(d,segment(p,shoulder,elbow,.10),1);
+        d=pick(d,segment(p,elbow,hand,.092),2);
+        d=pick(d,length(p-hand)-.127,4);
+    }
+    return d;
+}
+vec2 scene(vec3 p){
+    float bound=length(p-vec3(0,1.25,0))-1.47;
+    if(bound>.18)return vec2(bound,0);
+    return model(p);
+}
+vec3 normal(vec3 p){
+    vec2 e=vec2(.0012,0);
+    return normalize(vec3(model(p+e.xyy).x-model(p-e.xyy).x,model(p+e.yxy).x-model(p-e.yxy).x,model(p+e.yyx).x-model(p-e.yyx).x));
+}
+void main(){
+    uvec2 xy=gl_GlobalInvocationID.xy;
+    vec2 uv=(vec2(xy)+.5-vec2(320,180))/360.;
+    vec3 ro=vec3(4.8*sin(k.yaw),k.height,4.8*cos(k.yaw));
+    vec3 f=normalize(vec3(0,1.21,0)-ro);
+    vec3 r=normalize(cross(f,vec3(0,1,0)));
+    vec3 rd=normalize(1.58*f+uv.x*r-uv.y*cross(r,f));
+    vec3 sky=mix(vec3(.052,.175,.223),vec3(.002,.014,.041),smoothstep(-.18,.35,rd.y));
+    float ground=rd.y<-.001?-ro.y/rd.y:100.;
+    float t=0.;float mat=0.;
+    for(int i=0;i<68 && t<min(ground,7.);i++){
+        vec2 hit=scene(ro+t*rd);
+        if(hit.x<.0015){mat=hit.y;break;}
+        t+=hit.x*.95;
+    }
+    vec3 col=sky;
+    if(mat>.5) {
+        vec3 p=ro+rd*t,n=normal(p),l=normalize(vec3(-.56,1,.56));
+        vec3 a=mat<1.5?vec3(.83,.91,.96):mat<2.5?vec3(.021,.054,.081):mat<3.5?vec3(.17,1,.78):vec3(1,.27,.057);
+        col=a*(.32+.75*max(dot(n,l),0.))+vec3(.14,.44,.45)*pow(1.-max(0.,dot(n,-rd)),3.);
+        col+=.27*pow(max(dot(n,normalize(l-rd)),0.),34.);
+        if(mat==3.)col=a*1.3;
+    } else if(ground<70.){
+        vec3 p=ro+rd*ground;
+        p.z+=k.phase*.297;
+        vec2 cell=abs(fract(p.xz*1.5)-.5);
+        float grid=smoothstep(.487,.5,max(cell.x,cell.y));
+        float tile=mod(floor(p.x*1.5)+floor(p.z*1.5),2.);
+        vec3 floorCol=vec3(.026,.081,.102)*(.77+.23*tile)+grid*vec3(.038,.17,.14);
+        float shade=exp(-dot((ro+rd*ground).xz,(ro+rd*ground).xz)*2.5);
+        col=mix(floorCol*(1.-.85*shade),sky,smoothstep(5.,18.,ground));
+    }
+    col=pow(clamp(col,0.,1.),vec3(.45455));
+    px[xy.y*640+xy.x]=packUnorm4x8(vec4(col.bgr,1.));
+}

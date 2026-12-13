@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -38,6 +39,11 @@
 #include <sys/resource.h>
 #endif
 
+#include "../mohede/lumbung.hpp"
+#include "mohede_fitur.hpp"
+#include "mohede_jaringan.hpp"
+#include "mohede_akal.hpp"
+#include "mohede_jendela.hpp"
 #include "mohede_ast.hpp"
 #include "mohede_lexer.hpp"
 #include "mohede_parser.hpp"
@@ -256,12 +262,12 @@ inline bool is_native_kripto_method(const std::string& m) {
 }
 
 inline bool is_native_waktu_method(const std::string& m) {
-    return m == "sekarang" || m == "now" || m == "ms" ||
+    return m == "tidurAsinkron" || m == "sekarang" || m == "now" || m == "ms" ||
            m == "tidur" || m == "sleep" || m == "ukur" || m == "measure";
 }
 
 inline bool is_python_only_berkas_method(const std::string& m) {
-    return m == "bacaTeksAsinkron" || m == "readTextAsync" ||
+    return m == "readTextAsync" ||
            m == "tulisTeksAsinkron" || m == "writeTextAsync" ||
            m == "bacaJSONAsinkron" || m == "readJSONAsync" ||
            m == "tulisJSONAsinkron" || m == "writeJSONAsync";
@@ -286,6 +292,15 @@ inline void scan_expr(const ExprP& e,
         case ExprKind::Member:
             if (e->left && e->left->kind == ExprKind::Var && !shadowed.count(e->left->name)) {
                 const std::string& mod = e->left->name;
+                if ((mod=="Tampilan" && (e->name=="elemen" || e->name=="tag" || e->name=="tautan" ||
+                        e->name=="gambar" || e->name=="teksAman" || e->name=="dokumen" ||
+                        e->name=="gaya" || e->name=="skrip")) ||
+                    (mod=="Jendela" && (e->name=="pesan" || e->name=="buat" || e->name=="baru" ||
+                    e->name=="create" || e->name=="window")) ||
+                    (mod=="Layanan" && e->name=="sajikan") ||
+                    (mod=="Akal" && (e->name=="klasifikasi" || e->name=="tanyaAI" || e->name=="tanya" ||
+                    e->name=="askAI" || e->name=="status" || e->name=="ringkas" || e->name=="summarize" ||
+                    e->name=="validasi" || e->name=="validate"))) return;
                 if ((mod == "Kripto" || mod == "Crypto") && !is_native_kripto_method(e->name)) {
                     throw NeedsPythonFallback("method '" + mod + "." + e->name + "' (runtime Python)");
                 }
@@ -389,6 +404,10 @@ inline void scan_stmts(const std::vector<StmtP>& stmts,
             case StmtKind::ExprStmt:
             case StmtKind::Return:
                 scan_expr(st->value, shadowed, baseDir, visitedFiles);
+                break;
+            case StmtKind::Namespace:
+                scan_stmts(st->body, shadowed, baseDir, visitedFiles);
+                shadowed.insert(st->name);
                 break;
             case StmtKind::Block:
                 scan_stmts(st->body, shadowed, baseDir, visitedFiles);
@@ -1100,6 +1119,7 @@ public:
             if (st && st->kind == StmtKind::FnDecl) {
                 auto uf = std::make_shared<UserFunction>();
                 uf->name = st->name;
+                uf->asinkron = st->asinkron;
                 uf->params = st->params;
                 uf->returnType = st->typeName;
                 uf->syarat = st->syarat;
@@ -1123,6 +1143,75 @@ public:
         execStatements(stmts, child);
     }
 
+    // Siapkan seluruh instruksi sebelum menulis variabel apa pun. Tanpa
+    // deklarasi atau panggilan, alamat sel dalam scope ini tetap stabil.
+    static bool loopBulat(const Stmt& st, const std::shared_ptr<Environment>& env) {
+        const Expr& cond = *st.value;
+        if (cond.kind != ExprKind::Binary || st.body.empty() ||
+            (cond.name != "<" && cond.name != "<=" && cond.name != ">" && cond.name != ">="))
+            return false;
+        struct Instruksi {
+            char op;
+            long long *dst, *a, *b;
+        };
+        std::vector<Instruksi> kode;
+        std::deque<long long> sementara;
+        auto sel = [&](const Expr& e, bool tulis) -> long long* {
+            if (e.kind == ExprKind::NumInt && !tulis) return &sementara.emplace_back(e.i);
+            if (e.kind != ExprKind::Var) return nullptr;
+            auto pemilik = findEnv(e.name, env);
+            if (!pemilik || (tulis && pemilik->consts.count(e.name))) return nullptr;
+            auto& v = pemilik->vars.at(e.name);
+            return v.t == VT::Int ? &v.i : nullptr;
+        };
+        auto baca = [&](auto&& self, const Expr& e) -> long long* {
+            if (e.kind != ExprKind::Binary) return sel(e, false);
+            if (e.name != "+" && e.name != "-" && e.name != "*" &&
+                !(e.name == "%" && e.right->kind == ExprKind::NumInt && e.right->i > 0))
+                return nullptr;
+            auto a = self(self, *e.left);
+            auto b = self(self, *e.right);
+            if (!a || !b) return nullptr;
+            auto dst = &sementara.emplace_back(0);
+            kode.push_back({e.name[0], dst, a, b});
+            return dst;
+        };
+        auto kiri = sel(*cond.left, false);
+        auto kanan = sel(*cond.right, false);
+        if (!kiri || !kanan) return false;
+        for (const auto& s : st.body) {
+            if (s->kind != StmtKind::ExprStmt || !s->value) return false;
+            const auto& e = *s->value;
+            if (e.kind != ExprKind::Assign ||
+                (e.name != "=" && e.name != "+=" && e.name != "-=" && e.name != "*="))
+                return false;
+            auto dst = sel(*e.left, true);
+            auto src = baca(baca, *e.right);
+            if (!dst || !src) return false;
+            kode.push_back({e.name[0], dst, dst, src});
+        }
+        if (cond.name[0] == '>') std::swap(kiri, kanan);
+        const bool inklusif = cond.name.size() == 2;
+        while (inklusif ? *kiri <= *kanan : *kiri < *kanan) {
+            for (const auto& ins : kode) {
+                const auto a = static_cast<uint64_t>(*ins.a);
+                const auto b = static_cast<uint64_t>(*ins.b);
+                switch (ins.op) {
+                    case '=': *ins.dst = *ins.b; break;
+                    case '+': *ins.dst = static_cast<long long>(a + b); break;
+                    case '-': *ins.dst = static_cast<long long>(a - b); break;
+                    case '*': *ins.dst = static_cast<long long>(a * b); break;
+                    case '%': {
+                        const auto r = *ins.a % *ins.b;
+                        *ins.dst = r < 0 ? r + *ins.b : r;
+                        break;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
     void execStmt(const Stmt& st, std::shared_ptr<Environment>& env) {
         switch (st.kind) {
             case StmtKind::Let:
@@ -1141,6 +1230,7 @@ public:
             case StmtKind::FnDecl: {
                 auto uf = std::make_shared<UserFunction>();
                 uf->name = st.name;
+                uf->asinkron = st.asinkron;
                 uf->params = st.params;
                 uf->returnType = st.typeName;
                 uf->syarat = st.syarat;
@@ -1179,6 +1269,14 @@ public:
                 env->vars[st.name] = Value::classOf(cls);
                 break;
             }
+            case StmtKind::Namespace: {
+                auto child = Environment::makeChild(env);
+                execStatements(st.body, child);
+                if (env->consts[st.name]) throw RuntimeError2("Tidak dapat menimpa konstanta " + st.name, st.line);
+                env->vars[st.name] = Value::moduleOf(std::make_shared<ModuleObj>(
+                    ModuleObj{st.name, "", child, nullptr}));
+                break;
+            }
             case StmtKind::Import: {
                 auto mod = execImport(st);
                 std::string alias = st.name.empty() ? mod->name : st.name;
@@ -1203,6 +1301,7 @@ public:
                 }
                 break;
             case StmtKind::While:
+                if (loopBulat(st, env)) break;
                 while (truthy(evalExpr(*st.value, env))) {
                     try { execBlockScoped(st.body, env); }
                     catch (ContinueSig) { continue; }
@@ -1439,12 +1538,29 @@ public:
     Value callValue(Value callee, std::vector<Value>& args, int line) {
         if (callee.t == VT::Native) return callee.native(args, line);
         if (callee.t == VT::Class) return instantiateClass(callee.cls, args, line);
+        if (callee.t == VT::Func && callee.ufn->asinkron) {
+            auto fn = std::make_shared<UserFunction>(*callee.ufn);
+            fn->closure.reset();
+            fn->asinkron = false;
+            auto jalan = fitur::asinkron<Value, RuntimeError2>([fn](auto& a,int ln) {
+                Program kosong;
+                VM vm(kosong);
+                fn->closure = vm.globalEnv;
+                activeVM() = &vm;
+                return vm.callUserFunc(fn,a,ln);
+            });
+            return jalan(args,line);
+        }
         if (callee.t == VT::Func) return callUserFunc(callee.ufn, args, line);
         throw RuntimeError2("Nilai bertipe " + typeName(callee) + " tidak dapat dipanggil", line);
     }
 
     Value evalMethodCall(Value obj, const std::string& mname,
                          std::vector<Value>& args, int line) {
+        if (obj.panel) return ui::aksi<Value,RuntimeError2>(obj,mname,args,line,[this,line](Value fn){
+            std::vector<Value> kosong;
+            return callValue(fn,kosong,line);
+        });
         if (obj.t == VT::Super) {
             if (!obj.cls) throw RuntimeError2("Kelas ini tidak memiliki induk", line);
             auto res = obj.cls->lookupMethod(mname, obj.cls);
@@ -1749,7 +1865,7 @@ public:
             if (!l.isNumber() || !r.isNumber()) throw RuntimeError2("Modulo membutuhkan angka", line, col);
             if (l.t == VT::Int && r.t == VT::Int) {
                 if (r.i == 0) throw RuntimeError2("Modulo dengan nol", line, col);
-                long long m = l.i % r.i;
+                long long m = r.i == -1 ? 0 : l.i % r.i;  // LLONG_MIN % -1
                 if (m != 0 && ((m < 0) != (r.i < 0))) m += r.i;
                 return Value::integer(m);
             }
@@ -1912,6 +2028,7 @@ public:
             }
             case ExprKind::Unary: {
                 Value v = evalExpr(*e.left, env);
+                if (e.name == "tunggu") return fitur::tunggu<Value, RuntimeError2>(v,e.line);
                 if (e.name == "-") {
                     if (!v.isNumber()) throw RuntimeError2("Operator '-' membutuhkan angka", e.line);
                     return (v.t == VT::Int) ? Value::integer(-v.i) : Value::floating(-v.d);
@@ -1924,8 +2041,9 @@ public:
             }
             case ExprKind::Logical: {
                 Value l = evalExpr(*e.left, env);
-                if (e.name == "&&") return truthy(l) ? evalExpr(*e.right, env) : l;
-                return truthy(l) ? l : evalExpr(*e.right, env);
+                if (e.name == "??") return l.t == VT::Null ? evalExpr(*e.right, env) : l;
+                if (e.name == "&&") return Value::boolean(truthy(l) && truthy(evalExpr(*e.right, env)));
+                return Value::boolean(truthy(l) || truthy(evalExpr(*e.right, env)));
             }
             case ExprKind::Ternary:
                 return truthy(evalExpr(*e.left, env)) ? evalExpr(*e.right, env) : evalExpr(*e.third, env);
@@ -2442,6 +2560,75 @@ public:
         auto addM = [](const std::shared_ptr<Environment>& menv, std::initializer_list<const char*> names, NativeFn fn) {
             for (const char* n : names) menv->vars[n] = Value::nativeFn(n, fn);
         };
+        {
+            auto m = std::make_shared<Environment>();
+            addM(m, {"teksAman"}, fitur::panggil<0, Value, RuntimeError2>);
+            addM(m, {"elemen","tag"}, fitur::web<0,Value,RuntimeError2>);
+            addM(m, {"tautan"}, fitur::web<1,Value,RuntimeError2>);
+            addM(m, {"gambar"}, fitur::web<2,Value,RuntimeError2>);
+            addM(m, {"dokumen"}, fitur::panggil<1, Value, RuntimeError2>);
+            addM(m, {"gaya"}, fitur::panggil<7, Value, RuntimeError2>);
+            addM(m, {"skrip"}, fitur::panggil<8, Value, RuntimeError2>);
+            globalEnv->vars["Tampilan"] = Value::moduleOf(std::make_shared<ModuleObj>(ModuleObj{"Tampilan", "", m, nullptr}));
+        }
+        {
+            auto m = std::make_shared<Environment>();
+            addM(m, {"klasifikasi"}, fitur::panggil<2, Value, RuntimeError2>);
+            addM(m, {"tanyaAI","tanya","askAI"}, [](std::vector<Value>& a,int ln) {
+                return akal::panggil<0,Value,RuntimeError2>(a,ln,
+                    [](const std::string& s){return json_parse(s);},
+                    [](const Value& v){return json_stringify(v);});
+            });
+            addM(m, {"validasi","validate"}, [](std::vector<Value>& a,int ln) {
+                return akal::panggil<1,Value,RuntimeError2>(a,ln,
+                    [](const std::string& s){return json_parse(s);},
+                    [](const Value& v){return json_stringify(v);});
+            });
+            addM(m, {"status"}, [](std::vector<Value>& a,int ln) {
+                return akal::panggil<2,Value,RuntimeError2>(a,ln,
+                    [](const std::string& s){return json_parse(s);},
+                    [](const Value& v){return json_stringify(v);});
+            });
+            addM(m, {"ringkas","summarize"}, [](std::vector<Value>& a,int ln) {
+                return akal::panggil<3,Value,RuntimeError2>(a,ln,
+                    [](const std::string& s){return json_parse(s);},
+                    [](const Value& v){return json_stringify(v);});
+            });
+            globalEnv->vars["Akal"] = Value::moduleOf(std::make_shared<ModuleObj>(ModuleObj{"Akal", "", m, nullptr}));
+        }
+        {
+            auto m = std::make_shared<Environment>();
+            addM(m, {"pesan"}, fitur::panggil<3, Value, RuntimeError2>);
+            addM(m, {"buat","baru","create","window"}, ui::buat<Value,RuntimeError2>);
+            globalEnv->vars["Jendela"] = Value::moduleOf(std::make_shared<ModuleObj>(ModuleObj{"Jendela", "", m, nullptr}));
+        }
+        {
+            auto m = std::make_shared<Environment>();
+            addM(m, {"tampilkan"}, fitur::panggil<6, Value, RuntimeError2>);
+            addM(m, {"simulasikan"}, fitur::panggil<9, Value, RuntimeError2>);
+            globalEnv->vars["Dunia3D"] = Value::moduleOf(std::make_shared<ModuleObj>(ModuleObj{"Dunia3D", "", m, nullptr}));
+        }
+        addM(berkasEnv, {"bacaTeksAsinkron"}, fitur::panggil<5, Value, RuntimeError2>);
+        auto layanan = std::make_shared<Environment>();
+        addM(layanan, {"sajikan"}, jaringan::sajikan<Value, RuntimeError2>);
+        globalEnv->vars["Layanan"] = Value::moduleOf(std::make_shared<ModuleObj>(
+            ModuleObj{"Layanan", "", layanan, nullptr}));
+        auto inti = std::make_shared<Environment>();
+        addM(inti, {"tombol", "bersihkan", "henti", "perintah"}, [](std::vector<Value>&, int ln) -> Value {
+            throw RuntimeError2("Inti khusus target BIOS. Gunakan mohede inti sumber.mhd -o demo.img", ln);
+        });
+        globalEnv->vars["Inti"] = Value::moduleOf(std::make_shared<ModuleObj>(
+            ModuleObj{"Inti", "", inti, nullptr}));
+        auto db = std::make_shared<Environment>();
+        addM(db, {"simpan"}, lumbung::native<0, Value, RuntimeError2>);
+        addM(db, {"baca"}, lumbung::native<1, Value, RuntimeError2>);
+        addM(db, {"ada"}, lumbung::native<2, Value, RuntimeError2>);
+        addM(db, {"hapus"}, lumbung::native<3, Value, RuntimeError2>);
+        addM(db, {"jumlah"}, lumbung::native<4, Value, RuntimeError2>);
+        addM(db, {"transaksi"}, lumbung::native<5, Value, RuntimeError2>);
+        addM(db, {"awalan"}, lumbung::native<6, Value, RuntimeError2>);
+        globalEnv->vars["Lumbung"] = Value::moduleOf(std::make_shared<ModuleObj>(
+            ModuleObj{"Lumbung", "", db, nullptr}));
         addM(berkasEnv, {"bacaTeks", "readText", "baca"}, [](std::vector<Value>& args, int ln) -> Value {
             if (args.size() != 1) throw RuntimeError2("Berkas.bacaTeks() butuh path", ln);
             return Value::str(read_text_file(u8path_mohede(activeVM()->stringifyFlat(args[0]))));
@@ -2522,6 +2709,7 @@ public:
 
         // Modul Waktu / Time
         auto waktuEnv = std::make_shared<Environment>();
+        addM(waktuEnv, {"tidurAsinkron"}, fitur::panggil<4, Value, RuntimeError2>);
         addM(waktuEnv, {"sekarang", "now"}, [](std::vector<Value>&, int) -> Value {
             auto dur = std::chrono::system_clock::now().time_since_epoch();
             return Value::floating(std::chrono::duration<double>(dur).count());
