@@ -96,7 +96,7 @@ struct ArenaMohede {
         return new (p) T(std::forward<Args>(args)...);
     }
 };
-static ArenaMohede& arenaMohede() {
+[[maybe_unused]] static ArenaMohede& arenaMohede() {
     static ArenaMohede arena;
     return arena;
 }
@@ -109,8 +109,8 @@ struct PembebasArena {
 
 struct Nilai {
     // Skalar disimpan INLINE di variant (tanpa alokasi heap per operasi
-    // aritmetika); objek besar (list/map/function) dibungkus shared_ptr agar
-    // sizeof(Nilai) tetap ringkas dan sangat cepat disalin di register CPU.
+    // aritmetika); objek besar (list/map/function) dikelola RAII shared_ptr
+    // sehingga memori sementara di loop langsung dibebaskan saat tak terpakai.
     using FnPtr = shared_ptr<function<Nilai(const vector<Nilai>&)>>;
     variant<monostate, long long, double, bool, string,
             shared_ptr<vector<Nilai>>,
@@ -126,21 +126,15 @@ struct Nilai {
     Nilai(const char* v) : data(string(v)) {}
     Nilai(const string& v) : data(v) {}
     Nilai(const function<Nilai(const vector<Nilai>&)>& v)
-        : data(shared_ptr<function<Nilai(const vector<Nilai>&)>>(
-              arenaMohede().buat<function<Nilai(const vector<Nilai>&)>>(v),
-              PembebasArena<function<Nilai(const vector<Nilai>&)>>{})) {}
+        : data(make_shared<function<Nilai(const vector<Nilai>&)>>(v)) {}
     static Nilai daftar(vector<Nilai> xs = {}) {
         Nilai n;
-        n.data = shared_ptr<vector<Nilai>>(
-            arenaMohede().buat<vector<Nilai>>(move(xs)),
-            PembebasArena<vector<Nilai>>{});
+        n.data = make_shared<vector<Nilai>>(move(xs));
         return n;
     }
     static Nilai peta(map<string, Nilai> m = {}) {
         Nilai n;
-        n.data = shared_ptr<map<string, Nilai>>(
-            arenaMohede().buat<map<string, Nilai>>(move(m)),
-            PembebasArena<map<string, Nilai>>{});
+        n.data = make_shared<map<string, Nilai>>(move(m));
         return n;
     }
     int jenis() const { return static_cast<int>(data.index()); }
@@ -272,6 +266,18 @@ static Nilai tungguNilai(const Nilai& v) {
 [[noreturn]] static void gagal(const string& msg) {
     throw runtime_error(msg);
 }
+
+struct KedalamanRekursiGuard {
+    static constexpr int BATAS = 1024;
+    static inline thread_local int kedalaman = 0;
+    KedalamanRekursiGuard() {
+        if (++kedalaman > BATAS) {
+            --kedalaman;
+            gagal("Kedalaman rekursi maksimum terlampaui (batas 1024)");
+        }
+    }
+    ~KedalamanRekursiGuard() { --kedalaman; }
+};
 
 // --- OOP Native v2.1: kelas, warisi, ini, induk, adalah ---
 struct ObjekKelasMohede {
@@ -474,6 +480,23 @@ static inline long long ns_mod_i64(long long x, long long y) {
 static inline double ns_div_f64(double x, double y) {
     if (y == 0.0) gagal("Pembagian dengan nol");
     return x / y;
+}
+static inline long long ns_shl_i64(long long a, long long b) {
+    if (b < 0 || b >= 64) gagal("Jumlah geser bit '<<' harus di antara 0 dan 63");
+    return static_cast<long long>(static_cast<uint64_t>(a) << static_cast<unsigned>(b));
+}
+static inline long long ns_shr_i64(long long a, long long b) {
+    if (b < 0 || b >= 64) gagal("Jumlah geser bit '>>' harus di antara 0 dan 63");
+    return a >> static_cast<unsigned>(b);
+}
+static inline long long ns_wrap_add_i64(long long a, long long b) {
+    return static_cast<long long>(static_cast<uint64_t>(a) + static_cast<uint64_t>(b));
+}
+static inline long long ns_wrap_sub_i64(long long a, long long b) {
+    return static_cast<long long>(static_cast<uint64_t>(a) - static_cast<uint64_t>(b));
+}
+static inline long long ns_wrap_mul_i64(long long a, long long b) {
+    return static_cast<long long>(static_cast<uint64_t>(a) * static_cast<uint64_t>(b));
 }
 static inline bool dalamRentang(const Nilai& v, const Nilai& lo, const Nilai& hi) {
     if (!lo.isNumber() || !hi.isNumber())
@@ -737,13 +760,49 @@ static Nilai pangkat(const Nilai& a, const Nilai& b) {
     return Nilai(r);
 }
 static Nilai negasi(const Nilai& a) {
-    if (a.isInt()) return Nilai(-a.asIntRaw());
+    if (a.isInt()) return Nilai(static_cast<long long>(0ULL - static_cast<uint64_t>(a.asIntRaw())));
     if (a.isFloat()) return Nilai(-a.asFloatRaw());
     gagal("Unary '-' membutuhkan angka");
 }
 static Nilai positif(const Nilai& a) {
     if (a.isNumber()) return a;
     gagal("Unary '+' membutuhkan angka");
+}
+static inline Nilai bitNot(const Nilai& a) {
+    if (!a.isInt()) gagal("Unary '~' membutuhkan bilangan bulat");
+    return Nilai(static_cast<long long>(~static_cast<uint64_t>(a.asIntRaw())));
+}
+static inline Nilai bitDan(const Nilai& a, const Nilai& b) {
+    if (!a.isInt() || !b.isInt()) gagal("Operator '&' membutuhkan bilangan bulat");
+    return Nilai(static_cast<long long>(static_cast<uint64_t>(a.asIntRaw()) & static_cast<uint64_t>(b.asIntRaw())));
+}
+static inline Nilai bitAtau(const Nilai& a, const Nilai& b) {
+    if (!a.isInt() || !b.isInt()) gagal("Operator '|' membutuhkan bilangan bulat");
+    return Nilai(static_cast<long long>(static_cast<uint64_t>(a.asIntRaw()) | static_cast<uint64_t>(b.asIntRaw())));
+}
+static inline Nilai bitXor(const Nilai& a, const Nilai& b) {
+    if (!a.isInt() || !b.isInt()) gagal("Operator '^' membutuhkan bilangan bulat");
+    return Nilai(static_cast<long long>(static_cast<uint64_t>(a.asIntRaw()) ^ static_cast<uint64_t>(b.asIntRaw())));
+}
+static inline Nilai bitGeserKiri(const Nilai& a, const Nilai& b) {
+    if (!a.isInt() || !b.isInt()) gagal("Operator '<<' membutuhkan bilangan bulat");
+    return Nilai(ns_shl_i64(a.asIntRaw(), b.asIntRaw()));
+}
+static inline Nilai bitGeserKanan(const Nilai& a, const Nilai& b) {
+    if (!a.isInt() || !b.isInt()) gagal("Operator '>>' membutuhkan bilangan bulat");
+    return Nilai(ns_shr_i64(a.asIntRaw(), b.asIntRaw()));
+}
+static inline Nilai bungkusTambah(const Nilai& a, const Nilai& b) {
+    if (!a.isInt() || !b.isInt()) gagal("Operator '+%' membutuhkan bilangan bulat");
+    return Nilai(ns_wrap_add_i64(a.asIntRaw(), b.asIntRaw()));
+}
+static inline Nilai bungkusKurang(const Nilai& a, const Nilai& b) {
+    if (!a.isInt() || !b.isInt()) gagal("Operator '-%' membutuhkan bilangan bulat");
+    return Nilai(ns_wrap_sub_i64(a.asIntRaw(), b.asIntRaw()));
+}
+static inline Nilai bungkusKali(const Nilai& a, const Nilai& b) {
+    if (!a.isInt() || !b.isInt()) gagal("Operator '*%' membutuhkan bilangan bulat");
+    return Nilai(ns_wrap_mul_i64(a.asIntRaw(), b.asIntRaw()));
 }
 static inline Nilai incDecAngka(const Nilai& a, long long delta) {
     if (a.isInt()) return Nilai(a.asIntRaw() + delta);
@@ -2423,6 +2482,12 @@ class Transpiler:
             t = self._infer_utype(node.operand, env_u)
             if node.op == "!":
                 return "bool"
+            if node.op == "~" and t == "i64":
+                return "i64"
+            if node.op == "-" and isinstance(node.operand, ast.Literal) \
+                    and type(node.operand.value) is int \
+                    and node.operand.value == 9223372036854775808:
+                return "i64"
             if node.op in ("-", "+") and t in ("i64", "f64"):
                 return t
             return None
@@ -2437,6 +2502,10 @@ class Transpiler:
                     return "bool"
                 if op in ("==", "!=") and lt == "bool" and rt == "bool":
                     return "bool"
+                return None
+            if op in ("&", "|", "^", "<<", ">>", "+%", "-%", "*%"):
+                if lt == "i64" and rt == "i64":
+                    return "i64"
                 return None
             if op in ("+", "-", "*"):
                 if lt == "i64" and rt == "i64":
@@ -2510,7 +2579,7 @@ class Transpiler:
                     for op, _rhs in writes.get(name, []):
                         if explicit == "i64" and op == "/=":
                             ok = False
-                        elif explicit == "f64" and op == "%=":
+                        elif explicit == "f64" and op in ("%=", "&=", "|=", "^=", "<<=", ">>="):
                             ok = False
                         elif explicit == "bool" and op != "=":
                             ok = False
@@ -2544,7 +2613,9 @@ class Transpiler:
                 if ok:
                     for op, rhs in writes.get(name, []):
                         if cand == "i64":
-                            if op not in ("=", "+=", "-=", "*=", "%=", "++", "--"):
+                            if op not in ("=", "+=", "-=", "*=", "%=",
+                                          "&=", "|=", "^=", "<<=", ">>=",
+                                          "++", "--"):
                                 ok = False
                                 break
                             if rhs is not None and self._infer_utype(rhs, env_u) != "i64":
@@ -2609,7 +2680,7 @@ class Transpiler:
                     if pu == "i64" and op == "/=":
                         bad_param = True
                         break
-                    if pu == "f64" and op == "%=":
+                    if pu == "f64" and op in ("%=", "&=", "|=", "^=", "<<=", ">>="):
                         bad_param = True
                         break
                     if pu == "bool" and op != "=":
@@ -3074,7 +3145,8 @@ class Transpiler:
             ) = saved_ctx
 
         code = (f"static Nilai {m_cpp}(const Nilai& {ini_cpp}, "
-                f"const vector<Nilai>& {margs}) {{\n{full_body}\n}}")
+                f"const vector<Nilai>& {margs}) {{\n"
+                f"    KedalamanRekursiGuard _kg;\n{full_body}\n}}")
         return m_cpp, code
 
     def _gen_class(self, cls_meta):
@@ -3201,7 +3273,13 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
         if value is False:
             return "Nilai(false)"
         if isinstance(value, int):
-            return f"Nilai({value}LL)"
+            if value == -9223372036854775808:
+                return "Nilai((-9223372036854775807LL - 1LL))"
+            if -9223372036854775807 <= value <= 9223372036854775807:
+                return f"Nilai({value}LL)"
+            if 0 <= value <= 18446744073709551615:
+                return f"Nilai(static_cast<long long>({value}ULL))"
+            raise UnsupportedFeature(f"literal bulat di luar 64-bit: {value}", node)
         if isinstance(value, float):
             text = repr(value)
             if "." not in text and "e" not in text and "E" not in text:
@@ -3348,6 +3426,7 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
                 inner = "\n".join(body_lines)
                 code = (
                     f"static {ret_cpp} {u_name}({', '.join(u_params)}) {{\n"
+                    f"    KedalamanRekursiGuard _kg;\n"
                     + ("\n".join(syarat_lines) + "\n" if syarat_lines else "")
                     + f"    {ret_cpp} {hasil_cpp} = ([&]() -> {ret_cpp} {{\n"
                     + f"{inner}\n"
@@ -3362,6 +3441,7 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
                 self._pop_scope()
                 body = "\n".join(syarat_lines + body_lines)
                 code = (f"static {ret_cpp} {u_name}({', '.join(u_params)}) {{\n"
+                        f"    KedalamanRekursiGuard _kg;\n"
                         f"{body}\n"
                         f"    {falloff_err}\n}}")
             boxed_params = ", ".join(f"Nilai {cpp}" for cpp in param_cpps)
@@ -3439,11 +3519,13 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
             wrap_lines.append(f"    return {hasil_cpp};")
             code = (
                 f"Nilai {sync_name}({', '.join(params)}) {{\n"
+                f"    KedalamanRekursiGuard _kg;\n"
                 + "\n".join(wrap_lines) + "\n}")
         else:
             self._pop_scope()
             body = "\n".join(head_lines + body_lines)
-            code = (f"Nilai {sync_name}({', '.join(params)}) {{\n{body}\n"
+            code = (f"Nilai {sync_name}({', '.join(params)}) {{\n"
+                    f"    KedalamanRekursiGuard _kg;\n{body}\n"
                     f"    return Nilai();\n}}")
         call_args = ", ".join(param_cpps)
         if is_async:
@@ -4155,7 +4237,7 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
             all_lines = " ".join(bind_lines + body_lines)
         return (f"Nilai(std::function<Nilai(const std::vector<Nilai>&)>("
                 f"[=](const std::vector<Nilai>& {args_v}) -> Nilai {{ "
-                f"{all_lines} }}))")
+                f"KedalamanRekursiGuard _kg; {all_lines} }}))")
 
     # ------------------------------------------------- ekspresi unboxed
     def _gen_coerced_u(self, node, target_u):
@@ -4185,8 +4267,12 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
             if isinstance(v, bool):
                 return ("true" if v else "false", "bool")
             if isinstance(v, int):
+                if v == -9223372036854775808:
+                    return ("(-9223372036854775807LL - 1LL)", "i64")
                 if -9223372036854775807 <= v <= 9223372036854775807:
                     return (f"{v}LL", "i64")
+                if 0 <= v <= 18446744073709551615:
+                    return (f"static_cast<long long>({v}ULL)", "i64")
                 return (None, None)
             if isinstance(v, float):
                 text = repr(v)
@@ -4202,13 +4288,21 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
                 return (self.lookup(node.name)[0], u)
             return (None, None)
         if isinstance(node, ast.Unary):
+            if node.op == "-" and isinstance(node.operand, ast.Literal) \
+                    and type(node.operand.value) is int \
+                    and node.operand.value == 9223372036854775808:
+                return ("(-9223372036854775807LL - 1LL)", "i64")
             u_op, ut = self.gen_expr_u(node.operand)
             if node.op == "!":
                 if ut == "bool":
                     return (f"(!({u_op}))", "bool")
                 return (f"(!kebenaran({self.gen_expr(node.operand)}))", "bool")
-            if node.op == "-" and ut in ("i64", "f64"):
-                return (f"(-({u_op}))", ut)
+            if node.op == "~" and ut == "i64":
+                return (f"static_cast<long long>(~static_cast<uint64_t>({u_op}))", "i64")
+            if node.op == "-" and ut == "i64":
+                return (f"static_cast<long long>(0ULL - static_cast<uint64_t>({u_op}))", "i64")
+            if node.op == "-" and ut == "f64":
+                return (f"(-({u_op}))", "f64")
             if node.op == "+" and ut in ("i64", "f64"):
                 return (f"(+({u_op}))", ut)
             return (None, None)
@@ -4229,6 +4323,18 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
                     return (f"(({le}) {op} ({re}))", "f64")
                 if op == "%" and lu == "i64" and ru == "i64":
                     return (f"ns_mod_i64(({lu_e}), ({ru_e}))", "i64")
+                if op in ("&", "|", "^") and lu == "i64" and ru == "i64":
+                    return (f"static_cast<long long>(static_cast<uint64_t>({lu_e}) {op} static_cast<uint64_t>({ru_e}))", "i64")
+                if op == "<<" and lu == "i64" and ru == "i64":
+                    return (f"ns_shl_i64(({lu_e}), ({ru_e}))", "i64")
+                if op == ">>" and lu == "i64" and ru == "i64":
+                    return (f"ns_shr_i64(({lu_e}), ({ru_e}))", "i64")
+                if op == "+%" and lu == "i64" and ru == "i64":
+                    return (f"ns_wrap_add_i64(({lu_e}), ({ru_e}))", "i64")
+                if op == "-%" and lu == "i64" and ru == "i64":
+                    return (f"ns_wrap_sub_i64(({lu_e}), ({ru_e}))", "i64")
+                if op == "*%" and lu == "i64" and ru == "i64":
+                    return (f"ns_wrap_mul_i64(({lu_e}), ({ru_e}))", "i64")
                 if op == "/":
                     le = f"static_cast<double>({lu_e})" if lu == "i64" else lu_e
                     re = f"static_cast<double>({ru_e})" if ru == "i64" else ru_e
@@ -4279,6 +4385,12 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
                         return (f"({cpp} {op} {rhs})", "i64")
                     if op == "%=":
                         return (f"({cpp} = ns_mod_i64({cpp}, {rhs}))", "i64")
+                    if op in ("&=", "|=", "^="):
+                        return (f"({cpp} = static_cast<long long>(static_cast<uint64_t>({cpp}) {op[0]} static_cast<uint64_t>({rhs})))", "i64")
+                    if op == "<<=":
+                        return (f"({cpp} = ns_shl_i64({cpp}, {rhs}))", "i64")
+                    if op == ">>=":
+                        return (f"({cpp} = ns_shr_i64({cpp}, {rhs}))", "i64")
                 if u == "f64":
                     rhs = self._gen_coerced_u(node.value, "f64")
                     if op in ("+=", "-=", "*="):
@@ -4542,12 +4654,18 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
                 return f"Nilai({u_e})"
             return self._gen_binary(node)
         if isinstance(node, ast.Unary):
+            if node.op == "-" and isinstance(node.operand, ast.Literal) \
+                    and type(node.operand.value) is int \
+                    and node.operand.value == 9223372036854775808:
+                return "Nilai((-9223372036854775807LL - 1LL))"
             u_e, ut = self.gen_expr_u(node)
             if ut is not None:
                 return f"Nilai({u_e})"
             operand = self.gen_expr(node.operand)
             if node.op == "!":
                 return f"Nilai(!kebenaran({operand}))"
+            if node.op == "~":
+                return f"bitNot({operand})"
             if node.op == "-":
                 return f"negasi({operand})"
             if node.op == "+":
@@ -4609,7 +4727,13 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
         if value is False:
             return "Nilai(false)"
         if isinstance(value, int):
-            return f"Nilai({value}LL)"
+            if value == -9223372036854775808:
+                return "Nilai((-9223372036854775807LL - 1LL))"
+            if -9223372036854775807 <= value <= 9223372036854775807:
+                return f"Nilai({value}LL)"
+            if 0 <= value <= 18446744073709551615:
+                return f"Nilai(static_cast<long long>({value}ULL))"
+            raise UnsupportedFeature(f"literal bulat di luar 64-bit: {value}")
         if isinstance(value, float):
             text = repr(value)
             if text in ("inf", "-inf", "nan"):
@@ -4648,7 +4772,11 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
         if op == "in":
             return f"Nilai(mengandung({right}, {left}))"
         helpers = {"+": "tambah", "-": "kurang", "*": "kali",
-                   "/": "bagi", "%": "modulo", "**": "pangkat"}
+                   "/": "bagi", "%": "modulo", "**": "pangkat",
+                   "&": "bitDan", "|": "bitAtau", "^": "bitXor",
+                   "<<": "bitGeserKiri", ">>": "bitGeserKanan",
+                   "+%": "bungkusTambah", "-%": "bungkusKurang",
+                   "*%": "bungkusKali"}
         if op in helpers:
             return f"{helpers[op]}({left}, {right})"
         raise UnsupportedFeature(f"operator '{op}'", node)
@@ -4657,7 +4785,9 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
         op = node.op
         value = self.gen_expr(node.value)
         helpers = {"+=": "tambah", "-=": "kurang", "*=": "kali",
-                   "/=": "bagi", "%=": "modulo"}
+                   "/=": "bagi", "%=": "modulo",
+                   "&=": "bitDan", "|=": "bitAtau", "^=": "bitXor",
+                   "<<=": "bitGeserKiri", ">>=": "bitGeserKanan"}
 
         target = node.target
         if isinstance(target, ast.Var):

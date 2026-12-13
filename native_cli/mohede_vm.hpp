@@ -757,9 +757,7 @@ struct JsonParser {
                 std::string k = parseStr();
                 expect(':');
                 Value val = parseVal();
-                bool replaced = false;
-                for (auto& kv : m) if (kv.first == k) { kv.second = val; replaced = true; break; }
-                if (!replaced) m.push_back({k, val});
+                m.set(k, std::move(val));
                 char nxt = peek();
                 if (nxt == ',') { ++i; continue; }
                 if (nxt == '}') { ++i; break; }
@@ -843,12 +841,26 @@ struct ReturnSig { Value value; };
 
 class VM {
 public:
+    struct DepthGuard {
+        static constexpr int MAX_DEPTH = 1024;
+        int& depth;
+        int line;
+        DepthGuard(int& d, int ln) : depth(d), line(ln) {
+            if (++depth > MAX_DEPTH) {
+                --depth;
+                throw RuntimeError2("Kedalaman rekursi maksimum terlampaui (batas 1024)", line);
+            }
+        }
+        ~DepthGuard() { --depth; }
+    };
+
     const Program* prog_ = nullptr;
     std::shared_ptr<Environment> globalEnv;
     std::vector<fs::path> fileDirStack_;
     std::unordered_map<std::string, std::shared_ptr<ModuleObj>> importCache_;
     std::unordered_set<std::string> activeImports_;
     std::mt19937_64 rng_{std::random_device{}()};
+    int callDepth_ = 0;
 
     explicit VM(const Program& prog, const std::string& sourceFile = "<input>")
         : prog_(&prog) {
@@ -1022,11 +1034,8 @@ public:
                 if (a.map == b.map) return true;
                 if (a.map->size() != b.map->size()) return false;
                 for (const auto& kv : *a.map) {
-                    bool ok = false;
-                    for (const auto& kv2 : *b.map) {
-                        if (kv2.first == kv.first) { ok = valuesEqual(kv.second, kv2.second); break; }
-                    }
-                    if (!ok) return false;
+                    const Value* other = b.map->findPtr(kv.first);
+                    if (!other || !valuesEqual(kv.second, *other)) return false;
                 }
                 return true;
             case VT::Class: return a.cls == b.cls;
@@ -1448,6 +1457,7 @@ public:
     // -----------------------------------------------------------------
     Value instantiateClass(const std::shared_ptr<ClassObj>& cls,
                            std::vector<Value>& args, int line) {
+        DepthGuard _dg(callDepth_, line);
         auto inst = std::make_shared<InstanceObj>();
         inst->cls = cls;
         // Inisialisasi field dari induk ke anak
@@ -1482,6 +1492,7 @@ public:
                        std::vector<Value>& args, int line,
                        const std::shared_ptr<InstanceObj>& selfInst = nullptr,
                        const std::shared_ptr<ClassObj>& ownerCls = nullptr) {
+        DepthGuard _dg(callDepth_, line);
         size_t req = 0;
         for (const auto& p : fn->params) if (!p.defaultExpr) ++req;
         if (args.size() < req || args.size() > fn->params.size()) {
@@ -1781,25 +1792,27 @@ public:
             throw RuntimeError2("Method string '" + mname + "' tidak dikenal", line);
         }
         if (obj.t == VT::Map) {
-            for (const auto& kv : *obj.map) {
-                if (kv.first == mname && (kv.second.t == VT::Func || kv.second.t == VT::Native || kv.second.t == VT::Class)) {
-                    return callValue(kv.second, args, line);
+            if (const Value* mv = obj.map->findPtr(mname)) {
+                if (mv->t == VT::Func || mv->t == VT::Native || mv->t == VT::Class) {
+                    return callValue(*mv, args, line);
                 }
             }
             if (mname == "keys") {
                 ValueList out;
+                out.reserve(obj.map->size());
                 for (const auto& kv : *obj.map) out.push_back(Value::str(kv.first));
                 return Value::listOf(std::move(out));
             }
             if (mname == "values") {
                 ValueList out;
+                out.reserve(obj.map->size());
                 for (const auto& kv : *obj.map) out.push_back(kv.second);
                 return Value::listOf(std::move(out));
             }
             if (mname == "get") {
                 if (args.empty()) throw RuntimeError2("map.get butuh kunci", line);
                 std::string k = args[0].t == VT::Str ? args[0].s : stringifyFlat(args[0]);
-                for (const auto& kv : *obj.map) if (kv.first == k) return kv.second;
+                if (const Value* found = obj.map->findPtr(k)) return *found;
                 return args.size() >= 2 ? args[1] : Value::null();
             }
             if (mname == "len" || mname == "length" || mname == "panjang")
@@ -1807,8 +1820,7 @@ public:
             if (mname == "contains" || mname == "includes") {
                 if (args.empty()) throw RuntimeError2("contains butuh kunci", line);
                 std::string k = args[0].t == VT::Str ? args[0].s : stringifyFlat(args[0]);
-                for (const auto& kv : *obj.map) if (kv.first == k) return Value::boolean(true);
-                return Value::boolean(false);
+                return Value::boolean(obj.map->contains(k));
             }
             throw RuntimeError2("Method peta '" + mname + "' tidak dikenal", line);
         }
@@ -1832,6 +1844,29 @@ public:
 
     Value evalBinaryOp(const std::string& op, const Value& l, const Value& r,
                        int line, int col = 1) const {
+        if (op == "&" || op == "|" || op == "^" || op == "<<" || op == ">>" ||
+            op == "+%" || op == "-%" || op == "*%") {
+            if (l.t != VT::Int || r.t != VT::Int) {
+                throw RuntimeError2("Operator '" + op + "' membutuhkan bilangan bulat, mendapat " +
+                                    typeName(l) + " dan " + typeName(r), line, col);
+            }
+            uint64_t a = static_cast<uint64_t>(l.i);
+            uint64_t b = static_cast<uint64_t>(r.i);
+            if (op == "&") return Value::integer(static_cast<long long>(a & b));
+            if (op == "|") return Value::integer(static_cast<long long>(a | b));
+            if (op == "^") return Value::integer(static_cast<long long>(a ^ b));
+            if (op == "<<") {
+                if (r.i < 0 || r.i >= 64) throw RuntimeError2("Jumlah geser bit '<<' harus di antara 0 dan 63", line, col);
+                return Value::integer(static_cast<long long>(a << static_cast<unsigned>(r.i)));
+            }
+            if (op == ">>") {
+                if (r.i < 0 || r.i >= 64) throw RuntimeError2("Jumlah geser bit '>>' harus di antara 0 dan 63", line, col);
+                return Value::integer(l.i >> static_cast<unsigned>(r.i));
+            }
+            if (op == "+%") return Value::integer(static_cast<long long>(a + b));
+            if (op == "-%") return Value::integer(static_cast<long long>(a - b));
+            return Value::integer(static_cast<long long>(a * b));
+        }
         if (op == "+") return addValues(l, r, line);
         if (op == "-") {
             if (!l.isNumber() || !r.isNumber()) throw RuntimeError2("Operator '-' membutuhkan angka", line, col);
@@ -1902,8 +1937,7 @@ public:
             }
             if (r.t == VT::Map) {
                 std::string k = (l.t == VT::Str) ? l.s : stringifyFlat(l);
-                for (const auto& kv : *r.map) if (kv.first == k) return Value::boolean(true);
-                return Value::boolean(false);
+                return Value::boolean(r.map->contains(k));
             }
             if (r.t == VT::Str) {
                 if (l.t != VT::Str) throw RuntimeError2("Pencarian di dalam string membutuhkan string", line);
@@ -2009,19 +2043,15 @@ public:
             }
             case ExprKind::MapLit: {
                 ValueMap out;
-                auto put = [&](const std::string& k, const Value& v) {
-                    for (auto& kv : out) if (kv.first == k) { kv.second = v; return; }
-                    out.push_back({k, v});
-                };
                 for (const auto& me : e.mapEntries) {
                     if (me.isSpread) {
                         Value sp = evalExpr(*me.valExpr, env);
                         if (sp.t != VT::Map) throw RuntimeError2("Operator '...' pada peta membutuhkan peta", e.line);
-                        for (const auto& kv : *sp.map) put(kv.first, kv.second);
+                        for (const auto& kv : *sp.map) out.set(kv.first, kv.second);
                     } else {
                         Value kv = evalExpr(*me.keyExpr, env);
                         std::string k = (kv.t == VT::Str) ? kv.s : stringifyFlat(kv);
-                        put(k, evalExpr(*me.valExpr, env));
+                        out.set(k, evalExpr(*me.valExpr, env));
                     }
                 }
                 return Value::mapOf(std::move(out));
@@ -2029,9 +2059,13 @@ public:
             case ExprKind::Unary: {
                 Value v = evalExpr(*e.left, env);
                 if (e.name == "tunggu") return fitur::tunggu<Value, RuntimeError2>(v,e.line);
+                if (e.name == "~") {
+                    if (v.t != VT::Int) throw RuntimeError2("Unary '~' membutuhkan bilangan bulat", e.line);
+                    return Value::integer(static_cast<long long>(~static_cast<uint64_t>(v.i)));
+                }
                 if (e.name == "-") {
                     if (!v.isNumber()) throw RuntimeError2("Operator '-' membutuhkan angka", e.line);
-                    return (v.t == VT::Int) ? Value::integer(-v.i) : Value::floating(-v.d);
+                    return (v.t == VT::Int) ? Value::integer(static_cast<long long>(0ULL - static_cast<uint64_t>(v.i))) : Value::floating(-v.d);
                 }
                 if (e.name == "+") {
                     if (!v.isNumber()) throw RuntimeError2("Operator '+' membutuhkan angka", e.line);
@@ -2096,7 +2130,7 @@ public:
                 }
                 if (obj.t == VT::Map) {
                     std::string k = (idx.t == VT::Str) ? idx.s : stringifyFlat(idx);
-                    for (const auto& kv : *obj.map) if (kv.first == k) return kv.second;
+                    if (const Value* found = obj.map->findPtr(k)) return *found;
                     throw RuntimeError2("Kunci peta tidak ditemukan: '" + k + "'", e.line);
                 }
                 throw RuntimeError2("Tipe " + typeName(obj) + " tidak dapat diindeks", e.line);
@@ -2104,7 +2138,7 @@ public:
             case ExprKind::Member: {
                 Value obj = evalExpr(*e.left, env);
                 if (obj.t == VT::Map) {
-                    for (const auto& kv : *obj.map) if (kv.first == e.name) return kv.second;
+                    if (const Value* found = obj.map->findPtr(e.name)) return *found;
                     throw RuntimeError2("Properti '" + e.name + "' tidak ditemukan", e.line);
                 }
                 if (obj.t == VT::Instance) {
@@ -2165,7 +2199,7 @@ public:
         auto computeNew = [&](const Value& curVal) -> Value {
             Value rhs = evalExpr(*e.right, env);
             if (op == "=") return rhs;
-            return evalBinaryOp(op.substr(0, 1), curVal, rhs, e.line);
+            return evalBinaryOp(op.substr(0, op.size() - 1), curVal, rhs, e.line);
         };
         if (tgt.kind == ExprKind::Var) {
             Environment* owner = findEnv(tgt.name, env);
@@ -2193,10 +2227,9 @@ public:
             if (obj.t == VT::Map) {
                 std::string k = (idx.t == VT::Str) ? idx.s : stringifyFlat(idx);
                 Value curVal = Value::null();
-                for (const auto& kv : *obj.map) if (kv.first == k) { curVal = kv.second; break; }
+                if (const Value* found = obj.map->findPtr(k)) curVal = *found;
                 Value nv = computeNew(curVal);
-                for (auto& kv : *obj.map) if (kv.first == k) { kv.second = nv; return nv; }
-                obj.map->push_back({k, nv});
+                obj.map->set(k, nv);
                 return nv;
             }
             throw RuntimeError2("Target indeks tidak dapat diubah", e.line);
@@ -2205,10 +2238,9 @@ public:
             Value obj = evalExpr(*tgt.left, env);
             if (obj.t == VT::Map) {
                 Value curVal = Value::null();
-                for (const auto& kv : *obj.map) if (kv.first == tgt.name) { curVal = kv.second; break; }
+                if (const Value* found = obj.map->findPtr(tgt.name)) curVal = *found;
                 Value nv = computeNew(curVal);
-                for (auto& kv : *obj.map) if (kv.first == tgt.name) { kv.second = nv; return nv; }
-                obj.map->push_back({tgt.name, nv});
+                obj.map->set(tgt.name, nv);
                 return nv;
             }
             if (obj.t == VT::Instance) {
@@ -2265,13 +2297,11 @@ public:
                 return e.prefix ? newV : oldV;
             }
             if (obj.t == VT::Map) {
-                for (auto& kv : *obj.map) {
-                    if (kv.first == tgt.name) {
-                        Value oldV = kv.second;
-                        Value newV = inc(oldV);
-                        kv.second = newV;
-                        return e.prefix ? newV : oldV;
-                    }
+                if (Value* found = obj.map->findPtr(tgt.name)) {
+                    Value oldV = *found;
+                    Value newV = inc(oldV);
+                    *found = newV;
+                    return e.prefix ? newV : oldV;
                 }
                 throw RuntimeError2("Properti '" + tgt.name + "' tidak ditemukan", e.line);
             }
@@ -2541,7 +2571,7 @@ public:
             if (args.size() != 2 || args[0].t != VT::Map || args[1].t != VT::Map)
                 throw RuntimeError2("cekTabrakan() butuh 2 peta objek", ln);
             auto getF = [&](const Value& m, const char* k, double def) {
-                for (const auto& kv : *m.map) if (kv.first == k && kv.second.isNumber()) return toDouble(kv.second, ln);
+                if (const Value* found = m.map->findPtr(k); found && found->isNumber()) return toDouble(*found, ln);
                 return def;
             };
             double ax = getF(args[0], "x", 0), ay = getF(args[0], "y", 0);

@@ -40,6 +40,7 @@ struct FnSig {
     std::vector<std::string> paramNames;
     std::unordered_map<std::string, std::string> paramTypes;
     std::string returnType = "semua";
+    std::string inferredReturnType;
 };
 
 struct ClassInfo {
@@ -209,6 +210,41 @@ private:
         return false;
     }
 
+    void collectReturnExprs(const std::vector<StmtP>& stmts, std::vector<ExprP>& out) const {
+        for (const auto& st : stmts) {
+            if (!st || st->kind == StmtKind::FnDecl) continue;
+            if (st->kind == StmtKind::Return) { out.push_back(st->value); continue; }
+            if (st->kind == StmtKind::If || st->kind == StmtKind::Try) {
+                collectReturnExprs(st->body, out);
+                collectReturnExprs(st->elseBody, out);
+            } else if (st->kind == StmtKind::Block || st->kind == StmtKind::While ||
+                       st->kind == StmtKind::Repeat || st->kind == StmtKind::ForIn ||
+                       st->kind == StmtKind::ForRange || st->kind == StmtKind::ForC) {
+                collectReturnExprs(st->body, out);
+            }
+        }
+    }
+
+    std::string inferUnannotatedReturn(const Stmt& fn,
+                                       const std::unordered_map<std::string, std::string>& pt) const {
+        if (!hasGuaranteedReturn(fn.body)) return "";
+        std::vector<ExprP> rets;
+        collectReturnExprs(fn.body, rets);
+        if (rets.empty()) return "";
+        std::string common;
+        bool first = true;
+        for (const auto& r : rets) {
+            std::string rt = r ? quickExprType(r, pt) : "kosong";
+            if (rt == "semua") return "";
+            if (first) { common = rt; first = false; }
+            else if (common != rt) {
+                if (is_numeric(common) && is_numeric(rt)) common = "angka";
+                else return "";
+            }
+        }
+        return common == "semua" ? "" : common;
+    }
+
     FnSig buildFnSig(const Stmt& fn) {
         FnSig sig;
         sig.name = fn.name;
@@ -221,6 +257,7 @@ private:
             }
         }
         if (!fn.typeName.empty()) sig.returnType = normType(fn.typeName, fn.line, fn.col);
+        else sig.inferredReturnType = inferUnannotatedReturn(fn, sig.paramTypes);
         return sig;
     }
 
@@ -325,9 +362,7 @@ private:
                             ms.returnType = rt.empty() ? ("kelas:" + m->typeName) : rt;
                         }
                         ci->methods[m->name] = ms;
-                        if (m->name == "baru" || m->name == "init" || m->name == "constructor") {
-                            collectIniFields(m->body, ci->fields, ms.paramTypes);
-                        }
+                        collectIniFields(m->body, ci->fields, ms.paramTypes);
                     }
                 } else if (s->kind == StmtKind::FnDecl) {
                     FnSig fsig;
@@ -401,9 +436,7 @@ private:
                 for (const auto& m : st->methods) {
                     FnSig ms = buildFnSig(*m);
                     ci->methods[m->name] = ms;
-                    if (m->name == "baru" || m->name == "init" || m->name == "constructor") {
-                        collectIniFields(m->body, ci->fields, ms.paramTypes);
-                    }
+                    collectIniFields(m->body, ci->fields, ms.paramTypes);
                 }
             } else if (st->kind == StmtKind::FnDecl) {
                 FnSig sig = buildFnSig(*st);
@@ -514,6 +547,7 @@ private:
             case StmtKind::Const: {
                 std::string decl = st.typeName.empty() ? "semua" : normType(st.typeName, st.line, st.col);
                 bool locked = (!st.typeName.empty() && decl != "semua");
+                std::string tracked = decl;
                 if (st.value) {
                     if (st.value->kind == ExprKind::Match && locked) {
                         checkMatchExhaustiveness(*st.value, decl);
@@ -522,12 +556,14 @@ private:
                     if (locked && !isAssignable(decl, vt)) {
                         err("Tipe tidak cocok untuk '" + st.name + "': diharapkan " +
                             dispType(decl) + ", mendapat " + dispType(vt), st.line, st.col);
+                    } else if (!locked && vt.rfind("kelas:", 0) == 0) {
+                        tracked = vt;
                     }
                 } else if (locked && !isAssignable(decl, "kosong")) {
                     err("Variabel bertipe '" + dispType(decl) + "' ('" + st.name + "') harus diberi nilai awal",
                         st.line, st.col);
                 }
-                define(st.name, decl, st.isConst, locked);
+                define(st.name, tracked, st.isConst, locked);
                 break;
             }
             case StmtKind::ExprStmt:
@@ -664,6 +700,16 @@ private:
                                  const std::string& rt, int line, int col) {
         if (op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" || op == "in")
             return "logika";
+        if (op == "&" || op == "|" || op == "^" || op == "<<" || op == ">>" ||
+            op == "+%" || op == "-%" || op == "*%") {
+            if (lt != "semua" && lt != "bulat") {
+                err("Operator '" + op + "' membutuhkan bulat, mendapat " + dispType(lt), line, col);
+            }
+            if (rt != "semua" && rt != "bulat") {
+                err("Operator '" + op + "' membutuhkan bulat, mendapat " + dispType(rt), line, col);
+            }
+            return "bulat";
+        }
         if (op == "+") {
             if (lt == "teks" || rt == "teks") return "teks";
             if (lt == "bulat" && rt == "bulat") return "bulat";
@@ -757,6 +803,12 @@ private:
                 std::string ot = checkExpr(*e.left);
                 if (e.name == "tunggu") return "semua";
                 if (e.name == "!") return "logika";
+                if (e.name == "~") {
+                    if (ot != "semua" && ot != "bulat") {
+                        err("Operator '~' membutuhkan bulat, mendapat " + dispType(ot), e.line, e.col);
+                    }
+                    return "bulat";
+                }
                 if (ot != "semua" && !is_numeric(ot)) {
                     err("Operator '" + e.name + "' membutuhkan angka, mendapat " + dispType(ot), e.line, e.col);
                 }
@@ -806,6 +858,7 @@ private:
                             if (cur->methods.count(e.name)) return "tugas";
                             cur = cur->parentInfo ? cur->parentInfo : lookupClass(cur->parentName);
                         }
+                        err("Anggota '" + e.name + "' tidak ditemukan pada kelas '" + ci->name + "'", e.line, e.col);
                     }
                 }
                 return "semua";
@@ -823,10 +876,12 @@ private:
                     }
                     std::string resT = (e.name == "=")
                         ? vt
-                        : checkBinaryTypes(e.name.substr(0, 1), ve->type, vt, e.line, e.col);
+                        : checkBinaryTypes(e.name.substr(0, e.name.size() - 1), ve->type, vt, e.line, e.col);
                     if (ve->locked && !isAssignable(ve->type, resT)) {
                         err("Tipe tidak cocok pada penugasan '" + e.left->name + "': diharapkan " +
                             dispType(ve->type) + ", mendapat " + dispType(resT), e.line, e.col);
+                    } else if (!ve->locked) {
+                        ve->type = (resT.rfind("kelas:", 0) == 0) ? resT : "semua";
                     }
                     return resT;
                 }
@@ -867,7 +922,9 @@ private:
                     }
                     if (funcs_.count(nm)) {
                         checkCallArityAndArgs(funcs_[nm], e.args, e.line, e.col);
-                        return funcs_[nm].returnType;
+                        const auto& fs = funcs_[nm];
+                        return (fs.returnType == "semua" && !fs.inferredReturnType.empty())
+                            ? fs.inferredReturnType : fs.returnType;
                     }
                     if (!lookup(nm)) {
                         err("Fungsi '" + nm + "' belum dideklarasikan", e.left->line, e.left->col);

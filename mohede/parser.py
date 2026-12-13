@@ -23,6 +23,8 @@ _KAPABILITAS_IZIN = {
 _ASSIGN_OPS = {
     "ASSIGN": "=", "PLUS_ASSIGN": "+=", "MINUS_ASSIGN": "-=",
     "STAR_ASSIGN": "*=", "SLASH_ASSIGN": "/=", "PERCENT_ASSIGN": "%=",
+    "AMP_ASSIGN": "&=", "PIPE_ASSIGN": "|=", "CARET_ASSIGN": "^=",
+    "SHL_ASSIGN": "<<=", "SHR_ASSIGN": ">>=",
 }
 _SEPARATORS = ("NEWLINE", "SEMI", "EOF")
 
@@ -212,7 +214,9 @@ class Parser:
                 and self.peek(2).type not in ("LPAREN", "DOT", "LBRACK", "ASSIGN",
                                               "PLUS_ASSIGN", "MINUS_ASSIGN",
                                               "STAR_ASSIGN", "SLASH_ASSIGN",
-                                              "PERCENT_ASSIGN"):
+                                              "PERCENT_ASSIGN", "AMP_ASSIGN",
+                                              "PIPE_ASSIGN", "CARET_ASSIGN",
+                                              "SHL_ASSIGN", "SHR_ASSIGN"):
             return self.parse_paper_tanya()
         if t == "IDENT" and tok.value in ("ubah", "ganti") \
                 and self.peek().type == "IDENT" \
@@ -230,6 +234,8 @@ class Parser:
                     "LPAREN", "DOT", "ASSIGN",
                     "PLUS_ASSIGN", "MINUS_ASSIGN", "STAR_ASSIGN",
                     "SLASH_ASSIGN", "PERCENT_ASSIGN",
+                    "AMP_ASSIGN", "PIPE_ASSIGN", "CARET_ASSIGN",
+                    "SHL_ASSIGN", "SHR_ASSIGN",
                     "PLUSPLUS", "MINUSMINUS", "ARROW",
                     "NEWLINE", "SEMI", "RBRACE", "EOF", "ELSE", "CATCH"):
             self.advance()
@@ -1113,32 +1119,45 @@ class Parser:
 
     def parse_comparison(self):
         mapping = {"LT": "<", "LE": "<=", "GT": ">", "GE": ">=", "IN": "in"}
-        left = self.parse_term()
+        left = self.parse_bitor()
         while True:
             if self.current().type in mapping:
                 op_tok = self.advance()
                 self.skip_newlines()
-                right = self.parse_term()
+                right = self.parse_bitor()
                 left = ast.Binary(mapping[op_tok.type], left, right,
                                   op_tok.line, op_tok.col)
                 continue
             wop, wtok = self._match_word_comparison()
             if wop is not None:
                 self.skip_newlines()
-                right = self.parse_term()
+                right = self.parse_bitor()
                 left = ast.Binary(wop, left, right, wtok.line, wtok.col)
                 continue
             break
         return left
 
+    def parse_bitor(self):
+        return self._binary_level(self.parse_bitxor, {"PIPE": "|"})
+
+    def parse_bitxor(self):
+        return self._binary_level(self.parse_bitand, {"CARET": "^"})
+
+    def parse_bitand(self):
+        return self._binary_level(self.parse_shift, {"AMP": "&"})
+
+    def parse_shift(self):
+        return self._binary_level(self.parse_term, {"SHL": "<<", "SHR": ">>"})
+
     def parse_term(self):
         return self._binary_level(
-            self.parse_factor, {"PLUS": "+", "MINUS": "-"})
+            self.parse_factor,
+            {"PLUS": "+", "MINUS": "-", "WRAP_PLUS": "+%", "WRAP_MINUS": "-%"})
 
     def parse_factor(self):
         return self._binary_level(
             self.parse_power,
-            {"STAR": "*", "SLASH": "/", "PERCENT": "%"})
+            {"STAR": "*", "SLASH": "/", "PERCENT": "%", "WRAP_STAR": "*%"})
 
     def parse_power(self):
         left = self.parse_unary()
@@ -1158,6 +1177,10 @@ class Parser:
             tok = self.advance()
             self.skip_newlines()
             return ast.Unary("!", self.parse_unary(), tok.line, tok.col)
+        if self.check("TILDE"):
+            tok = self.advance()
+            self.skip_newlines()
+            return ast.Unary("~", self.parse_unary(), tok.line, tok.col)
         if self.check("MINUS", "PLUS"):
             tok = self.advance()
             self.skip_newlines()

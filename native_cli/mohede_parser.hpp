@@ -28,7 +28,7 @@ public:
           filename_(std::move(filename)),
           source_(std::move(source)) {
         if (toks_.empty() || toks_.back().type != TT::Eof) {
-            toks_.push_back({TT::Eof, "", 0, 0.0, 1, 1, false});
+            toks_.push_back(Token{});
         }
     }
 
@@ -344,7 +344,9 @@ private:
             TT t2 = peek(2).type;
             if (t2 != TT::Lparen && t2 != TT::Dot && t2 != TT::Lbrack &&
                 t2 != TT::Assign && t2 != TT::PlusAssign && t2 != TT::MinusAssign &&
-                t2 != TT::StarAssign && t2 != TT::SlashAssign && t2 != TT::PercentAssign) {
+                t2 != TT::StarAssign && t2 != TT::SlashAssign && t2 != TT::PercentAssign &&
+                t2 != TT::AmpAssign && t2 != TT::PipeAssign && t2 != TT::CaretAssign &&
+                t2 != TT::ShlAssign && t2 != TT::ShrAssign) {
                 return parsePaperTanya();
             }
         }
@@ -367,6 +369,8 @@ private:
             if (nxt != TT::Lparen && nxt != TT::Dot && !indexed &&
                 nxt != TT::Assign && nxt != TT::PlusAssign && nxt != TT::MinusAssign &&
                 nxt != TT::StarAssign && nxt != TT::SlashAssign && nxt != TT::PercentAssign &&
+                nxt != TT::AmpAssign && nxt != TT::PipeAssign && nxt != TT::CaretAssign &&
+                nxt != TT::ShlAssign && nxt != TT::ShrAssign &&
                 nxt != TT::PlusPlus && nxt != TT::MinusMinus && nxt != TT::Arrow &&
                 nxt != TT::Newline && nxt != TT::Semi && nxt != TT::Rbrace &&
                 nxt != TT::Eof && nxt != TT::Else && nxt != TT::Catch) {
@@ -1280,7 +1284,9 @@ private:
         auto left = parseTernary();
         TT t = cur().type;
         if (t == TT::Assign || t == TT::PlusAssign || t == TT::MinusAssign ||
-            t == TT::StarAssign || t == TT::SlashAssign || t == TT::PercentAssign) {
+            t == TT::StarAssign || t == TT::SlashAssign || t == TT::PercentAssign ||
+            t == TT::AmpAssign || t == TT::PipeAssign || t == TT::CaretAssign ||
+            t == TT::ShlAssign || t == TT::ShrAssign) {
             Token op = advance();
             if (left->kind != ExprKind::Var && left->kind != ExprKind::Index &&
                 left->kind != ExprKind::Member) {
@@ -1420,12 +1426,12 @@ private:
     }
 
     ExprP parseComparison() {
-        auto left = parseTerm();
+        auto left = parseBitOr();
         while (true) {
             if (checkAny({TT::Lt, TT::Le, TT::Gt, TT::Ge, TT::In})) {
                 Token op = advance();
                 skipNewlines();
-                auto right = parseTerm();
+                auto right = parseBitOr();
                 auto e = std::make_shared<Expr>();
                 e->kind = ExprKind::Binary;
                 switch (op.type) {
@@ -1448,7 +1454,7 @@ private:
                     skipNewlines();
                     auto e = std::make_shared<Expr>();
                     e->kind = ExprKind::Binary; e->name = ">=";
-                    e->left = left; e->right = parseTerm();
+                    e->left = left; e->right = parseBitOr();
                     e->line = op.line; e->col = op.col;
                     left = e; continue;
                 }
@@ -1457,7 +1463,7 @@ private:
                     skipNewlines();
                     auto e = std::make_shared<Expr>();
                     e->kind = ExprKind::Binary; e->name = ">=";
-                    e->left = left; e->right = parseTerm();
+                    e->left = left; e->right = parseBitOr();
                     e->line = op.line; e->col = op.col;
                     left = e; continue;
                 }
@@ -1466,7 +1472,7 @@ private:
                     skipNewlines();
                     auto e = std::make_shared<Expr>();
                     e->kind = ExprKind::Binary; e->name = ">";
-                    e->left = left; e->right = parseTerm();
+                    e->left = left; e->right = parseBitOr();
                     e->line = op.line; e->col = op.col;
                     left = e; continue;
                 }
@@ -1479,7 +1485,7 @@ private:
                     skipNewlines();
                     auto e = std::make_shared<Expr>();
                     e->kind = ExprKind::Binary; e->name = "<=";
-                    e->left = left; e->right = parseTerm();
+                    e->left = left; e->right = parseBitOr();
                     e->line = op.line; e->col = op.col;
                     left = e; continue;
                 }
@@ -1488,7 +1494,7 @@ private:
                     skipNewlines();
                     auto e = std::make_shared<Expr>();
                     e->kind = ExprKind::Binary; e->name = "<=";
-                    e->left = left; e->right = parseTerm();
+                    e->left = left; e->right = parseBitOr();
                     e->line = op.line; e->col = op.col;
                     left = e; continue;
                 }
@@ -1497,7 +1503,7 @@ private:
                     skipNewlines();
                     auto e = std::make_shared<Expr>();
                     e->kind = ExprKind::Binary; e->name = "<";
-                    e->left = left; e->right = parseTerm();
+                    e->left = left; e->right = parseBitOr();
                     e->line = op.line; e->col = op.col;
                     left = e; continue;
                 }
@@ -1508,7 +1514,7 @@ private:
                 skipNewlines();
                 auto e = std::make_shared<Expr>();
                 e->kind = ExprKind::Binary; e->name = ">";
-                e->left = left; e->right = parseTerm();
+                e->left = left; e->right = parseBitOr();
                 e->line = op.line; e->col = op.col;
                 left = e; continue;
             }
@@ -1517,7 +1523,7 @@ private:
                 skipNewlines();
                 auto e = std::make_shared<Expr>();
                 e->kind = ExprKind::Binary; e->name = "<";
-                e->left = left; e->right = parseTerm();
+                e->left = left; e->right = parseBitOr();
                 e->line = op.line; e->col = op.col;
                 left = e; continue;
             }
@@ -1526,9 +1532,74 @@ private:
         return left;
     }
 
+    ExprP parseBitOr() {
+        auto left = parseBitXor();
+        while (check(TT::Pipe)) {
+            Token op = advance();
+            skipNewlines();
+            auto e = std::make_shared<Expr>();
+            e->kind = ExprKind::Binary;
+            e->name = "|";
+            e->left = left;
+            e->right = parseBitXor();
+            e->line = op.line; e->col = op.col;
+            left = e;
+        }
+        return left;
+    }
+
+    ExprP parseBitXor() {
+        auto left = parseBitAnd();
+        while (check(TT::Caret)) {
+            Token op = advance();
+            skipNewlines();
+            auto e = std::make_shared<Expr>();
+            e->kind = ExprKind::Binary;
+            e->name = "^";
+            e->left = left;
+            e->right = parseBitAnd();
+            e->line = op.line; e->col = op.col;
+            left = e;
+        }
+        return left;
+    }
+
+    ExprP parseBitAnd() {
+        auto left = parseShift();
+        while (check(TT::Amp)) {
+            Token op = advance();
+            skipNewlines();
+            auto e = std::make_shared<Expr>();
+            e->kind = ExprKind::Binary;
+            e->name = "&";
+            e->left = left;
+            e->right = parseShift();
+            e->line = op.line; e->col = op.col;
+            left = e;
+        }
+        return left;
+    }
+
+    ExprP parseShift() {
+        auto left = parseTerm();
+        while (check(TT::Shl) || check(TT::Shr)) {
+            Token op = advance();
+            skipNewlines();
+            auto e = std::make_shared<Expr>();
+            e->kind = ExprKind::Binary;
+            e->name = op.text;
+            e->left = left;
+            e->right = parseTerm();
+            e->line = op.line; e->col = op.col;
+            left = e;
+        }
+        return left;
+    }
+
     ExprP parseTerm() {
         auto left = parseFactor();
-        while (check(TT::Plus) || check(TT::Minus)) {
+        while (check(TT::Plus) || check(TT::Minus) ||
+               check(TT::WrapPlus) || check(TT::WrapMinus)) {
             Token op = advance();
             skipNewlines();
             auto e = std::make_shared<Expr>();
@@ -1544,7 +1615,8 @@ private:
 
     ExprP parseFactor() {
         auto left = parsePower();
-        while (check(TT::Star) || check(TT::Slash) || check(TT::Percent)) {
+        while (check(TT::Star) || check(TT::Slash) ||
+               check(TT::Percent) || check(TT::WrapStar)) {
             Token op = advance();
             skipNewlines();
             auto e = std::make_shared<Expr>();
@@ -1598,8 +1670,17 @@ private:
             e->line = op.line; e->col = op.col;
             return e;
         }
-        if (checkAny({TT::Minus, TT::Plus, TT::Bang, TT::Not})) {
+        if (checkAny({TT::Minus, TT::Plus, TT::Bang, TT::Not, TT::Tilde})) {
             Token op = advance();
+            if (op.type == TT::Minus && check(TT::Int) &&
+                cur().u == 9223372036854775808ULL && peek(1).type != TT::Power) {
+                advance();
+                auto e = std::make_shared<Expr>();
+                e->kind = ExprKind::NumInt;
+                e->i = std::numeric_limits<long long>::min();
+                e->line = op.line; e->col = op.col;
+                return e;
+            }
             auto operand = parseUnary();
             auto e = std::make_shared<Expr>();
             e->kind = ExprKind::Unary;
@@ -1817,6 +1898,14 @@ private:
     ExprP parseMatchScalar() {
         Token t = cur();
         if (match(TT::Minus)) {
+            if (check(TT::Int) && cur().u == 9223372036854775808ULL) {
+                advance();
+                auto e = std::make_shared<Expr>();
+                e->kind = ExprKind::NumInt;
+                e->i = std::numeric_limits<long long>::min();
+                e->line = t.line; e->col = t.col;
+                return e;
+            }
             auto inner = parseMatchScalar();
             auto u = std::make_shared<Expr>();
             u->kind = ExprKind::Unary;
@@ -1900,6 +1989,15 @@ private:
         if (t == TT::Match) return parseMatchExpr();
 
         if (t == TT::Int) {
+            if (tok.hasHighBit &&
+                (tok.suffix.empty() || tok.suffix == "i64" || tok.suffix == "isize") &&
+                !(tok.text.size() >= 2 && tok.text[0] == '0' &&
+                  (tok.text[1] == 'x' || tok.text[1] == 'b' || tok.text[1] == 'o'))) {
+                throw CompileError(
+                    "Literal bilangan bulat melebihi batas bertanda 64-bit (INT64_MAX); "
+                    "tambahkan akhiran u64 untuk nilai tak bertanda",
+                    tok.line, tok.col, "Error Leksikal", line_at(source_, tok.line));
+            }
             advance();
             auto e = std::make_shared<Expr>();
             e->kind = ExprKind::NumInt; e->i = tok.i;

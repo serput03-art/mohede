@@ -43,7 +43,7 @@ from mohede.transpiler import (                   # noqa: E402
 _SUBCOMMANDS = {
     "run", "dev", "repl", "check", "version", "build", "bench", "inti", "kernel",
     "init", "fmt", "rapikan", "uji", "paket", "rekam", "putar",
-    "tambah", "lepas", "lsp",
+    "tambah", "lepas", "lsp", "bersih", "clean",
 }
 
 
@@ -109,11 +109,116 @@ def _find_cpp_compiler():
 
 
 
+_BUILD_CACHE_MAX_BYTES = 64 * 1024 * 1024
+
+
+def _dir_size_bytes(path):
+    total = 0
+    count = 0
+    if path.is_file():
+        try:
+            return path.stat().st_size, 1
+        except OSError:
+            return 0, 0
+    for fp in path.rglob("*"):
+        if fp.is_file():
+            count += 1
+            try:
+                total += fp.stat().st_size
+            except OSError:
+                pass
+    return total, count
+
+
+def _prune_build_cache(root, max_bytes=_BUILD_CACHE_MAX_BYTES):
+    """Pangkas entri cache .mohede_build/ terlama bila total melebihi batas."""
+    root = Path(root)
+    if not root.is_dir():
+        return 0
+    entries = []
+    total = 0
+    for child in root.iterdir():
+        sz, _cnt = _dir_size_bytes(child)
+        try:
+            mtime = child.stat().st_mtime
+        except OSError:
+            mtime = 0.0
+        entries.append((mtime, sz, child))
+        total += sz
+    if total <= max_bytes:
+        return 0
+    entries.sort(key=lambda item: item[0])
+    freed = 0
+    for _mtime, sz, child in entries:
+        if total <= max_bytes:
+            break
+        try:
+            if child.is_dir():
+                shutil.rmtree(child, ignore_errors=True)
+            else:
+                child.unlink(missing_ok=True)
+            if not child.exists():
+                total -= sz
+                freed += sz
+        except OSError:
+            pass
+    return freed
+
+
+def _summarize_cpp_error(raw_error):
+    """Ringkas log gagal kompilasi C++ menjadi 1 baris bersih tanpa dump template."""
+    text = str(raw_error or "").strip()
+    if not text:
+        return "kompilasi C++ gagal"
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        return "kompilasi C++ gagal"
+    if not text.startswith("Kompilasi C++ gagal"):
+        first = lines[0]
+        return first[:157] + "..." if len(first) > 160 else first
+    picked = ""
+    for ln in lines[1:]:
+        low = ln.lower()
+        if "fatal error:" in low or ": error:" in low or low.startswith("error:"):
+            idx = low.find("error:")
+            picked = ln[idx + 6:].strip() if idx != -1 else ln
+            break
+    if not picked:
+        for ln in lines[1:]:
+            if not ln.lower().startswith("note:") and not ln.startswith("In file included"):
+                picked = ln
+                break
+    if not picked:
+        picked = "kompilasi C++ gagal"
+    # Sederhanakan nama template STL panjang agar terbaca manusia
+    picked = re.sub(r"std::__cxx11::basic_string<[^>]+>", "string", picked)
+    picked = re.sub(r"<[^<>]{24,}>", "<...>", picked)
+    picked = re.sub(r"<[^<>]{24,}>", "<...>", picked)
+    picked = " ".join(picked.split())
+    if len(picked) > 140:
+        picked = picked[:137] + "..."
+    return picked
+
+
 def _local_build_root():
     """Direktori build lokal yang aman dari penguncian temp Windows."""
     root = Path.cwd() / ".mohede_build"
     root.mkdir(parents=True, exist_ok=True)
+    _prune_build_cache(root)
     return root
+
+
+def cmd_bersih(args):
+    """Bersihkan direktori cache build sementara (.mohede_build/)."""
+    root = Path.cwd() / ".mohede_build"
+    if not root.exists():
+        print("Tidak ada cache .mohede_build/ yang perlu dibersihkan.")
+        return 0
+    total_bytes, file_count = _dir_size_bytes(root)
+    _cleanup_build_dir(root)
+    mb = total_bytes / (1024 * 1024)
+    print(f"Berhasil membersihkan .mohede_build/: {file_count} berkas dihapus ({mb:.2f} MB dibebaskan).")
+    return 0
 
 
 
@@ -184,7 +289,7 @@ def _compile_cpp_code(cpp_code, exe_path):
         for flags in flag_sets:
             cmd = [compiler, *flags]
             if sys.platform.startswith("win"):
-                cmd.append("-static")
+                cmd.extend(["-static", "-Wl,--stack,16777216"])
             cmd += ["-o", str(intermediate), str(cpp_path)]
             if sys.platform.startswith("win"):
                 cmd.append("-lpsapi")
@@ -249,7 +354,11 @@ def cmd_build(args):
     try:
         compiler, seconds = _compile_cpp_code(cpp_code, exe_path)
     except RuntimeError as err:
-        print(str(err), file=sys.stderr)
+        if getattr(args, "debug_cpp", False):
+            print(str(err), file=sys.stderr)
+        else:
+            print(f"Gagal build native: {_summarize_cpp_error(err)} "
+                  f"(gunakan --debug-cpp untuk rincian log C++)", file=sys.stderr)
         return 1
     size_kb = exe_path.stat().st_size // 1024
     print(f"Berhasil: {exe_path} ({Path(compiler).name} -O3 "
@@ -277,12 +386,23 @@ def cmd_run(args):
             print(f"Catatan: {err}; menjalankan via interpreter.",
                   file=sys.stderr)
         except RuntimeError as err:
+            debug_cpp = getattr(args, "debug_cpp", False)
             if native_only:
-                print(str(err), file=sys.stderr)
+                if debug_cpp:
+                    print(str(err), file=sys.stderr)
+                else:
+                    print(f"Gagal menjalankan native: {_summarize_cpp_error(err)} "
+                          f"(gunakan --debug-cpp untuk rincian log C++)",
+                          file=sys.stderr)
                 return 1
-            print("Catatan: kompilasi native gagal "
-                  f"({err}); menjalankan via interpreter.",
-                  file=sys.stderr)
+            if debug_cpp:
+                print(f"Catatan: kompilasi native gagal ({err}); "
+                      f"menjalankan via interpreter.", file=sys.stderr)
+            else:
+                print(f"Catatan: kompilasi native gagal "
+                      f"({_summarize_cpp_error(err)}); menjalankan via interpreter. "
+                      f"(gunakan --debug-cpp untuk rincian)",
+                      file=sys.stderr)
     interp = Interpreter()
     env = interp.make_global_env()
     interp.execute(program, env, str(args.file), source)
@@ -1867,6 +1987,8 @@ def build_parser():
     p_run.add_argument("--interpret", "--interpreter",
                        action="store_true", dest="interpret",
                        help="jalankan via interpreter (tanpa kompilasi)")
+    p_run.add_argument("--debug-cpp", action="store_true", dest="debug_cpp",
+                       help="tampilkan log compiler C++ penuh saat kompilasi native gagal")
     p_run.set_defaults(func=cmd_run)
 
 
@@ -1876,7 +1998,14 @@ def build_parser():
     p_build.add_argument("file", help="file .mhd yang dikompilasi")
     p_build.add_argument("-o", "--output", default=None,
                          help="path output .exe (default: <file>.exe)")
+    p_build.add_argument("--debug-cpp", action="store_true", dest="debug_cpp",
+                         help="tampilkan log compiler C++ penuh saat kompilasi gagal")
     p_build.set_defaults(func=cmd_build)
+
+    p_bersih = sub.add_parser(
+        "bersih", aliases=["clean"],
+        help="bersihkan cache build sementara (.mohede_build/)")
+    p_bersih.set_defaults(func=cmd_bersih)
     p_kernel = sub.add_parser("kernel", help="buat disket virtual dengan kernel i386 melalui NASM")
     p_kernel.add_argument("file")
     p_kernel.add_argument("-o", "--output", required=True)

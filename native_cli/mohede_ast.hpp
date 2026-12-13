@@ -110,12 +110,13 @@ struct ClassObj;
 struct InstanceObj;
 struct ModuleObj;
 struct Value;
+struct OrderedValueMap;
 
 using ExprP = std::shared_ptr<Expr>;
 using StmtP = std::shared_ptr<Stmt>;
 using ProgramP = std::shared_ptr<Program>;
 using ValueList = std::vector<Value>;
-using ValueMap = std::vector<std::pair<std::string, Value>>;
+using ValueMap = OrderedValueMap;
 using NativeFn = Value (*)(std::vector<Value>&, int line);
 
 // ---------------------------------------------------------------------
@@ -264,10 +265,7 @@ struct Value {
         Value x; x.t = VT::List; x.list = std::make_shared<ValueList>(std::move(v));
         return x;
     }
-    static Value mapOf(ValueMap v) {
-        Value x; x.t = VT::Map; x.map = std::make_shared<ValueMap>(std::move(v));
-        return x;
-    }
+    static Value mapOf(ValueMap v);
     static Value nativeFn(const std::string& name, NativeFn fn) {
         Value x; x.t = VT::Native; x.native = fn; x.nativeName = name;
         return x;
@@ -294,6 +292,85 @@ struct Value {
     }
     bool isNumber() const { return t == VT::Int || t == VT::Float; }
 };
+
+struct OrderedValueMap {
+    using Pair = std::pair<std::string, Value>;
+    std::vector<Pair> entries;
+    std::unordered_map<std::string, size_t> index;
+
+    OrderedValueMap() = default;
+    OrderedValueMap(std::initializer_list<Pair> init) {
+        entries.reserve(init.size());
+        index.reserve(init.size());
+        for (const auto& kv : init) set(kv.first, kv.second);
+    }
+    OrderedValueMap(std::vector<Pair> vec) {
+        entries.reserve(vec.size());
+        index.reserve(vec.size());
+        for (auto& kv : vec) set(kv.first, std::move(kv.second));
+    }
+
+    size_t size() const noexcept { return entries.size(); }
+    bool empty() const noexcept { return entries.empty(); }
+    void reserve(size_t n) { entries.reserve(n); index.reserve(n); }
+
+    auto begin() noexcept { return entries.begin(); }
+    auto end() noexcept { return entries.end(); }
+    auto begin() const noexcept { return entries.begin(); }
+    auto end() const noexcept { return entries.end(); }
+    const Pair& operator[](size_t i) const noexcept { return entries[i]; }
+    Pair& operator[](size_t i) noexcept { return entries[i]; }
+
+    Value* findPtr(const std::string& k) {
+        auto it = index.find(k);
+        return (it != index.end()) ? &entries[it->second].second : nullptr;
+    }
+    const Value* findPtr(const std::string& k) const {
+        auto it = index.find(k);
+        return (it != index.end()) ? &entries[it->second].second : nullptr;
+    }
+    bool contains(const std::string& k) const {
+        return index.find(k) != index.end();
+    }
+    void set(const std::string& k, Value v) {
+        auto it = index.find(k);
+        if (it != index.end()) {
+            entries[it->second].second = std::move(v);
+        } else {
+            index.emplace(k, entries.size());
+            entries.emplace_back(k, std::move(v));
+        }
+    }
+    void push_back(Pair kv) { set(kv.first, std::move(kv.second)); }
+    void emplace_back(std::string k, Value v) { set(k, std::move(v)); }
+    bool eraseKey(const std::string& k) {
+        auto it = index.find(k);
+        if (it == index.end()) return false;
+        size_t pos = it->second;
+        entries.erase(entries.begin() + static_cast<ptrdiff_t>(pos));
+        index.erase(it);
+        for (size_t i = pos; i < entries.size(); ++i) {
+            index[entries[i].first] = i;
+        }
+        return true;
+    }
+    auto erase(std::vector<Pair>::iterator it) {
+        size_t pos = static_cast<size_t>(it - entries.begin());
+        index.erase(it->first);
+        auto next = entries.erase(it);
+        for (size_t i = pos; i < entries.size(); ++i) {
+            index[entries[i].first] = i;
+        }
+        return next;
+    }
+};
+
+inline Value Value::mapOf(ValueMap v) {
+    Value x;
+    x.t = VT::Map;
+    x.map = std::make_shared<ValueMap>(std::move(v));
+    return x;
+}
 
 struct Environment {
     std::unordered_map<std::string, Value> vars;
@@ -357,16 +434,10 @@ struct InstanceObj {
     ValueMap fields;
 
     Value* findField(const std::string& k) {
-        for (auto& kv : fields) {
-            if (kv.first == k) return &kv.second;
-        }
-        return nullptr;
+        return fields.findPtr(k);
     }
     void setField(const std::string& k, const Value& v) {
-        for (auto& kv : fields) {
-            if (kv.first == k) { kv.second = v; return; }
-        }
-        fields.push_back({k, v});
+        fields.set(k, v);
     }
 };
 

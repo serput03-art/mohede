@@ -94,6 +94,7 @@ class _FnSig:
     param_types: Dict[str, str]
     return_type: str
     is_async: bool = False
+    inferred_return_type: Optional[str] = None
 
     @property
     def required(self) -> int:
@@ -377,18 +378,58 @@ class TypeChecker:
             return "objek"
         return "semua"
 
+    def _collect_return_exprs(self, node, out):
+        if node is None or isinstance(node, (ast.Lambda, ast.FnDecl)):
+            return
+        if isinstance(node, ast.ReturnStmt):
+            out.append(node.value)
+            return
+        if isinstance(node, ast.Block):
+            for st in node.statements:
+                self._collect_return_exprs(st, out)
+        elif isinstance(node, ast.IfStmt):
+            self._collect_return_exprs(node.then_block, out)
+            self._collect_return_exprs(node.else_branch, out)
+        elif isinstance(node, (ast.WhileStmt, ast.RepeatStmt,
+                               ast.ForInStmt, ast.ForStmt, ast.ForRangeStmt)):
+            self._collect_return_exprs(node.body, out)
+        elif isinstance(node, ast.TryStmt):
+            self._collect_return_exprs(node.body, out)
+            self._collect_return_exprs(node.catch_body, out)
+
+    def _infer_unannotated_return(self, node, pt: Dict[str, str]) -> Optional[str]:
+        if isinstance(node, ast.Lambda) and not node.body_is_block:
+            t = self._quick_expr_type(node.body, pt)
+            return t if t != "semua" else None
+        body = getattr(node, "body", None)
+        if not isinstance(body, ast.Block) or not self._has_guaranteed_return(body):
+            return None
+        rets = []
+        self._collect_return_exprs(body, rets)
+        if not rets:
+            return None
+        rtypes = [
+            "kosong" if r is None else self._quick_expr_type(r, pt)
+            for r in rets
+        ]
+        unified = self._unify_types(rtypes)
+        return unified if unified != "semua" else None
+
     def _build_fn_sig(self, node) -> _FnSig:
         raw_pt = getattr(node, "param_types", None) or {}
         pt = {pname: self.norm_type(tname, node)
               for pname, tname in raw_pt.items() if tname}
         raw_rt = getattr(node, "return_type", None)
         rt = self.norm_type(raw_rt, node) if raw_rt else "semua"
+        inferred_rt = self._infer_unannotated_return(node, pt) \
+            if rt == "semua" else None
         return _FnSig(
             name=getattr(node, "name", "<anonim>") or "<anonim>",
             params=node.params,
             param_types=pt,
             return_type=rt,
             is_async=getattr(node, "is_async", False),
+            inferred_return_type=inferred_rt,
         )
 
     def _collect_top_level(self, program: ast.Program):
@@ -566,6 +607,7 @@ class TypeChecker:
             declared = self.norm_type(node.type_name, node) \
                 if node.type_name else "semua"
             locked = bool(node.type_name and declared != "semua")
+            tracked_type = declared
             if node.value is not None:
                 if isinstance(node.value, ast.MatchExpr) and locked:
                     self._check_match_exhaustiveness(node.value, declared, node.value)
@@ -576,12 +618,14 @@ class TypeChecker:
                         f"{self._display_type(declared)}, mendapat "
                         f"{self._display_type(val_type)}",
                         node, len(node.name))
+                elif not locked and val_type.startswith("kelas:"):
+                    tracked_type = val_type
             elif locked and not self.is_assignable(declared, "kosong"):
                 self._error(
                     f"Variabel bertipe '{self._display_type(declared)}' "
                     f"('{node.name}') harus diberi nilai awal",
                     node, len(node.name))
-            self._define(node.name, declared, node.is_const, locked)
+            self._define(node.name, tracked_type, node.is_const, locked)
         elif isinstance(node, ast.ExprStmt):
             self._check_expr(node.expr)
         elif isinstance(node, ast.Block):
@@ -798,15 +842,28 @@ class TypeChecker:
                         f"Tipe argumen '{pname}' pada '{sig.name}' tidak cocok: "
                         f"diharapkan {self._display_type(expected)}, "
                         f"mendapat {self._display_type(at)}", arg)
+        eff_ret = sig.return_type
+        if eff_ret == "semua" and sig.inferred_return_type:
+            eff_ret = sig.inferred_return_type
         if sig.is_async:
-            return f"task:{sig.return_type}"
-        return sig.return_type
+            return f"task:{eff_ret}"
+        return eff_ret
 
     def _check_binary_types(self, op: str, lt: str, rt: str, node) -> str:
         if op == "??":
             return rt if lt == "kosong" else lt
         if op in ("&&", "||", "==", "!=", "in"):
             return "logika"
+        if op in ("&", "|", "^", "<<", ">>", "+%", "-%", "*%"):
+            if lt != "semua" and lt != "bulat":
+                self._error(
+                    f"Operator '{op}' membutuhkan bulat, mendapat "
+                    f"{self._display_type(lt)}", node)
+            if rt != "semua" and rt != "bulat":
+                self._error(
+                    f"Operator '{op}' membutuhkan bulat, mendapat "
+                    f"{self._display_type(rt)}", node)
+            return "bulat"
         if op in ("<", "<=", ">", ">="):
             if lt != "semua" and rt != "semua":
                 if not ((_is_numeric(lt) and _is_numeric(rt))
@@ -928,6 +985,13 @@ class TypeChecker:
             ot = self._check_expr(node.operand)
             if node.op == "!":
                 return "logika"
+            if node.op == "~":
+                if ot != "semua" and ot != "bulat":
+                    self._error(
+                        f"Operator unary '~' membutuhkan bulat, "
+                        f"mendapat {self._display_type(ot)}", node)
+                    return "semua"
+                return "bulat"
             if node.op in ("-", "+"):
                 if ot != "semua" and not _is_numeric(ot):
                     self._error(
@@ -974,6 +1038,12 @@ class TypeChecker:
                             f"Hasil '{node.op}' pada '{node.target.name}' "
                             f"tidak cocok dengan tipe "
                             f"{self._display_type(decl_type)}", node)
+                if not locked:
+                    new_t = val_type if val_type.startswith("kelas:") else "semua"
+                    for scope in reversed(self.scopes):
+                        if node.target.name in scope:
+                            scope[node.target.name] = (new_t, is_const, False)
+                            break
                 return decl_type if locked else val_type
             if isinstance(node.target, ast.Dot):
                 # Penulisan atribut eksternal pada objek diperbolehkan dinamis

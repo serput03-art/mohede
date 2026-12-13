@@ -7,7 +7,9 @@
 
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -32,8 +34,12 @@ enum class TT {
     Plus, Minus, Star, Slash, Percent,
     Eq, Ne, Lt, Le, Gt, Ge, Bang,
     PlusAssign, MinusAssign, StarAssign, SlashAssign, PercentAssign,
+    AmpAssign, PipeAssign, CaretAssign, ShlAssign, ShrAssign,
     PlusPlus, MinusMinus,
-    Power, Arrow, DotDot, Spread, Question, Coalesce, Pipe
+    Power, Arrow, DotDot, Spread, Question, Coalesce, Pipe,
+    Amp, Caret, Tilde, Shl, Shr,
+    WrapPlus, WrapMinus, WrapStar,
+    At, ColonColon, ThinArrow
 };
 
 struct Token {
@@ -44,6 +50,9 @@ struct Token {
     int line = 1;
     int col = 1;
     bool isRaw = false;
+    uint64_t u = 0;
+    bool hasHighBit = false;
+    std::string suffix;
 
     std::string describe() const {
         if (type == TT::Eof) return "akhir file";
@@ -171,7 +180,7 @@ public:
             int line = line_, col = col_;
             if (c == '\n') {
                 advance();
-                out.push_back({TT::Newline, "\n", 0, 0.0, line, col, false});
+                out.push_back(makeTok(TT::Newline, "\n", line, col));
                 continue;
             }
             if (c == '#' || (c == '/' && peek(1) == '/')) {
@@ -199,17 +208,25 @@ public:
                 continue;
             }
             if (std::isdigit(static_cast<unsigned char>(c))) {
-                out.push_back(readNumber(line, col));
+                bool prevIsMinus = (!out.empty() && out.back().type == TT::Minus);
+                out.push_back(readNumber(line, col, prevIsMinus));
                 continue;
             }
             if (isIdentStart(c)) {
                 out.push_back(readIdent(line, col));
                 continue;
             }
-            if (pos_ + 2 < n && src_.compare(pos_, 3, "...") == 0) {
-                advance(); advance(); advance();
-                out.push_back({TT::Spread, "...", 0, 0.0, line, col, false});
-                continue;
+            if (pos_ + 2 < n) {
+                std::string three = src_.substr(pos_, 3);
+                TT t3 = TT::Eof;
+                if (three == "...") t3 = TT::Spread;
+                else if (three == "<<=") t3 = TT::ShlAssign;
+                else if (three == ">>=") t3 = TT::ShrAssign;
+                if (t3 != TT::Eof) {
+                    advance(); advance(); advance();
+                    out.push_back(makeTok(t3, three, line, col));
+                    continue;
+                }
             }
             if (pos_ + 1 < n) {
                 std::string two = src_.substr(pos_, 2);
@@ -224,6 +241,16 @@ public:
                 else if (two == "*=") mt = TT::StarAssign;
                 else if (two == "/=") mt = TT::SlashAssign;
                 else if (two == "%=") mt = TT::PercentAssign;
+                else if (two == "&=") mt = TT::AmpAssign;
+                else if (two == "|=") mt = TT::PipeAssign;
+                else if (two == "^=") mt = TT::CaretAssign;
+                else if (two == "<<") mt = TT::Shl;
+                else if (two == ">>") mt = TT::Shr;
+                else if (two == "+%") mt = TT::WrapPlus;
+                else if (two == "-%") mt = TT::WrapMinus;
+                else if (two == "*%") mt = TT::WrapStar;
+                else if (two == "::") mt = TT::ColonColon;
+                else if (two == "->") mt = TT::ThinArrow;
                 else if (two == "&&") mt = TT::And;
                 else if (two == "||") mt = TT::Or;
                 else if (two == "??") mt = TT::Coalesce;
@@ -233,7 +260,7 @@ public:
                 else if (two == "..") mt = TT::DotDot;
                 if (mt != TT::Eof) {
                     advance(); advance();
-                    out.push_back({mt, two, 0, 0.0, line, col, false});
+                    out.push_back(makeTok(mt, two, line, col));
                     continue;
                 }
             }
@@ -260,6 +287,10 @@ public:
                 case '!': st = TT::Bang; break;
                 case '?': st = TT::Question; break;
                 case '|': st = TT::Pipe; break;
+                case '&': st = TT::Amp; break;
+                case '^': st = TT::Caret; break;
+                case '~': st = TT::Tilde; break;
+                case '@': st = TT::At; break;
                 default: break;
             }
             if (st == TT::Eof) {
@@ -267,9 +298,9 @@ public:
                                    line, col, "Error Leksikal", line_at(src_, line));
             }
             advance();
-            out.push_back({st, std::string(1, c), 0, 0.0, line, col, false});
+            out.push_back(makeTok(st, std::string(1, c), line, col));
         }
-        out.push_back({TT::Eof, "", 0, 0.0, line_, col_, false});
+        out.push_back(makeTok(TT::Eof, "", line_, col_));
         return out;
     }
 
@@ -297,7 +328,124 @@ private:
         return c;
     }
 
-    Token readNumber(int line, int col) {
+    static Token makeTok(TT type, std::string text, int line, int col) {
+        Token tok;
+        tok.type = type;
+        tok.text = std::move(text);
+        tok.line = line;
+        tok.col = col;
+        return tok;
+    }
+
+    static bool isIntSuffix(const std::string& s) {
+        return s == "u8" || s == "u16" || s == "u32" || s == "u64" || s == "usize" ||
+               s == "i8" || s == "i16" || s == "i32" || s == "i64" || s == "isize";
+    }
+    static bool isFloatSuffix(const std::string& s) {
+        return s == "f32" || s == "f64";
+    }
+
+    std::string readNumSuffix() {
+        std::string suf;
+        while (pos_ < src_.size()) {
+            unsigned char uc = static_cast<unsigned char>(src_[pos_]);
+            if (std::isalnum(uc) || src_[pos_] == '_') suf += advance();
+            else break;
+        }
+        return suf;
+    }
+
+    uint64_t parseCheckedUInt(const std::string& digits, uint64_t base, int line, int col) {
+        uint64_t val = 0;
+        constexpr uint64_t kMax = std::numeric_limits<uint64_t>::max();
+        for (char ch : digits) {
+            uint64_t d = 0;
+            if (ch >= '0' && ch <= '9') d = static_cast<uint64_t>(ch - '0');
+            else if (ch >= 'a' && ch <= 'f') d = static_cast<uint64_t>(ch - 'a' + 10);
+            else d = static_cast<uint64_t>(ch - 'A' + 10);
+            if (val > (kMax - d) / base) {
+                throw CompileError("Literal bilangan bulat melebihi batas 64-bit (maksimum 18446744073709551615)",
+                                   line, col, "Error Leksikal", line_at(src_, line));
+            }
+            val = val * base + d;
+        }
+        return val;
+    }
+
+    void validateIntRange(uint64_t val, int base, const std::string& suffix,
+                          bool prevIsMinus, int line, int col) {
+        if (!suffix.empty()) {
+            uint64_t limit = std::numeric_limits<uint64_t>::max();
+            if (suffix == "u8") limit = 0xFFULL;
+            else if (suffix == "u16") limit = 0xFFFFULL;
+            else if (suffix == "u32") limit = 0xFFFFFFFFULL;
+            else if (suffix == "u64" || suffix == "usize") limit = std::numeric_limits<uint64_t>::max();
+            else if (suffix == "i8") limit = prevIsMinus ? 0x80ULL : 0x7FULL;
+            else if (suffix == "i16") limit = prevIsMinus ? 0x8000ULL : 0x7FFFULL;
+            else if (suffix == "i32") limit = prevIsMinus ? 0x80000000ULL : 0x7FFFFFFFULL;
+            else if (suffix == "i64" || suffix == "isize")
+                limit = prevIsMinus ? 9223372036854775808ULL : 9223372036854775807ULL;
+            if (val > limit) {
+                throw CompileError("Literal bilangan bulat di luar jangkauan tipe '" + suffix + "'",
+                                   line, col, "Error Leksikal", line_at(src_, line));
+            }
+            return;
+        }
+        if (base == 10) {
+            uint64_t limit = prevIsMinus ? 9223372036854775808ULL : 9223372036854775807ULL;
+            if (val > limit) {
+                throw CompileError(
+                    "Literal bilangan bulat melebihi batas bertanda 64-bit (INT64_MAX); "
+                    "tambahkan akhiran u64 untuk nilai tak bertanda",
+                    line, col, "Error Leksikal", line_at(src_, line));
+            }
+        }
+    }
+
+    Token readNumber(int line, int col, bool prevIsMinus) {
+        if (peek() == '0' && (peek(1) == 'x' || peek(1) == 'X' ||
+                              peek(1) == 'b' || peek(1) == 'B' ||
+                              peek(1) == 'o' || peek(1) == 'O')) {
+            char pfx = static_cast<char>(std::tolower(static_cast<unsigned char>(peek(1))));
+            advance(); advance();
+            int base = (pfx == 'x') ? 16 : (pfx == 'b' ? 2 : 8);
+            const char* label = (pfx == 'x') ? "heksadesimal" : (pfx == 'b' ? "biner" : "oktal");
+            auto validDigit = [base](char ch) -> bool {
+                if (base == 2) return ch == '0' || ch == '1';
+                if (base == 8) return ch >= '0' && ch <= '7';
+                return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+            };
+            std::string digits;
+            while (pos_ < src_.size()) {
+                char c = peek();
+                if (validDigit(c)) digits += advance();
+                else if (c == '_') advance();
+                else break;
+            }
+            std::string suffix = readNumSuffix();
+            if (digits.empty()) {
+                throw CompileError(std::string("Literal ") + label + " tidak memiliki digit valid",
+                                   line, col, "Error Leksikal", line_at(src_, line));
+            }
+            if (!suffix.empty() && !isIntSuffix(suffix)) {
+                throw CompileError(std::string("Digit atau akhiran tidak valid pada literal ") + label +
+                                   ": '" + suffix + "'",
+                                   line, col, "Error Leksikal", line_at(src_, line));
+            }
+            uint64_t val = parseCheckedUInt(digits, static_cast<uint64_t>(base), line, col);
+            validateIntRange(val, base, suffix, prevIsMinus, line, col);
+            Token tok;
+            tok.type = TT::Int;
+            tok.line = line;
+            tok.col = col;
+            tok.text = std::string("0") + pfx + digits;
+            tok.u = val;
+            tok.i = static_cast<long long>(val);
+            tok.hasHighBit = (val > 9223372036854775807ULL);
+            tok.suffix = suffix;
+            return tok;
+        }
+
         std::string buf;
         bool isFloat = false;
         while (std::isdigit(static_cast<unsigned char>(peek())) || peek() == '_') {
@@ -319,21 +467,40 @@ private:
                 isFloat = true;
                 buf += advance();
                 if (peek() == '+' || peek() == '-') buf += advance();
-                while (std::isdigit(static_cast<unsigned char>(peek()))) buf += advance();
+                while (std::isdigit(static_cast<unsigned char>(peek())) || peek() == '_') {
+                    char c = advance();
+                    if (c != '_') buf += c;
+                }
+            }
+        }
+        std::string suffix;
+        if (std::isalpha(static_cast<unsigned char>(peek()))) {
+            suffix = readNumSuffix();
+            if (isFloat) {
+                if (!isFloatSuffix(suffix)) {
+                    throw CompileError("Akhiran tipe pecahan tidak valid: '" + suffix + "'",
+                                       line, col, "Error Leksikal", line_at(src_, line));
+                }
+            } else if (isFloatSuffix(suffix)) {
+                isFloat = true;
+            } else if (!isIntSuffix(suffix)) {
+                throw CompileError("Akhiran tipe angka tidak valid: '" + suffix + "'",
+                                   line, col, "Error Leksikal", line_at(src_, line));
             }
         }
         Token tok;
         tok.line = line;
         tok.col = col;
         tok.text = buf;
+        tok.suffix = suffix;
         if (!isFloat) {
+            uint64_t val = parseCheckedUInt(buf, 10ULL, line, col);
+            validateIntRange(val, 10, suffix, prevIsMinus, line, col);
             tok.type = TT::Int;
-            try {
-                tok.i = std::stoll(buf);
-                return tok;
-            } catch (const std::out_of_range&) {
-                // Pertahankan konversi bilangan besar ke pecahan.
-            }
+            tok.u = val;
+            tok.i = static_cast<long long>(val);
+            tok.hasHighBit = (val > 9223372036854775807ULL);
+            return tok;
         }
         tok.type = TT::Float;
         char* end = nullptr;

@@ -238,17 +238,30 @@ struct RuntimeErr : std::runtime_error {
         : std::runtime_error(msg), line(ln), col(cl), message(msg) {}
 };
 
+struct DepthGuard {
+    static constexpr int MAX_DEPTH = 1024;
+    static inline thread_local int depth = 0;
+    explicit DepthGuard(int line = 1) {
+        if (++depth > MAX_DEPTH) {
+            --depth;
+            throw RuntimeErr("Kedalaman rekursi maksimum terlampaui (batas 1024)", line);
+        }
+    }
+    ~DepthGuard() { --depth; }
+};
+
 enum class VT {
     Null, Int, Float, Bool, Str, List, Map, Func, Class, Inst, Mod, Super
 };
 
 struct Value;
+struct OrderedValueMap;
 struct Cls;
 struct Inst;
 struct Mod;
 
 using ValueList = std::vector<Value>;
-using ValueMap = std::vector<std::pair<std::string, Value>>;
+using ValueMap = OrderedValueMap;
 using FnBody = std::function<Value(std::vector<Value>&, int)>;
 
 struct FuncObj {
@@ -281,9 +294,7 @@ struct Value {
     static Value listOf(ValueList v) {
         Value x; x.t = VT::List; x.list = std::make_shared<ValueList>(std::move(v)); return x;
     }
-    static Value mapOf(ValueMap v) {
-        Value x; x.t = VT::Map; x.map = std::make_shared<ValueMap>(std::move(v)); return x;
-    }
+    static Value mapOf(ValueMap v);
     static Value funcOf(const std::string& nm, FnBody body) {
         Value x; x.t = VT::Func; x.fn = std::make_shared<FuncObj>(FuncObj{nm, std::move(body)}); return x;
     }
@@ -295,6 +306,82 @@ struct Value {
     }
     bool isNumber() const { return t == VT::Int || t == VT::Float; }
 };
+
+struct OrderedValueMap {
+    using Pair = std::pair<std::string, Value>;
+    std::vector<Pair> entries;
+    std::unordered_map<std::string, size_t> index;
+
+    OrderedValueMap() = default;
+    OrderedValueMap(std::initializer_list<Pair> init) {
+        entries.reserve(init.size());
+        index.reserve(init.size());
+        for (const auto& kv : init) set(kv.first, kv.second);
+    }
+    OrderedValueMap(std::vector<Pair> vec) {
+        entries.reserve(vec.size());
+        index.reserve(vec.size());
+        for (auto& kv : vec) set(kv.first, std::move(kv.second));
+    }
+
+    size_t size() const noexcept { return entries.size(); }
+    bool empty() const noexcept { return entries.empty(); }
+    void reserve(size_t n) { entries.reserve(n); index.reserve(n); }
+
+    auto begin() noexcept { return entries.begin(); }
+    auto end() noexcept { return entries.end(); }
+    auto begin() const noexcept { return entries.begin(); }
+    auto end() const noexcept { return entries.end(); }
+    const Pair& operator[](size_t i) const noexcept { return entries[i]; }
+    Pair& operator[](size_t i) noexcept { return entries[i]; }
+
+    Value* findPtr(const std::string& k) {
+        auto it = index.find(k);
+        return (it != index.end()) ? &entries[it->second].second : nullptr;
+    }
+    const Value* findPtr(const std::string& k) const {
+        auto it = index.find(k);
+        return (it != index.end()) ? &entries[it->second].second : nullptr;
+    }
+    bool contains(const std::string& k) const {
+        return index.find(k) != index.end();
+    }
+    void set(const std::string& k, Value v) {
+        auto it = index.find(k);
+        if (it != index.end()) {
+            entries[it->second].second = std::move(v);
+        } else {
+            index.emplace(k, entries.size());
+            entries.emplace_back(k, std::move(v));
+        }
+    }
+    void push_back(Pair kv) { set(kv.first, std::move(kv.second)); }
+    void emplace_back(std::string k, Value v) { set(k, std::move(v)); }
+    bool eraseKey(const std::string& k) {
+        auto it = index.find(k);
+        if (it == index.end()) return false;
+        size_t pos = it->second;
+        entries.erase(entries.begin() + static_cast<ptrdiff_t>(pos));
+        index.erase(it);
+        for (size_t i = pos; i < entries.size(); ++i) {
+            index[entries[i].first] = i;
+        }
+        return true;
+    }
+    auto erase(std::vector<Pair>::iterator it) {
+        size_t pos = static_cast<size_t>(it - entries.begin());
+        index.erase(it->first);
+        auto next = entries.erase(it);
+        for (size_t i = pos; i < entries.size(); ++i) {
+            index[entries[i].first] = i;
+        }
+        return next;
+    }
+};
+
+inline Value Value::mapOf(ValueMap v) {
+    Value x; x.t = VT::Map; x.map = std::make_shared<ValueMap>(std::move(v)); return x;
+}
 
 struct Cell {
     bool defined = false;
@@ -365,15 +452,9 @@ struct Cls {
 
 struct Inst {
     std::shared_ptr<Cls> cls;
-    std::vector<std::pair<std::string, Value>> fields;
-    Value* findField(const std::string& k) {
-        for (auto& kv : fields) if (kv.first == k) return &kv.second;
-        return nullptr;
-    }
-    void setField(const std::string& k, Value val) {
-        for (auto& kv : fields) if (kv.first == k) { kv.second = std::move(val); return; }
-        fields.push_back({k, std::move(val)});
-    }
+    ValueMap fields;
+    Value* findField(const std::string& k) { return fields.findPtr(k); }
+    void setField(const std::string& k, Value val) { fields.set(k, std::move(val)); }
 };
 
 struct Mod {
@@ -597,10 +678,8 @@ inline bool val_eq(const Value& a, const Value& b) {
             if (a.map == b.map) return true;
             if (a.map->size() != b.map->size()) return false;
             for (const auto& kv : *a.map) {
-                bool ok = false;
-                for (const auto& kv2 : *b.map)
-                    if (kv2.first == kv.first) { ok = val_eq(kv.second, kv2.second); break; }
-                if (!ok) return false;
+                const Value* other = b.map->findPtr(kv.first);
+                if (!other || !val_eq(kv.second, *other)) return false;
             }
             return true;
         case VT::Class: return a.cls == b.cls;
@@ -639,6 +718,29 @@ inline Value val_inc_dec(const Value& v, long long delta, const char* op, int li
 }
 
 inline Value val_bin(const std::string& op, const Value& l, const Value& r, int line, int col = 1) {
+    if (op == "&" || op == "|" || op == "^" || op == "<<" || op == ">>" ||
+        op == "+%" || op == "-%" || op == "*%") {
+        if (l.t != VT::Int || r.t != VT::Int) {
+            throw RuntimeErr("Operator '" + op + "' membutuhkan bilangan bulat, mendapat " +
+                             type_name(l) + " dan " + type_name(r), line, col);
+        }
+        uint64_t a = static_cast<uint64_t>(l.i);
+        uint64_t b = static_cast<uint64_t>(r.i);
+        if (op == "&") return Value::integer(static_cast<long long>(a & b));
+        if (op == "|") return Value::integer(static_cast<long long>(a | b));
+        if (op == "^") return Value::integer(static_cast<long long>(a ^ b));
+        if (op == "<<") {
+            if (r.i < 0 || r.i >= 64) throw RuntimeErr("Jumlah geser bit '<<' harus di antara 0 dan 63", line, col);
+            return Value::integer(static_cast<long long>(a << static_cast<unsigned>(r.i)));
+        }
+        if (op == ">>") {
+            if (r.i < 0 || r.i >= 64) throw RuntimeErr("Jumlah geser bit '>>' harus di antara 0 dan 63", line, col);
+            return Value::integer(l.i >> static_cast<unsigned>(r.i));
+        }
+        if (op == "+%") return Value::integer(static_cast<long long>(a + b));
+        if (op == "-%") return Value::integer(static_cast<long long>(a - b));
+        return Value::integer(static_cast<long long>(a * b));
+    }
     if (op == "+") return val_add(l, r, line);
     if (op == "-") {
         if (!l.isNumber() || !r.isNumber()) throw RuntimeErr("Operator '-' membutuhkan angka", line, col);
@@ -709,8 +811,7 @@ inline Value val_bin(const std::string& op, const Value& l, const Value& r, int 
         }
         if (r.t == VT::Map) {
             std::string k = (l.t == VT::Str) ? l.s : to_str(l);
-            for (const auto& kv : *r.map) if (kv.first == k) return Value::boolean(true);
-            return Value::boolean(false);
+            return Value::boolean(r.map->contains(k));
         }
         if (r.t == VT::Str) {
             if (l.t != VT::Str) throw RuntimeErr("Pencarian di dalam string membutuhkan string", line, col);
@@ -722,9 +823,14 @@ inline Value val_bin(const std::string& op, const Value& l, const Value& r, int 
 }
 
 inline Value val_neg(const Value& v, int line) {
-    if (v.t == VT::Int) return Value::integer(-v.i);
+    if (v.t == VT::Int) return Value::integer(static_cast<long long>(0ULL - static_cast<uint64_t>(v.i)));
     if (v.t == VT::Float) return Value::floating(-v.d);
     throw RuntimeErr("Operator '-' membutuhkan angka", line);
+}
+
+inline Value val_bitnot(const Value& v, int line) {
+    if (v.t == VT::Int) return Value::integer(static_cast<long long>(~static_cast<uint64_t>(v.i)));
+    throw RuntimeErr("Unary '~' membutuhkan bilangan bulat", line);
 }
 
 inline Value val_call(const Value& callee, std::vector<Value> args, int line);
@@ -732,6 +838,7 @@ inline Value val_call(const Value& callee, std::vector<Value> args, int line);
 inline Value val_call(const Value& callee, std::vector<Value> args, int line) {
     if (callee.t == VT::Func) return callee.fn->fn(args, line);
     if (callee.t == VT::Class) {
+        DepthGuard _dg(line);
         auto inst = std::make_shared<Inst>();
         inst->cls = callee.cls;
         std::vector<std::shared_ptr<Cls>> chain;
@@ -755,7 +862,7 @@ inline Value val_call(const Value& callee, std::vector<Value> args, int line) {
 
 inline Value val_member_get(const Value& obj, const std::string& prop, int line) {
     if (obj.t == VT::Map) {
-        for (const auto& kv : *obj.map) if (kv.first == prop) return kv.second;
+        if (const Value* found = obj.map->findPtr(prop)) return *found;
         throw RuntimeErr("Properti '" + prop + "' tidak ditemukan", line);
     }
     if (obj.t == VT::Mod) {
@@ -794,8 +901,7 @@ inline Value val_member_get(const Value& obj, const std::string& prop, int line)
 
 inline Value val_member_set(const Value& obj, const std::string& prop, Value val, int line) {
     if (obj.t == VT::Map) {
-        for (auto& kv : *obj.map) if (kv.first == prop) { kv.second = val; return val; }
-        obj.map->push_back({prop, val});
+        obj.map->set(prop, val);
         return val;
     }
     if (obj.t == VT::Inst) {
@@ -823,7 +929,7 @@ inline Value val_index_get(const Value& obj, const Value& idx, int line) {
     }
     if (obj.t == VT::Map) {
         std::string key = (idx.t == VT::Str) ? idx.s : to_str(idx);
-        for (const auto& kv : *obj.map) if (kv.first == key) return kv.second;
+        if (const Value* found = obj.map->findPtr(key)) return *found;
         throw RuntimeErr("Kunci peta tidak ditemukan: '" + key + "'", line);
     }
     throw RuntimeErr("Tipe " + type_name(obj) + " tidak dapat diindeks", line);
@@ -840,8 +946,7 @@ inline Value val_index_set(const Value& obj, const Value& idx, Value val, int li
     }
     if (obj.t == VT::Map) {
         std::string key = (idx.t == VT::Str) ? idx.s : to_str(idx);
-        for (auto& kv : *obj.map) if (kv.first == key) { kv.second = val; return val; }
-        obj.map->push_back({key, val});
+        obj.map->set(key, val);
         return val;
     }
     throw RuntimeErr("Target indeks tidak dapat diubah", line);
@@ -1085,41 +1190,40 @@ inline Value val_method_call(const Value& obj, const std::string& prop, std::vec
         throw RuntimeErr("String tidak memiliki metode '" + prop + "'", line);
     }
     if (obj.t == VT::Map) {
-        for (const auto& kv : *obj.map) {
-            if (kv.first == prop && (kv.second.t == VT::Func || kv.second.t == VT::Class))
-                return val_call(kv.second, std::move(args), line);
+        if (const Value* mv = obj.map->findPtr(prop)) {
+            if (mv->t == VT::Func || mv->t == VT::Class)
+                return val_call(*mv, std::move(args), line);
         }
         if (prop == "get") {
             if (args.empty() || args.size() > 2) throw RuntimeErr("get() butuh 1 atau 2 argumen", line);
             std::string k = (args[0].t == VT::Str) ? args[0].s : to_str(args[0]);
-            for (const auto& kv : *obj.map) if (kv.first == k) return kv.second;
+            if (const Value* found = obj.map->findPtr(k)) return *found;
             return args.size() == 2 ? args[1] : Value::null();
         }
         if (prop == "keys" || prop == "kunci") {
-            ValueList out; for (const auto& kv : *obj.map) out.push_back(Value::str(kv.first));
+            ValueList out; out.reserve(obj.map->size());
+            for (const auto& kv : *obj.map) out.push_back(Value::str(kv.first));
             return Value::listOf(std::move(out));
         }
         if (prop == "values" || prop == "nilai") {
-            ValueList out; for (const auto& kv : *obj.map) out.push_back(kv.second);
+            ValueList out; out.reserve(obj.map->size());
+            for (const auto& kv : *obj.map) out.push_back(kv.second);
             return Value::listOf(std::move(out));
         }
         if (prop == "entries" || prop == "entri") {
-            ValueList out;
+            ValueList out; out.reserve(obj.map->size());
             for (const auto& kv : *obj.map) out.push_back(Value::listOf({Value::str(kv.first), kv.second}));
             return Value::listOf(std::move(out));
         }
         if (prop == "contains" || prop == "includes" || prop == "has" || prop == "punya") {
             if (args.size() != 1) throw RuntimeErr("contains() butuh 1 kunci", line);
             std::string k = (args[0].t == VT::Str) ? args[0].s : to_str(args[0]);
-            for (const auto& kv : *obj.map) if (kv.first == k) return Value::boolean(true);
-            return Value::boolean(false);
+            return Value::boolean(obj.map->contains(k));
         }
         if (prop == "delete" || prop == "hapus") {
             if (args.size() != 1) throw RuntimeErr("hapus() butuh 1 kunci", line);
             std::string k = to_str(args[0]);
-            for (auto it = obj.map->begin(); it != obj.map->end(); ++it)
-                if (it->first == k) { obj.map->erase(it); return Value::boolean(true); }
-            return Value::boolean(false);
+            return Value::boolean(obj.map->eraseKey(k));
         }
         if (prop == "len" || prop == "length" || prop == "size" || prop == "ukuran") {
             return Value::integer(static_cast<long long>(obj.map->size()));
@@ -1321,9 +1425,7 @@ struct JsonParser {
             if (peek() != '}') {
                 while (true) {
                     std::string k = parseStr(); expect(':'); Value v = parseVal();
-                    bool replaced = false;
-                    for (auto& kv : obj) if (kv.first == k) { kv.second = v; replaced = true; break; }
-                    if (!replaced) obj.push_back({k, v});
+                    obj.set(k, std::move(v));
                     char nxt = peek();
                     if (nxt == ',') { ++i; continue; }
                     if (nxt == '}') break;
@@ -1412,7 +1514,7 @@ inline std::mt19937_64& rng_engine() {
 
 inline double opt_field_double(const Value& o, const char* k, double defVal, int ln) {
     if (o.t == VT::Map) {
-        for (const auto& kv : *o.map) if (kv.first == k) return to_double(kv.second, ln);
+        if (const Value* found = o.map->findPtr(k)) return to_double(*found, ln);
         return defVal;
     }
     if (o.t == VT::Inst) {
@@ -1424,7 +1526,7 @@ inline double opt_field_double(const Value& o, const char* k, double defVal, int
 
 inline bool has_field(const Value& o, const char* k) {
     if (o.t == VT::Map) {
-        for (const auto& kv : *o.map) if (kv.first == k) return true;
+        return o.map->contains(k);
     } else if (o.t == VT::Inst) {
         return o.inst->findField(k) != nullptr;
     }
@@ -2155,6 +2257,7 @@ class CppEmitter {
         }
         ++indent_;
         out_ << ind() << "(void)_ln;\n";
+        out_ << ind() << "mhd_rt::DepthGuard _dg(_ln);\n";
         out_ << ind() << "if (_args.size() < " << req << " || _args.size() > " << params.size() << ") "
              << "throw mhd_rt::RuntimeErr(" << cpp_str_lit("Fungsi '" + fnName + "' butuh " +
                 std::to_string(req) + ".." + std::to_string(params.size()) + " argumen")
@@ -2336,7 +2439,10 @@ class CppEmitter {
     }
 
     std::string ekspresiBulat(const Expr& e, LoopBulat& loop) {
-        if (e.kind == ExprKind::NumInt) return std::to_string(e.i) + "LL";
+        if (e.kind == ExprKind::NumInt) {
+            if (e.i == std::numeric_limits<long long>::min()) return "(-9223372036854775807LL - 1LL)";
+            return std::to_string(e.i) + "LL";
+        }
         if (e.kind == ExprKind::Var) {
             auto cell = lookupVar(e.name);
             if (cell.empty()) return "";
@@ -2689,6 +2795,8 @@ class CppEmitter {
         if (e.kind == ExprKind::Var && (e.name == "Akal" || e.name == "Layanan")) butuhJaringan_ = true;
         switch (e.kind) {
             case ExprKind::NumInt:
+                if (e.i == std::numeric_limits<long long>::min())
+                    return "mhd_rt::Value::integer((-9223372036854775807LL - 1LL))";
                 return "mhd_rt::Value::integer(" + std::to_string(e.i) + "LL)";
             case ExprKind::NumFloat:
                 return "mhd_rt::Value::floating(" + cpp_double_lit(e.d) + ")";
@@ -2741,11 +2849,11 @@ class CppEmitter {
                     if (ent.isSpread) {
                         ss << " { mhd_rt::Value _sp = " << emitExpr(*ent.valExpr)
                            << "; if (_sp.t != mhd_rt::VT::Map) throw mhd_rt::RuntimeErr(\"Spread objek ... butuh peta\", "
-                           << e.line << "); for (const auto& _kv : *_sp.map) { bool _f=false; for (auto& _x : _m) if (_x.first==_kv.first){_x.second=_kv.second;_f=true;break;} if(!_f) _m.push_back(_kv); } }";
+                           << e.line << "); for (const auto& _kv : *_sp.map) _m.set(_kv.first, _kv.second); }";
                     } else {
                         ss << " { std::string _k = mhd_rt::to_str(" << emitExpr(*ent.keyExpr)
                            << "); mhd_rt::Value _v = " << emitExpr(*ent.valExpr)
-                           << "; bool _f=false; for (auto& _x : _m) if (_x.first==_k){_x.second=_v;_f=true;break;} if(!_f) _m.push_back({_k, _v}); }";
+                           << "; _m.set(_k, std::move(_v)); }";
                     }
                 }
                 ss << " return mhd_rt::Value::mapOf(std::move(_m)); }()";
@@ -2755,6 +2863,7 @@ class CppEmitter {
                 return emitExpr(*e.left);
             case ExprKind::Unary:
                 if (e.name=="tunggu") return "fitur::tunggu<mhd_rt::Value,mhd_rt::RuntimeErr>(" + emitExpr(*e.left) + "," + std::to_string(e.line) + ")";
+                if (e.name == "~") return "mhd_rt::val_bitnot(" + emitExpr(*e.left) + ", " + std::to_string(e.line) + ")";
                 if (e.name == "-") return "mhd_rt::val_neg(" + emitExpr(*e.left) + ", " + std::to_string(e.line) + ")";
                 if (e.name == "!") return "mhd_rt::Value::boolean(!mhd_rt::is_truthy(" + emitExpr(*e.left) + "))";
                 return emitExpr(*e.left);
@@ -2810,6 +2919,11 @@ class CppEmitter {
                 else if (e.name == "*=") binOp = "*";
                 else if (e.name == "/=") binOp = "/";
                 else if (e.name == "%=") binOp = "%";
+                else if (e.name == "&=") binOp = "&";
+                else if (e.name == "|=") binOp = "|";
+                else if (e.name == "^=") binOp = "^";
+                else if (e.name == "<<=") binOp = "<<";
+                else if (e.name == ">>=") binOp = ">>";
 
                 if (tgt.kind == ExprKind::Var) {
                     std::string cell = varCellExpr(tgt.name);
@@ -3095,7 +3209,7 @@ inline void build_standalone_exe(const fs::path& sourcePath, const fs::path& out
         "-o", path_to_u8(outExePath), path_to_u8(tmpCpp)
     };
 #ifdef _WIN32
-    cmd.insert(cmd.end(), {"-lpsapi","-luser32","-lgdi32","-lopengl32","-lwinhttp","-lws2_32"});
+    cmd.insert(cmd.end(), {"-Wl,--stack,16777216","-lpsapi","-luser32","-lgdi32","-lopengl32","-lwinhttp","-lws2_32"});
 #endif
     if (skalar) {
         // Semantik Mohede membungkus aritmetika 64-bit termasuk saat LTO.

@@ -36,6 +36,11 @@ def is_int(value):
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def _wrap_i64(value):
+    v = value & 0xFFFFFFFFFFFFFFFF
+    return v - 0x10000000000000000 if v >= 0x8000000000000000 else v
+
+
 def truthy(value):
     if value is None or value is False:
         return False
@@ -1445,6 +1450,11 @@ class Interpreter:
             operand = self.eval_expr(node.operand, env)
             if node.op == "!":
                 return not truthy(operand)
+            if node.op == "~":
+                if not is_int(operand):
+                    self.error(f"Unary '~' membutuhkan bilangan bulat, mendapat "
+                               f"{type_name(operand)}", node)
+                return ~operand
             if node.op == "-":
                 if not is_number(operand):
                     self.error(f"Unary '-' membutuhkan angka, mendapat "
@@ -1625,6 +1635,30 @@ class Interpreter:
                    f"{type_name(container)}", node)
 
     def _binary_op(self, op, left, right, node):
+        if op in ("&", "|", "^", "<<", ">>", "+%", "-%", "*%"):
+            if not (is_int(left) and is_int(right)):
+                self.error(f"Operator '{op}' membutuhkan bilangan bulat, mendapat "
+                           f"{type_name(left)} dan {type_name(right)}", node)
+            if op == "&":
+                return left & right
+            if op == "|":
+                return left | right
+            if op == "^":
+                return left ^ right
+            if op == "<<":
+                if right < 0 or right >= 64:
+                    self.error("Jumlah geser bit '<<' harus di antara 0 dan 63", node)
+                return _wrap_i64(left << right)
+            if op == ">>":
+                if right < 0 or right >= 64:
+                    self.error("Jumlah geser bit '>>' harus di antara 0 dan 63", node)
+                return left >> right
+            if op == "+%":
+                return _wrap_i64(left + right)
+            if op == "-%":
+                return _wrap_i64(left - right)
+            if op == "*%":
+                return _wrap_i64(left * right)
         if op == "+":
             if isinstance(left, str) or isinstance(right, str):
                 return stringify(left) + stringify(right)

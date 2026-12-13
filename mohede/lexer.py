@@ -11,6 +11,7 @@ Kata kunci mendukung dua bahasa sekaligus (alias):
 
 import math
 from dataclasses import dataclass
+from typing import Optional
 
 from .errors import MohedeError
 
@@ -21,6 +22,7 @@ class Token:
     value: object
     line: int
     col: int
+    suffix: Optional[str] = None
 
     def describe(self):
         if self.type == "EOF":
@@ -84,6 +86,12 @@ _SINGLE = {
     "[": "LBRACK", "]": "RBRACK", ",": "COMMA", ";": "SEMI", ":": "COLON",
     ".": "DOT", "=": "ASSIGN", "<": "LT", ">": "GT", "!": "BANG",
     "?": "QUESTION", "|": "PIPE",
+    "&": "AMP", "^": "CARET", "~": "TILDE", "@": "AT",
+}
+_THREE_TYPE = {
+    "...": "SPREAD",
+    "<<=": "SHL_ASSIGN",
+    ">>=": "SHR_ASSIGN",
 }
 _MULTI_TYPE = {
     "??": "COALESCE",
@@ -91,7 +99,24 @@ _MULTI_TYPE = {
     "+=": "PLUS_ASSIGN", "-=": "MINUS_ASSIGN", "*=": "STAR_ASSIGN",
     "/=": "SLASH_ASSIGN", "%=": "PERCENT_ASSIGN", "&&": "AND", "||": "OR",
     "++": "PLUSPLUS", "--": "MINUSMINUS", "=>": "ARROW", "..": "DOTDOT",
+    "<<": "SHL", ">>": "SHR",
+    "&=": "AMP_ASSIGN", "|=": "PIPE_ASSIGN", "^=": "CARET_ASSIGN",
+    "+%": "WRAP_PLUS", "-%": "WRAP_MINUS", "*%": "WRAP_STAR",
+    "::": "COLONCOLON", "->": "THIN_ARROW",
 }
+
+_UINT64_MAX = (1 << 64) - 1
+_INT_SUFFIX_MAX = {
+    "u8": 0xFF, "u16": 0xFFFF, "u32": 0xFFFFFFFF,
+    "u64": _UINT64_MAX, "usize": _UINT64_MAX,
+    "i8": 0x7F, "i16": 0x7FFF, "i32": 0x7FFFFFFF,
+    "i64": 0x7FFFFFFFFFFFFFFF, "isize": 0x7FFFFFFFFFFFFFFF,
+}
+_SIGNED_SUFFIX_MIN_MAG = {
+    "i8": 0x80, "i16": 0x8000, "i32": 0x80000000,
+    "i64": 0x8000000000000000, "isize": 0x8000000000000000,
+}
+_FLOAT_SUFFIXES = frozenset({"f32", "f64"})
 
 
 def unescape_string(raw):
@@ -183,12 +208,13 @@ class Lexer:
                 self.tokens.append(self._identifier())
                 continue
 
-            # operator 3-karakter (spread ...)
-            if src[self.pos:self.pos + 3] == "...":
+            # operator 3-karakter (spread ..., <<=, >>=)
+            three = src[self.pos:self.pos + 3]
+            if three in _THREE_TYPE:
                 self._advance_char()
                 self._advance_char()
                 self._advance_char()
-                self.tokens.append(Token("SPREAD", "...", line, col))
+                self.tokens.append(Token(_THREE_TYPE[three], three, line, col))
                 continue
 
             # operator multi-karakter
@@ -219,8 +245,61 @@ class Lexer:
             self._advance_char()
         self._error("Komentar /* tidak ditutup", start_line, start_col)
 
+    def _validate_int_range(self, value, suffix, line, col):
+        if value > _UINT64_MAX:
+            self._error(
+                "Literal bilangan bulat melebihi batas 64-bit "
+                "(maksimum 18446744073709551615)", line, col)
+        if suffix is not None:
+            limit = _INT_SUFFIX_MAX[suffix]
+            if suffix in _SIGNED_SUFFIX_MIN_MAG and self.tokens \
+                    and self.tokens[-1].type == "MINUS":
+                limit = _SIGNED_SUFFIX_MIN_MAG[suffix]
+            if value > limit:
+                self._error(
+                    f"Literal bilangan bulat di luar jangkauan tipe '{suffix}'",
+                    line, col)
+
+    def _read_num_suffix(self):
+        if not (self._peek().isalnum() or self._peek() == "_"):
+            return None
+        s_start = self.pos
+        while self._peek().isalnum() or self._peek() == "_":
+            self._advance_char()
+        return self.source[s_start:self.pos]
+
     def _number(self):
         line, col = self.line, self.col
+        if self._peek() == "0" and self._peek(1) in "xXbBoO":
+            prefix = self._peek(1).lower()
+            self._advance_char()
+            self._advance_char()
+            if prefix == "x":
+                base, valid_digits, label = 16, "0123456789abcdefABCDEF", "heksadesimal"
+            elif prefix == "b":
+                base, valid_digits, label = 2, "01", "biner"
+            else:
+                base, valid_digits, label = 8, "01234567", "oktal"
+            digits = []
+            while True:
+                ch = self._peek()
+                if ch in valid_digits:
+                    digits.append(self._advance_char())
+                elif ch == "_":
+                    self._advance_char()
+                else:
+                    break
+            suffix = self._read_num_suffix()
+            if not digits:
+                self._error(f"Literal {label} tidak memiliki digit valid", line, col)
+            if suffix is not None and suffix not in _INT_SUFFIX_MAX:
+                self._error(
+                    f"Digit atau akhiran tidak valid pada literal {label}: '{suffix}'",
+                    line, col)
+            value = int("".join(digits), base)
+            self._validate_int_range(value, suffix, line, col)
+            return Token("NUMBER", value, line, col, suffix=suffix)
+
         start = self.pos
         while self._peek().isdigit() or self._peek() == "_":
             self._advance_char()
@@ -238,16 +317,32 @@ class Lexer:
                 self._advance_char()
                 if self._peek() in "+-":
                     self._advance_char()
-                while self._peek().isdigit():
+                while self._peek().isdigit() or self._peek() == "_":
                     self._advance_char()
-        text = self.source[start:self.pos].replace("_", "")
+        num_end = self.pos
+        suffix = None
+        if self._peek().isalpha():
+            suffix = self._read_num_suffix()
+        if suffix is not None:
+            if is_float:
+                if suffix not in _FLOAT_SUFFIXES:
+                    self._error(f"Akhiran tipe pecahan tidak valid: '{suffix}'", line, col)
+            elif suffix in _FLOAT_SUFFIXES:
+                is_float = True
+            elif suffix not in _INT_SUFFIX_MAX:
+                self._error(f"Akhiran tipe angka tidak valid: '{suffix}'", line, col)
+
+        text = self.source[start:num_end].replace("_", "")
         try:
             value = float(text) if is_float else int(text)
         except ValueError:
             self._error("Angka tidak valid atau di luar jangkauan", line, col)
-        if is_float and not math.isfinite(value):
-            self._error("Angka tidak valid atau di luar jangkauan", line, col)
-        return Token("NUMBER", value, line, col)
+        if is_float:
+            if not math.isfinite(value):
+                self._error("Angka tidak valid atau di luar jangkauan", line, col)
+            return Token("NUMBER", value, line, col, suffix=suffix)
+        self._validate_int_range(value, suffix, line, col)
+        return Token("NUMBER", value, line, col, suffix=suffix)
 
     def _string(self, raw_mode=False):
         line, col = self.line, self.col
