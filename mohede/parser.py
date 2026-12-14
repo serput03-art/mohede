@@ -77,6 +77,25 @@ _TERNARY_PRESCAN_STOP_TOKS = frozenset({
     "IMPORT", "COMPONENT", "MODULE", "VIEW",
     "GUNAKAN", "PAKET", "COMPILEBLOCK",
 })
+_TERNARY_LINE_CONT_TOKS = frozenset({
+    "QUESTION", "COLON", "COMMA",
+    "ASSIGN", "PLUS_ASSIGN", "MINUS_ASSIGN", "STAR_ASSIGN", "SLASH_ASSIGN",
+    "PERCENT_ASSIGN", "AMP_ASSIGN", "PIPE_ASSIGN", "CARET_ASSIGN",
+    "SHL_ASSIGN", "SHR_ASSIGN",
+    "COALESCE", "OR", "AND", "EQ", "NE", "LT", "LE", "GT", "GE", "IN",
+    "PIPE", "CARET", "AMP", "SHL", "SHR",
+    "PLUS", "MINUS", "WRAP_PLUS", "WRAP_MINUS",
+    "STAR", "SLASH", "PERCENT", "WRAP_STAR", "POWER",
+    "BANG", "NOT", "TILDE", "AWAIT",
+    "AS", "ARROW", "THIN_ARROW", "DOT", "COLONCOLON",
+    "LPAREN", "LBRACK", "LBRACE",
+})
+_TERNARY_EXPR_END_TOKS = frozenset({
+    "NEWLINE", "SEMI", "EOF",
+    "RPAREN", "RBRACK", "RBRACE",
+    "COMMA", "LBRACE", "ELSE", "ARROW", "DOTDOT",
+    "JAMIN", "KALI", "SETIAP",
+})
 
 
 class Parser:
@@ -1013,6 +1032,7 @@ class Parser:
         colons = 0
         seen_match = in_match
         prev_tt = None
+        prev_val = None
         i = start_pos
         while i < n:
             tok = self.tokens[i]
@@ -1034,6 +1054,24 @@ class Parser:
                     break
                 elif tt == "SEMI" and not seen_match:
                     break
+                elif tt == "CONST":
+                    if not (
+                        prev_tt in ("STAR", "POWER", "AMP", "DOT", "COLONCOLON")
+                        or (prev_tt == "IDENT" and prev_val == "volatil")
+                    ):
+                        break
+                elif tt == "NEWLINE" and not seen_match:
+                    j = i + 1
+                    while j < n and self.tokens[j].type == "NEWLINE":
+                        j += 1
+                    nxt = self.tokens[j].type if j < n else "EOF"
+                    if (
+                        prev_tt is not None
+                        and prev_tt not in _TERNARY_LINE_CONT_TOKS
+                        and nxt not in ("COLON", "QUESTION")
+                    ):
+                        break
+                    i = j - 1
                 elif prev_tt not in ("DOT", "COLONCOLON") and (
                     tt in _TERNARY_PRESCAN_STOP_TOKS
                     or (tt == "IF" and not seen_match)
@@ -1041,6 +1079,7 @@ class Parser:
                     break
             if tt != "NEWLINE":
                 prev_tt = tt
+                prev_val = tok.value
             i += 1
         return colons >= needed
 
@@ -1068,25 +1107,60 @@ class Parser:
     def _colon_starts_fn_return_type(self):
         """Di dalam cabang `then` ternary, cek apakah ':' setelah `tugas(...)` adalah tipe kembali."""
         saved_frames = self._spec_frames
-        outer_ternaries = sum(1 for f in saved_frames if f == "ternary")
-        in_match = any(isinstance(f, tuple) and f[0] == "match" for f in saved_frames)
+        if not saved_frames or saved_frames[-1] != "ternary":
+            return True
         saved = self._save_spec_state()
         try:
-            self.advance()  # ':'
+            outer = saved_frames[:-1]
+            self.advance()  # ':' sebagai pemisah ternary
             self.skip_newlines()
+            self._spec_frames = outer
             self._generic_depth = 0
             self._pending_gt = 0
-            self._parse_type_expr(in_expr=True)
+            spec_else = self.parse_ternary()
+            if outer and not self._unwind_spec_frames(outer):
+                return True
+            tok = self.current()
+            if tok.type == "COLON":
+                return True
+            if (
+                tok.type not in _TERNARY_EXPR_END_TOKS
+                and not (tok.type == "IDENT" and tok.value in _CONTEXTUAL_STOP_WORDS)
+                and not (tok.type == "IDENT" and tok.value in ("pola", "lainnya"))
+            ):
+                return True
+            if (
+                not outer
+                and tok.type == "COMMA"
+                and isinstance(spec_else, ast.Binary)
+                and spec_else.op == "<"
+            ):
+                self._restore_spec_state(saved)
+                try:
+                    self.advance()  # ':' sebagai tipe kembali
+                    self.skip_newlines()
+                    self._generic_depth = 0
+                    self._pending_gt = 0
+                    ret_t = self._parse_type_expr(in_expr=True)
+                    inner_t = ret_t
+                    while isinstance(inner_t, (ast.TypeOptional, ast.TypePointer)):
+                        inner_t = inner_t.inner
+                    if (
+                        isinstance(inner_t, ast.TypeNamed)
+                        and inner_t.type_args
+                        and self._pending_gt == 0
+                    ):
+                        self._consume_expr_tail_after_primary(saved_frames)
+                        return self._unwind_spec_frames(saved_frames)
+                except MohedeError:
+                    return False
+                return False
             self.skip_newlines()
-            return (
-                self._pending_gt == 0
-                and self.check("COLON")
-                and self._has_enough_ternary_colons(
-                    self.pos, outer_ternaries, in_match=in_match
-                )
-            )
-        except MohedeError:
+            if self.check("COLON"):
+                return True
             return False
+        except MohedeError:
+            return True
         finally:
             self._restore_spec_state(saved)
 

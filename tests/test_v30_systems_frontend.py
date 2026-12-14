@@ -1773,6 +1773,264 @@ class TestV30SystemsFrontend(unittest.TestCase):
         self.assertEqual(fc["f9"].then_expr.target_type.return_type.return_type.name, "u8")
         self.assertEqual(fc["f9"].else_expr.name, "alt")
 
+    def test_round3_quality_fixes_prescan_tetap_newline_and_fn_return_disambiguation(self):
+        import time
+
+        # 1. Fix 1: 60x chained optional casts followed by 60 typed `tetap` declarations
+        #    must parse in < 50ms with zero RecursionError
+        chain60 = " + ".join(["a sebagai u64?"] * 60)
+        tetap60 = "".join(f"tetap t{i}: u64 = {i}\n" for i in range(60))
+        src_tetap60 = f"buat x = {chain60}\n{tetap60}"
+        t0 = time.perf_counter()
+        p_tetap60 = _parse(src_tetap60, "<tetap-60>")
+        dt_tetap = time.perf_counter() - t0
+        self.assertEqual(len(p_tetap60.statements), 61)
+        self.assertIsInstance(p_tetap60.statements[0], ast.LetDecl)
+        self.assertIsInstance(p_tetap60.statements[0].value, ast.Binary)
+        for i in range(60):
+            st = p_tetap60.statements[i + 1]
+            self.assertIsInstance(st, ast.LetDecl)
+            self.assertTrue(st.is_const)
+            self.assertEqual(st.name, f"t{i}")
+            self.assertEqual(st.type_name, "u64")
+            self.assertEqual(st.value.value, i)
+        self.assertLess(
+            dt_tetap, 0.05,
+            f"60x optional-cast + 60 tetap too slow: {dt_tetap * 1000:.2f}ms",
+        )
+
+        # Also verify 60x optional casts followed by 60 typed `statis` declarations
+        statis60 = "".join(f"statis s{i}: u64 = {i}\n" for i in range(60))
+        t0 = time.perf_counter()
+        p_statis60 = _parse(f"buat x = {chain60}\n{statis60}", "<statis-60>")
+        dt_statis = time.perf_counter() - t0
+        self.assertEqual(len(p_statis60.statements), 61)
+        self.assertIsInstance(p_statis60.statements[0].value, ast.Binary)
+        self.assertIsInstance(p_statis60.statements[1], ast.StaticDecl)
+        self.assertLess(
+            dt_statis, 0.25,
+            f"60x optional-cast + 60 statis too slow: {dt_statis * 1000:.2f}ms",
+        )
+
+        # All valid qualifier / member / multiline prescan cases remain intact
+        p_f1 = _parse(
+            "buat q1 = flag sebagai logika ? ptr sebagai *tetap u8 : alt\n"
+            "buat q2 = flag sebagai logika ? s sebagai &tetap [u8] : alt\n"
+            "buat q3 = flag sebagai logika ? ptr sebagai *volatil tetap u8 : alt\n"
+            "buat q4 = flag sebagai logika ? ptr sebagai **tetap u8 : alt\n"
+            "buat q5 = flag sebagai logika ? Layanan.buat() : alt\n"
+            "buat q6 = flag sebagai logika ? Status::kembalikan : alt\n"
+            "buat q7 = flag sebagai logika ? obj.tetap : alt\n"
+            "buat q8 = flag sebagai logika ? Status::tetap : alt\n"
+            "buat q9 = flag sebagai logika ? a sebagai Hasil<u64, u32>? : b\n"
+            "buat q10 = flag sebagai logika ?\n"
+            "    1 :\n"
+            "    2\n"
+            "buat q11 = flag sebagai logika ?\n"
+            "    1\n"
+            "    : 2\n"
+        )
+        qf = {s.name: s.value for s in p_f1.statements}
+        for key in (f"q{i}" for i in range(1, 12)):
+            self.assertIsInstance(qf[key], ast.Ternary, key)
+            self.assertIsInstance(qf[key].condition, ast.CastExpr, key)
+            self.assertEqual(qf[key].condition.target_type.name, "logika", key)
+        self.assertTrue(qf["q1"].then_expr.target_type.is_const)
+        self.assertTrue(qf["q2"].then_expr.target_type.is_const)
+        self.assertTrue(qf["q3"].then_expr.target_type.is_const)
+        self.assertTrue(qf["q3"].then_expr.target_type.is_volatile)
+        self.assertTrue(qf["q4"].then_expr.target_type.inner.is_const)
+        self.assertEqual(qf["q5"].then_expr.callee.name, "buat")
+        self.assertEqual(qf["q6"].then_expr.variant, "kembalikan")
+        self.assertEqual(qf["q7"].then_expr.name, "tetap")
+        self.assertEqual(qf["q8"].then_expr.variant, "tetap")
+        self.assertEqual(ast.type_expr_to_str(qf["q9"].then_expr.target_type), "Hasil<u64, u32>?")
+        self.assertEqual(qf["q10"].then_expr.value, 1)
+        self.assertEqual(qf["q10"].else_expr.value, 2)
+        self.assertEqual(qf["q11"].then_expr.value, 1)
+        self.assertEqual(qf["q11"].else_expr.value, 2)
+
+        # 2. Fix 2: All 14+ torture cases for `_colon_starts_fn_return_type()`
+        # Case 1: TypeFn return type inside `cocokkan` subject inside ternary `then`
+        p1 = _parse("buat x = cond ? cocokkan ptr sebagai tugas(u64): u64 { pola _ => 1 } : 2\n")
+        t1 = p1.statements[0].value
+        self.assertIsInstance(t1, ast.Ternary)
+        self.assertIsInstance(t1.then_expr, ast.MatchExpr)
+        self.assertIsInstance(t1.then_expr.subject, ast.CastExpr)
+        self.assertIsInstance(t1.then_expr.subject.target_type, ast.TypeFn)
+        self.assertEqual(t1.then_expr.subject.target_type.return_type.name, "u64")
+        self.assertEqual(t1.else_expr.value, 2)
+
+        # Case 2: Struct field default with nested ternary + TypeFn without return type
+        p2 = _parse(
+            "struktur S {\n"
+            "    f: u64 = c1 ? c2 ? ptr sebagai tugas(u64) : alt : 0\n"
+            "    g: u64\n"
+            "}\n"
+        )
+        s2 = p2.statements[0]
+        self.assertIsInstance(s2, ast.StructDecl)
+        self.assertEqual([f.name for f in s2.fields], ["f", "g"])
+        f_def = s2.fields[0].default_value
+        self.assertIsInstance(f_def, ast.Ternary)
+        self.assertIsInstance(f_def.then_expr, ast.Ternary)
+        self.assertIsNone(f_def.then_expr.then_expr.target_type.return_type)
+        self.assertEqual(f_def.then_expr.else_expr.name, "alt")
+        self.assertEqual(f_def.else_expr.value, 0)
+
+        # Case 3: Ternary else branch is a typed Lambda
+        p3 = _parse("buat x = cond ? ptr sebagai tugas(u64) : tugas(a: u64): u64 { kembalikan a }\n")
+        t3 = p3.statements[0].value
+        self.assertIsInstance(t3, ast.Ternary)
+        self.assertIsNone(t3.then_expr.target_type.return_type)
+        self.assertIsInstance(t3.else_expr, ast.Lambda)
+        self.assertEqual(t3.else_expr.return_type, "u64")
+
+        # Case 4: Ternary else branch is a cast-condition ternary
+        p4 = _parse("buat x = cond ? ptr sebagai tugas(u64) : flag sebagai logika ? -1 : 1\n")
+        t4 = p4.statements[0].value
+        self.assertIsInstance(t4, ast.Ternary)
+        self.assertIsNone(t4.then_expr.target_type.return_type)
+        self.assertIsInstance(t4.else_expr, ast.Ternary)
+        self.assertEqual(t4.else_expr.else_expr.value, 1)
+
+        # Case 5: TypeFn with primitive return type inside ternary
+        p5 = _parse("buat x = cond ? ptr sebagai tugas(u64): u64 : alt\n")
+        t5 = p5.statements[0].value
+        self.assertIsInstance(t5, ast.Ternary)
+        self.assertEqual(t5.then_expr.target_type.return_type.name, "u64")
+        self.assertEqual(t5.else_expr.name, "alt")
+
+        # Case 6: TypeFn return type followed by equality comparison before ternary ':'
+        p6 = _parse("buat x = cond ? ptr sebagai tugas(u64): u64 == kosong : salah\n")
+        t6 = p6.statements[0].value
+        self.assertIsInstance(t6, ast.Ternary)
+        self.assertIsInstance(t6.then_expr, ast.Binary)
+        self.assertEqual(t6.then_expr.op, "==")
+        self.assertIsInstance(t6.then_expr.left, ast.CastExpr)
+        self.assertEqual(t6.then_expr.left.target_type.return_type.name, "u64")
+        self.assertIsNone(t6.then_expr.right.value)
+        self.assertEqual(t6.else_expr.value, False)
+
+        # Case 7: TypeFn return type followed by chained `sebagai usize` before ternary ':'
+        p7 = _parse("buat x = cond ? ptr sebagai tugas(u64): u64 sebagai usize : 0\n")
+        t7 = p7.statements[0].value
+        self.assertIsInstance(t7, ast.Ternary)
+        self.assertIsInstance(t7.then_expr, ast.CastExpr)
+        self.assertEqual(t7.then_expr.target_type.name, "usize")
+        self.assertIsInstance(t7.then_expr.expr, ast.CastExpr)
+        self.assertEqual(t7.then_expr.expr.target_type.return_type.name, "u64")
+        self.assertEqual(t7.else_expr.value, 0)
+
+        # Case 8: TypeFn optional return type `u64?`
+        p8 = _parse("buat x = cond ? ptr sebagai tugas(u64): u64? : alt\n")
+        t8 = p8.statements[0].value
+        self.assertIsInstance(t8, ast.Ternary)
+        self.assertIsInstance(t8.then_expr.target_type.return_type, ast.TypeOptional)
+        self.assertEqual(t8.then_expr.target_type.return_type.inner.name, "u64")
+        self.assertEqual(t8.else_expr.name, "alt")
+
+        # Case 9: TypeFn pointer return type `*tetap u8`
+        p9 = _parse("buat x = cond ? ptr sebagai tugas(u64): *tetap u8 : alt\n")
+        t9 = p9.statements[0].value
+        self.assertIsInstance(t9, ast.Ternary)
+        self.assertIsInstance(t9.then_expr.target_type.return_type, ast.TypePointer)
+        self.assertTrue(t9.then_expr.target_type.return_type.is_const)
+        self.assertEqual(t9.else_expr.name, "alt")
+
+        # Case 10: TypeFn optional return type followed by `?? fallback` before ternary ':'
+        p10 = _parse("buat x = cond ? ptr sebagai tugas(u64): u64? ?? fallback : alt\n")
+        t10 = p10.statements[0].value
+        self.assertIsInstance(t10, ast.Ternary)
+        self.assertIsInstance(t10.then_expr, ast.Binary)
+        self.assertEqual(t10.then_expr.op, "??")
+        self.assertIsInstance(t10.then_expr.left, ast.CastExpr)
+        self.assertIsInstance(t10.then_expr.left.target_type.return_type, ast.TypeOptional)
+        self.assertEqual(t10.then_expr.right.name, "fallback")
+        self.assertEqual(t10.else_expr.name, "alt")
+
+        # Case 11: Map literal value with nested ternary + TypeFn without return type
+        p11 = _parse("buat m = { a: c1 ? c2 ? ptr sebagai tugas(u64) : alt : 0, b: 1 }\n")
+        m11 = p11.statements[0].value
+        self.assertIsInstance(m11, ast.MapLiteral)
+        self.assertEqual(len(m11.pairs), 2)
+        v11 = m11.pairs[0][1]
+        self.assertIsInstance(v11, ast.Ternary)
+        self.assertIsInstance(v11.then_expr, ast.Ternary)
+        self.assertIsNone(v11.then_expr.then_expr.target_type.return_type)
+        self.assertEqual(v11.then_expr.else_expr.name, "alt")
+        self.assertEqual(v11.else_expr.value, 0)
+
+        # Case 12: Nested ternary with another ternary in outer else
+        p12 = _parse("buat x = c1 ? c2 ? ptr sebagai tugas(u64) : alt : c3 ? 1 : 2\n")
+        t12 = p12.statements[0].value
+        self.assertIsInstance(t12, ast.Ternary)
+        self.assertIsInstance(t12.then_expr, ast.Ternary)
+        self.assertIsNone(t12.then_expr.then_expr.target_type.return_type)
+        self.assertEqual(t12.then_expr.else_expr.name, "alt")
+        self.assertIsInstance(t12.else_expr, ast.Ternary)
+        self.assertEqual(t12.else_expr.else_expr.value, 2)
+
+        # Case 13: TypeFn return type `*volatil u8` and `*volatil tetap u8`
+        p13 = _parse(
+            "buat x = cond ? ptr sebagai tugas(u64): *volatil u8 : alt\n"
+            "buat y = cond ? ptr sebagai tugas(u64): *volatil tetap u8 : alt\n"
+        )
+        t13a = p13.statements[0].value
+        self.assertIsInstance(t13a, ast.Ternary)
+        self.assertIsInstance(t13a.then_expr.target_type.return_type, ast.TypePointer)
+        self.assertTrue(t13a.then_expr.target_type.return_type.is_volatile)
+        self.assertEqual(t13a.then_expr.target_type.return_type.inner.name, "u8")
+        self.assertEqual(t13a.else_expr.name, "alt")
+        t13b = p13.statements[1].value
+        self.assertTrue(t13b.then_expr.target_type.return_type.is_volatile)
+        self.assertTrue(t13b.then_expr.target_type.return_type.is_const)
+        self.assertEqual(t13b.else_expr.name, "alt")
+
+        # Case 14: TypeFn generic multi-arg return type `Hasil<u64, u32>` vs call-arg `<` comparison
+        p14 = _parse(
+            "buat x = cond ? ptr sebagai tugas(u64): Hasil<u64, u32> : alt\n"
+            "cek(cond ? ptr sebagai tugas(u64): Hasil<u64, u32> : alt, 1)\n"
+            "cek(cond ? ptr sebagai tugas(u64) : a < b, c > d)\n"
+            "buat y = c1 ? cocokkan c2 ? ptr sebagai tugas(u64) : alt { pola _ => 1 } : 2\n"
+            "buat z = c1 ? cocokkan c2 ? ptr sebagai tugas(u64): u64 : alt { pola _ => 1 } : 2\n"
+        )
+        t14a = p14.statements[0].value
+        self.assertIsInstance(t14a, ast.Ternary)
+        self.assertEqual(ast.type_expr_to_str(t14a.then_expr.target_type.return_type), "Hasil<u64, u32>")
+        self.assertEqual(t14a.else_expr.name, "alt")
+
+        c14b = p14.statements[1].expr
+        self.assertEqual(len(c14b.args), 2)
+        self.assertEqual(
+            ast.type_expr_to_str(c14b.args[0].then_expr.target_type.return_type),
+            "Hasil<u64, u32>",
+        )
+        self.assertEqual(c14b.args[0].else_expr.name, "alt")
+
+        c14c = p14.statements[2].expr
+        self.assertEqual(len(c14c.args), 2)
+        self.assertIsInstance(c14c.args[0], ast.Ternary)
+        self.assertIsNone(c14c.args[0].then_expr.target_type.return_type)
+        self.assertIsInstance(c14c.args[0].else_expr, ast.Binary)
+        self.assertEqual(c14c.args[0].else_expr.op, "<")
+        self.assertIsInstance(c14c.args[1], ast.Binary)
+        self.assertEqual(c14c.args[1].op, ">")
+
+        t14y = p14.statements[3].value
+        self.assertIsInstance(t14y.then_expr, ast.MatchExpr)
+        self.assertIsInstance(t14y.then_expr.subject, ast.Ternary)
+        self.assertIsNone(t14y.then_expr.subject.then_expr.target_type.return_type)
+        self.assertEqual(t14y.then_expr.subject.else_expr.name, "alt")
+        self.assertEqual(t14y.else_expr.value, 2)
+
+        t14z = p14.statements[4].value
+        self.assertIsInstance(t14z.then_expr, ast.MatchExpr)
+        self.assertIsInstance(t14z.then_expr.subject, ast.Ternary)
+        self.assertEqual(t14z.then_expr.subject.then_expr.target_type.return_type.name, "u64")
+        self.assertEqual(t14z.then_expr.subject.else_expr.name, "alt")
+        self.assertEqual(t14z.else_expr.value, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
