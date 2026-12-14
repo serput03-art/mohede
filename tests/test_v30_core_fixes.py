@@ -172,6 +172,7 @@ class TestMohedeV30CoreFixes(unittest.TestCase):
             "buat x = 1 - 9223372036854775808\n",
             "buat x = 1 - 9223372036854775808i64\n",
             "buat a = 1\nbuat x = a - 128i8\n",
+            "buat pola = 1\nbuat y = pola - 128i8\n",
             "buat x = (1) - 128i8\n",
         )
         for bad_src in binary_sub_cases:
@@ -190,7 +191,7 @@ class TestMohedeV30CoreFixes(unittest.TestCase):
                     self.assertNotEqual(res.returncode, 0, f"Seharusnya ditolak: {bad_src!r}")
                     self.assertIn("Error Leksikal", res.stderr + res.stdout)
 
-        # True unary signed minimum literals MUST succeed identically across all 4 engines
+        # True unary signed minimum literals (including after contextual keywords) MUST succeed across all 4 engines
         signed_min_code = (
             "buat a = -128i8\n"
             "buat b = -32768i16\n"
@@ -199,10 +200,28 @@ class TestMohedeV30CoreFixes(unittest.TestCase):
             "buat e = -9223372036854775808i64\n"
             "buat f = 1 - -128i8\n"
             "cetak(a, b, c, d, e, f)\n"
+            "buat m1 = cocokkan a {\n"
+            "    pola -128i8 => 1\n"
+            "    lainnya => 0\n"
+            "}\n"
+            "buat m2 = cocokkan d {\n"
+            "    pola -9223372036854775808 => 1\n"
+            "    lainnya => 0\n"
+            "}\n"
+            "cetak(m1, m2)\n"
+            "x adalah -128i8\n"
+            "tulis x\n"
+            "x jadi -128i8\n"
+            "tulis -128i8\n"
+            "cetak(x)\n"
         )
         self._assert_all_engines_match(
             signed_min_code,
-            "-128 -32768 -2147483648 -9223372036854775808 -9223372036854775808 129\n",
+            "-128 -32768 -2147483648 -9223372036854775808 -9223372036854775808 129\n"
+            "1 1\n"
+            "-128\n"
+            "-128\n"
+            "-128\n",
         )
 
     # 1b. Unsigned 64-bit literals > INT64_MAX must NEVER silently sign-corrupt in profil aplikasi

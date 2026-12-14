@@ -209,8 +209,8 @@ public:
                 continue;
             }
             if (std::isdigit(static_cast<unsigned char>(c))) {
-                bool prevUnaryMinus = prevIsUnaryMinus(out);
-                out.push_back(readNumber(line, col, prevUnaryMinus));
+                bool prevIsMinus = (!out.empty() && out.back().type == TT::Minus);
+                out.push_back(readNumber(line, col, prevIsMinus));
                 continue;
             }
             if (isIdentStart(c)) {
@@ -336,31 +336,6 @@ private:
         tok.line = line;
         tok.col = col;
         return tok;
-    }
-
-    static bool canEndExpr(TT t) {
-        switch (t) {
-            case TT::Int:
-            case TT::Float:
-            case TT::Ident:
-            case TT::Str:
-            case TT::True:
-            case TT::False:
-            case TT::Null:
-            case TT::Rparen:
-            case TT::Rbrack:
-            case TT::Rbrace:
-            case TT::PlusPlus:
-            case TT::MinusMinus:
-                return true;
-            default:
-                return false;
-        }
-    }
-    static bool prevIsUnaryMinus(const std::vector<Token>& out) {
-        if (out.empty() || out.back().type != TT::Minus) return false;
-        if (out.size() == 1) return true;
-        return !canEndExpr(out[out.size() - 2].type);
     }
 
     static bool isIntSuffix(const std::string& s) {

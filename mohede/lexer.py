@@ -119,12 +119,6 @@ _SIGNED_SUFFIX_MIN_MAG = {
     "i64": 0x8000000000000000, "isize": 0x8000000000000000,
 }
 _FLOAT_SUFFIXES = frozenset({"f32", "f64"})
-_EXPR_END_TOKEN_TYPES = frozenset({
-    "NUMBER", "IDENT", "STRING", "RAW_STRING",
-    "TRUE", "FALSE", "NULL",
-    "RPAREN", "RBRACK", "RBRACE",
-    "PLUSPLUS", "MINUSMINUS",
-})
 
 
 def unescape_string(raw):
@@ -253,22 +247,15 @@ class Lexer:
             self._advance_char()
         self._error("Komentar /* tidak ditutup", start_line, start_col)
 
-    def _prev_is_unary_minus(self):
-        if not self.tokens or self.tokens[-1].type != "MINUS":
-            return False
-        if len(self.tokens) == 1:
-            return True
-        return self.tokens[-2].type not in _EXPR_END_TOKEN_TYPES
-
     def _validate_int_range(self, value, base, suffix, line, col):
         if value > _UINT64_MAX:
             self._error(
                 "Literal bilangan bulat melebihi batas 64-bit "
                 "(maksimum 18446744073709551615)", line, col)
-        unary_minus = self._prev_is_unary_minus()
+        prev_is_minus = bool(self.tokens and self.tokens[-1].type == "MINUS")
         if suffix is not None:
             limit = _INT_SUFFIX_MAX[suffix]
-            if suffix in _SIGNED_SUFFIX_MIN_MAG and unary_minus:
+            if suffix in _SIGNED_SUFFIX_MIN_MAG and prev_is_minus:
                 limit = _SIGNED_SUFFIX_MIN_MAG[suffix]
             if value > limit:
                 self._error(
@@ -276,7 +263,7 @@ class Lexer:
                     line, col)
             return
         if base == 10:
-            limit = 0x8000000000000000 if unary_minus else _INT64_MAX
+            limit = 0x8000000000000000 if prev_is_minus else _INT64_MAX
             if value > limit:
                 self._error(
                     "Literal bilangan bulat melebihi batas bertanda 64-bit (INT64_MAX); "
