@@ -338,8 +338,14 @@ struct OrderedValueMap {
         if (it != index.end()) {
             entries[it->second].second = std::move(v);
         } else {
-            index.emplace(k, entries.size());
+            size_t pos = entries.size();
             entries.emplace_back(k, std::move(v));
+            try {
+                index.emplace(k, pos);
+            } catch (...) {
+                entries.pop_back();
+                throw;
+            }
         }
     }
     void push_back(Pair kv) { set(kv.first, std::move(kv.second)); }
@@ -348,8 +354,8 @@ struct OrderedValueMap {
         auto it = index.find(k);
         if (it == index.end()) return false;
         size_t pos = it->second;
-        entries.erase(entries.begin() + static_cast<ptrdiff_t>(pos));
         index.erase(it);
+        entries.erase(entries.begin() + static_cast<ptrdiff_t>(pos));
         for (size_t i = pos; i < entries.size(); ++i) {
             index[entries[i].first] = i;
         }

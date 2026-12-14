@@ -387,11 +387,17 @@ class TypeChecker:
         if isinstance(node, ast.Block):
             for st in node.statements:
                 self._collect_return_exprs(st, out)
+        elif isinstance(node, ast.ExprStmt):
+            if isinstance(node.expr, ast.MatchExpr):
+                for arm in node.expr.arms:
+                    if arm.body_is_block:
+                        self._collect_return_exprs(arm.body, out)
         elif isinstance(node, ast.IfStmt):
             self._collect_return_exprs(node.then_block, out)
             self._collect_return_exprs(node.else_branch, out)
         elif isinstance(node, (ast.WhileStmt, ast.RepeatStmt,
-                               ast.ForInStmt, ast.ForStmt, ast.ForRangeStmt)):
+                               ast.ForInStmt, ast.ForStmt, ast.ForRangeStmt,
+                               ast.IzinBlockStmt, ast.KompilasiStmt)):
             self._collect_return_exprs(node.body, out)
         elif isinstance(node, ast.TryStmt):
             self._collect_return_exprs(node.body, out)

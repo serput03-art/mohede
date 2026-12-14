@@ -3571,6 +3571,7 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
             call_args = list(param_cpps[:k]) + defaults[k:]
             results.append(
                 f"Nilai {full}({sig}) {{\n"
+                f"    KedalamanRekursiGuard _kg;\n"
                 f"    return {full}({', '.join(call_args)});\n}}")
         return results
 

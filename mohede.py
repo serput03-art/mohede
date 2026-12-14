@@ -130,11 +130,13 @@ def _dir_size_bytes(path):
     return total, count
 
 
-def _prune_build_cache(root, max_bytes=_BUILD_CACHE_MAX_BYTES):
+def _prune_build_cache(root, max_bytes=_BUILD_CACHE_MAX_BYTES,
+                       min_age_seconds=60.0):
     """Pangkas entri cache .mohede_build/ terlama bila total melebihi batas."""
     root = Path(root)
     if not root.is_dir():
         return 0
+    now = time.time()
     entries = []
     total = 0
     for child in root.iterdir():
@@ -149,9 +151,11 @@ def _prune_build_cache(root, max_bytes=_BUILD_CACHE_MAX_BYTES):
         return 0
     entries.sort(key=lambda item: item[0])
     freed = 0
-    for _mtime, sz, child in entries:
+    for mtime, sz, child in entries:
         if total <= max_bytes:
             break
+        if min_age_seconds > 0 and (now - mtime) < min_age_seconds:
+            continue
         try:
             if child.is_dir():
                 shutil.rmtree(child, ignore_errors=True)
@@ -216,6 +220,15 @@ def cmd_bersih(args):
         return 0
     total_bytes, file_count = _dir_size_bytes(root)
     _cleanup_build_dir(root)
+    if root.exists():
+        rem_bytes, rem_count = _dir_size_bytes(root)
+        freed_files = max(0, file_count - rem_count)
+        freed_mb = max(0, total_bytes - rem_bytes) / (1024 * 1024)
+        print(
+            f"Sebagian .mohede_build/ dibersihkan: {freed_files} berkas dihapus "
+            f"({freed_mb:.2f} MB dibebaskan); {rem_count} berkas masih terkunci."
+        )
+        return 0
     mb = total_bytes / (1024 * 1024)
     print(f"Berhasil membersihkan .mohede_build/: {file_count} berkas dihapus ({mb:.2f} MB dibebaskan).")
     return 0

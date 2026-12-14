@@ -494,6 +494,13 @@ class TestMohedeV30CoreFixes(unittest.TestCase):
             self.assertFalse(old_dir.exists(), "Cache lama harus dipangkas saat melebihi batas")
             self.assertTrue(new_dir.exists(), "Cache terbaru harus tetap dipertahankan")
 
+            # Brand-new dir exceeding max_bytes is skipped under default min_age_seconds=60.0,
+            # and pruned when min_age_seconds=0
+            mohede_cli._prune_build_cache(build_dir, max_bytes=100)
+            self.assertTrue(new_dir.exists(), "Cache baru (<60 detik) tidak boleh dipangkas saat aktif")
+            mohede_cli._prune_build_cache(build_dir, max_bytes=100, min_age_seconds=0)
+            self.assertFalse(new_dir.exists(), "Cache harus dipangkas saat min_age_seconds=0")
+
             # Test concise non-template-dump C++ error summary
             noisy = (
                 "Kompilasi C++ gagal:\n"
@@ -507,34 +514,124 @@ class TestMohedeV30CoreFixes(unittest.TestCase):
             self.assertNotIn("note: candidate", summary)
             self.assertLessEqual(len(summary), 180)
 
-    # 8. Strict typechecker hardening (unannotated instance field check + unannotated return leak)
+    # 8. Strict typechecker hardening (Python & native CLI parity)
     def test_strict_typechecker_hardening(self):
-        bad_field = (
-            "kelas Kucing {\n"
-            "    tugas baru(nama: teks) { ini.nama = nama }\n"
-            "}\n"
-            "buat k = Kucing(\"Mimi\")\n"
-            "cetak(k.tidakAda)\n"
-        )
-        prog1 = Parser(Lexer(bad_field, "<f>").tokenize(), "<f>", bad_field).parse()
-        diags1 = check_program(prog1, "<f>", bad_field, strict=True)
-        self.assertTrue(any("tidakAda" in d.message for d in diags1), f"Seharusnya deteksi k.tidakAda: {diags1}")
+        with tempfile.TemporaryDirectory() as tmp:
+            def check_both(name, src, expect_ok, expected_substr=None):
+                prog = Parser(Lexer(src, f"<{name}>").tokenize(), f"<{name}>", src).parse()
+                diags = check_program(prog, f"<{name}>", src, strict=True)
+                fp = Path(tmp) / f"{name}.mhd"
+                fp.write_text(src, encoding="utf-8")
+                nat = _run_native_cli("check", "--ketat", "--tanpa-python", str(fp), cwd=tmp)
+                nat_out = nat.stderr + nat.stdout
+                if expect_ok:
+                    self.assertEqual(diags, [], f"Python strict seharusnya lolos ({name}): {diags}")
+                    self.assertEqual(nat.returncode, 0, f"Native strict seharusnya lolos ({name}):\n{nat_out}")
+                else:
+                    self.assertTrue(len(diags) > 0, f"Python strict seharusnya menolak ({name})")
+                    self.assertNotEqual(nat.returncode, 0, f"Native strict seharusnya menolak ({name}):\n{nat_out}")
+                    if expected_substr:
+                        self.assertTrue(
+                            any(expected_substr in d.message for d in diags),
+                            f"Python pesan error ({name}) tidak memuat {expected_substr!r}: {diags}",
+                        )
+                        self.assertIn(expected_substr, nat_out, f"Native pesan error ({name}): {nat_out}")
 
-        bad_ret = (
-            "tugas ambil() { kembalikan \"halo\" }\n"
-            "buat x: bulat = ambil()\n"
-        )
-        prog2 = Parser(Lexer(bad_ret, "<r>").tokenize(), "<r>", bad_ret).parse()
-        diags2 = check_program(prog2, "<r>", bad_ret, strict=True)
-        self.assertTrue(any("bulat" in d.message for d in diags2), f"Seharusnya deteksi kebocoran return: {diags2}")
+            # (a) Unknown field read on unannotated class instance
+            check_both(
+                "bad_field",
+                "kelas Kucing {\n"
+                "    tugas baru(nama: teks) { ini.nama = nama }\n"
+                "}\n"
+                "buat k = Kucing(\"Mimi\")\n"
+                "cetak(k.tidakAda)\n",
+                expect_ok=False,
+                expected_substr="tidakAda",
+            )
 
-        bad_bit = (
-            "buat s: teks = \"abc\"\n"
-            "buat z = s & 1\n"
-        )
-        prog3 = Parser(Lexer(bad_bit, "<b>").tokenize(), "<b>", bad_bit).parse()
-        diags3 = check_program(prog3, "<b>", bad_bit, strict=True)
-        self.assertTrue(len(diags3) > 0, "Bitwise pada teks seharusnya ditolak --ketat")
+            # (b) Unknown method call on unannotated class instance
+            check_both(
+                "bad_method",
+                "kelas Kucing {\n"
+                "    tugas baru(nama: teks) { ini.nama = nama }\n"
+                "}\n"
+                "buat k = Kucing(\"Mimi\")\n"
+                "k.tidakAda()\n",
+                expect_ok=False,
+                expected_substr="tidakAda",
+            )
+
+            # (c) Unannotated top-level function return leak into typed target
+            check_both(
+                "bad_ret_top",
+                "tugas ambil() { kembalikan \"halo\" }\n"
+                "buat x: bulat = ambil()\n",
+                expect_ok=False,
+                expected_substr="bulat",
+            )
+
+            # (d) Unannotated class method return leak into typed target
+            check_both(
+                "bad_ret_method",
+                "kelas Alat {\n"
+                "    tugas label() { kembalikan \"halo\" }\n"
+                "}\n"
+                "buat a = Alat()\n"
+                "buat x: bulat = a.label()\n",
+                expect_ok=False,
+                expected_substr="bulat",
+            )
+
+            # (e) Dynamic external property write `k.ekstra = 1` MUST be allowed (no false positive!)
+            check_both(
+                "dyn_prop_write",
+                "kelas Kucing {\n"
+                "    tugas baru(nama: teks) { ini.nama = nama }\n"
+                "}\n"
+                "buat k = Kucing(\"Mimi\")\n"
+                "k.ekstra = 1\n",
+                expect_ok=True,
+            )
+
+            # (f) `ini.x` assigned inside `cocokkan` arm MUST be collected as class field
+            check_both(
+                "ini_in_match",
+                "kelas Kotak {\n"
+                "    tugas baru(mode: bulat) {\n"
+                "        cocokkan mode {\n"
+                "            pola 1 => { ini.x = 10 }\n"
+                "            lainnya => { ini.x = 20 }\n"
+                "        }\n"
+                "    }\n"
+                "}\n"
+                "buat kt = Kotak(1)\n"
+                "cetak(kt.x)\n",
+                expect_ok=True,
+            )
+
+            # (g) Mixed-return function using `cocokkan` MUST infer `semua` (no false positive!)
+            check_both(
+                "mixed_return_match",
+                "tugas campur(n: bulat) {\n"
+                "    jika n == 0 { kembalikan 1 }\n"
+                "    cocokkan n {\n"
+                "        pola 1 => { kembalikan \"satu\" }\n"
+                "        lainnya => { kembalikan \"lain\" }\n"
+                "    }\n"
+                "}\n"
+                "buat a: bulat = campur(0)\n"
+                "buat b: teks = campur(1)\n",
+                expect_ok=True,
+            )
+
+            # (h) Bitwise operator on non-bulat rejected in both strict checkers
+            check_both(
+                "bad_bit",
+                "buat s: teks = \"abc\"\n"
+                "buat z = s & 1\n",
+                expect_ok=False,
+                expected_substr="bulat",
+            )
 
 
 if __name__ == "__main__":

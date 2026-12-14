@@ -214,7 +214,12 @@ private:
         for (const auto& st : stmts) {
             if (!st || st->kind == StmtKind::FnDecl) continue;
             if (st->kind == StmtKind::Return) { out.push_back(st->value); continue; }
-            if (st->kind == StmtKind::If || st->kind == StmtKind::Try) {
+            if (st->kind == StmtKind::ExprStmt && st->value &&
+                st->value->kind == ExprKind::Match) {
+                for (const auto& arm : st->value->matchArms) {
+                    if (arm.bodyIsBlock) collectReturnExprs(arm.bodyStmts, out);
+                }
+            } else if (st->kind == StmtKind::If || st->kind == StmtKind::Try) {
                 collectReturnExprs(st->body, out);
                 collectReturnExprs(st->elseBody, out);
             } else if (st->kind == StmtKind::Block || st->kind == StmtKind::While ||
@@ -280,19 +285,32 @@ private:
         }
     }
 
+    void collectIniFieldsExpr(const ExprP& expr,
+                              std::unordered_map<std::string, std::string>& fields,
+                              const std::unordered_map<std::string, std::string>& locals) const {
+        if (!expr) return;
+        if (expr->kind == ExprKind::Assign &&
+            expr->left && expr->left->kind == ExprKind::Member &&
+            expr->left->left && expr->left->left->kind == ExprKind::Var &&
+            expr->left->left->name == "ini") {
+            std::string fn = expr->left->name;
+            std::string inf = quickExprType(expr->right, locals);
+            if (!fields.count(fn) || fields[fn] == "semua") fields[fn] = inf;
+        } else if (expr->kind == ExprKind::Match) {
+            for (const auto& arm : expr->matchArms) {
+                if (arm.bodyIsBlock) collectIniFields(arm.bodyStmts, fields, locals);
+                else collectIniFieldsExpr(arm.bodyExpr, fields, locals);
+            }
+        }
+    }
+
     void collectIniFields(const std::vector<StmtP>& stmts,
                           std::unordered_map<std::string, std::string>& fields,
                           const std::unordered_map<std::string, std::string>& locals) const {
         for (const auto& st : stmts) {
             if (!st) continue;
-            if (st->kind == StmtKind::ExprStmt && st->value &&
-                st->value->kind == ExprKind::Assign &&
-                st->value->left && st->value->left->kind == ExprKind::Member &&
-                st->value->left->left && st->value->left->left->kind == ExprKind::Var &&
-                st->value->left->left->name == "ini") {
-                std::string fn = st->value->left->name;
-                std::string inf = quickExprType(st->value->right, locals);
-                if (!fields.count(fn) || fields[fn] == "semua") fields[fn] = inf;
+            if (st->kind == StmtKind::ExprStmt || st->kind == StmtKind::Let || st->kind == StmtKind::Const) {
+                collectIniFieldsExpr(st->value, fields, locals);
             } else if (st->kind == StmtKind::If) {
                 collectIniFields(st->body, fields, locals);
                 collectIniFields(st->elseBody, fields, locals);
@@ -360,6 +378,8 @@ private:
                         if (!m->typeName.empty()) {
                             std::string rt = canon_prim(m->typeName);
                             ms.returnType = rt.empty() ? ("kelas:" + m->typeName) : rt;
+                        } else {
+                            ms.inferredReturnType = inferUnannotatedReturn(*m, ms.paramTypes);
                         }
                         ci->methods[m->name] = ms;
                         collectIniFields(m->body, ci->fields, ms.paramTypes);
@@ -379,6 +399,8 @@ private:
                     if (!s->typeName.empty()) {
                         std::string rt = canon_prim(s->typeName);
                         fsig.returnType = rt.empty() ? ("kelas:" + s->typeName) : rt;
+                    } else {
+                        fsig.inferredReturnType = inferUnannotatedReturn(*s, fsig.paramTypes);
                     }
                     mod->funcs[s->name] = fsig;
                 } else if (s->kind == StmtKind::Let || s->kind == StmtKind::Const) {
@@ -745,6 +767,22 @@ private:
         return "semua";
     }
 
+    static std::string effectiveReturnType(const FnSig& sig) {
+        return (sig.returnType == "semua" && !sig.inferredReturnType.empty())
+            ? sig.inferredReturnType : sig.returnType;
+    }
+
+    const std::string* lookupClassField(const std::shared_ptr<ClassInfo>& ci, const std::string& fname) const {
+        auto cur = ci;
+        int guard = 0;
+        while (cur && guard++ < 64) {
+            auto it = cur->fields.find(fname);
+            if (it != cur->fields.end()) return &it->second;
+            cur = cur->parentInfo ? cur->parentInfo : lookupClass(cur->parentName);
+        }
+        return nullptr;
+    }
+
     const FnSig* lookupClassMethod(const std::shared_ptr<ClassInfo>& ci, const std::string& mname) const {
         auto cur = ci;
         int guard = 0;
@@ -885,6 +923,11 @@ private:
                     }
                     return resT;
                 }
+                if (e.left->kind == ExprKind::Member && e.name == "=") {
+                    // Penulisan atribut eksternal pada objek diperbolehkan dinamis
+                    checkExpr(*e.left->left);
+                    return vt;
+                }
                 checkExpr(*e.left);
                 return vt;
             }
@@ -922,9 +965,7 @@ private:
                     }
                     if (funcs_.count(nm)) {
                         checkCallArityAndArgs(funcs_[nm], e.args, e.line, e.col);
-                        const auto& fs = funcs_[nm];
-                        return (fs.returnType == "semua" && !fs.inferredReturnType.empty())
-                            ? fs.inferredReturnType : fs.returnType;
+                        return effectiveReturnType(funcs_[nm]);
                     }
                     if (!lookup(nm)) {
                         err("Fungsi '" + nm + "' belum dideklarasikan", e.left->line, e.left->col);
@@ -961,7 +1002,7 @@ private:
                             }
                             if (mit->second->funcs.count(mname)) {
                                 checkCallArityAndArgs(mit->second->funcs[mname], e.args, e.line, e.col);
-                                return mit->second->funcs[mname].returnType;
+                                return effectiveReturnType(mit->second->funcs[mname]);
                             }
                         }
                     } else if (ot.rfind("kelas:", 0) == 0) {
@@ -969,7 +1010,11 @@ private:
                         if (ci) {
                             if (const FnSig* ms = lookupClassMethod(ci, mname)) {
                                 checkCallArityAndArgs(*ms, e.args, e.line, e.col);
-                                return ms->returnType;
+                                return effectiveReturnType(*ms);
+                            }
+                            if (!lookupClassField(ci, mname)) {
+                                err("Metode '" + mname + "' tidak ditemukan pada kelas '" + ci->name + "'",
+                                    e.left->line, e.left->col);
                             }
                         }
                     } else if (ot.rfind("induk:", 0) == 0) {
@@ -977,8 +1022,10 @@ private:
                         if (ci) {
                             if (const FnSig* ms = lookupClassMethod(ci, mname)) {
                                 checkCallArityAndArgs(*ms, e.args, e.line, e.col);
-                                return ms->returnType;
+                                return effectiveReturnType(*ms);
                             }
+                            err("Metode '" + mname + "' tidak ditemukan pada kelas induk '" + ci->name + "'",
+                                e.left->line, e.left->col);
                         }
                     }
                     for (const auto& a : e.args) checkExpr(*a);
