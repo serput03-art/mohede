@@ -405,7 +405,7 @@ class TestEkstensiV3(unittest.TestCase):
         ext = ROOT / "vscode-mohede"
         pkg = json.loads((ext / "package.json").read_text(
             encoding="utf-8"))
-        self.assertEqual(pkg["version"], "2.6.0")
+        self.assertEqual(pkg["version"], "3.0.0")
         self.assertEqual(pkg["displayName"], "Mohede")
         self.assertEqual(pkg["contributes"]["languages"][0]["extensions"], [".mhd"])
         self.assertEqual(pkg["main"], "./extension.js")
@@ -414,7 +414,7 @@ class TestEkstensiV3(unittest.TestCase):
         self.assertTrue((ext / "CHANGELOG.md").is_file())
         self.assertTrue((ext / "images" / "mohede-icon.png").is_file())
         self.assertTrue((ext / "images" / "mohede-icon.svg").is_file())
-        self.assertTrue((ext / "mohede-2.6.0.vsix").is_file())
+        self.assertTrue((ext / "mohede-3.0.0.vsix").is_file())
         self.assertTrue((ROOT / "releases" / "nusascript-4.2.0-mohede-update.vsix").is_file())
         self.assertTrue((ext / "images" / "mohede-file-dark.svg").is_file())
         self.assertTrue((ext / "images" / "mohede-file-light.svg").is_file())
@@ -429,7 +429,12 @@ class TestEkstensiV3(unittest.TestCase):
         for word in ("buat", "tetap", "tugas", "tampilan", "klien",
                      "ulangi", "coba", "tangkap", "logika",
                      "Layanan", "Tampilan", "BasisData", "Permainan",
-                     "status", "efek", "dengar", "ambilJSON", "waktuZona"):
+                     "status", "efek", "dengar", "ambilJSON", "waktuZona",
+                     "struktur", "gabungan", "enum", "bahaya", "rakitan",
+                     "tunda", "eksternal", "ekspor", "statis", "pindah",
+                     "pastikan_kompilasi", "u64", "usize", "tak_kembali",
+                     "Hasil", "Opsi", "@[a-zA-Z_]", "0[xX]", "\\\\+%",
+                     "baca_volatil", "atomik_tambah"):
             self.assertIn(word, grammar)
 
         snippets = json.loads((ext / "snippets" / "mohede.json")
@@ -449,12 +454,12 @@ class TestEkstensiV3(unittest.TestCase):
                        "mohede.py build", "mohede.py dev", "Layanan", "Tampilan",
                        "BasisData", "Permainan", "status", "efek", "dengar",
                        "ambilJSON", "panggungGulir", "akordeonPita",
-                       "mohede-2.6.0.vsix"):
+                       "mohede-3.0.0.vsix"):
             self.assertIn(needle, readme)
 
         changelog = (ext / "CHANGELOG.md").read_text(encoding="utf-8")
-        for needle in ("## [1.0.0]", "Mohede", ".mhd", "tampilan", "klien", "HTTP 206",
-                       "Ni'owulurai"):
+        for needle in ("## [3.0.0]", "## [1.0.0]", "Mohede", ".mhd", "tampilan",
+                       "klien", "HTTP 206", "Ni'owulurai"):
             self.assertIn(needle, changelog)
 
     def test_intellisense_dan_hover_ekstensi(self):
@@ -578,6 +583,45 @@ class TestEkstensiV3(unittest.TestCase):
             assert(sigView && sigView.label.includes("KartuKarya") && sigView.activeParameter === 1, "Signature help tampilan gagal");
             const sigDengar = ld.getSignatureHelp(doc, "dengar(\"#btn\", \"click\", ");
             assert(sigDengar && sigDengar.label.includes("dengar") && sigDengar.activeParameter === 2, "Signature help dengar gagal");
+
+            // 7. v3.0.0 profil inti: completion, @atribut, hover, & 0 false positive diagnostik
+            for (const sysItem of [
+              "struktur", "gabungan", "enum", "bahaya", "tunda", "rakitan",
+              "eksternal", "ekspor", "statis", "pindah", "pastikan_kompilasi",
+              "u8", "u64", "i64", "usize", "f64", "tak_kembali", "Hasil", "Opsi",
+              "@padat", "@tataletak", "@masuk", "@panik", "@bagian", "@milik",
+              "ukuran", "sejajar", "geser", "baca_volatil", "tulis_volatil",
+              "atomik_muat", "atomik_simpan", "atomik_tambah", "salin_memori"
+            ]) {
+              assert(labels.has(sysItem), "Hilang completion v3 inti: " + sysItem);
+            }
+            const attrComp = new Set(ld.getCompletions("", "@").map(i => i.label));
+            for (const a of ["@padat", "@tataletak", "@sejajar", "@masuk", "@panik", "@bagian", "@milik"]) {
+              assert(attrComp.has(a), "Hilang completion atribut: " + a);
+            }
+            const hStruktur = ld.getHover("", "struktur Foo {}", 2);
+            assert(hStruktur && hStruktur.markdown.includes("profil inti"), "Hover struktur gagal");
+            const hU64 = ld.getHover("", "buat x: u64 = 1u64", 9);
+            assert(hU64 && hU64.markdown.includes("64-bit"), "Hover u64 gagal");
+            const hAttr = ld.getHover("", "@padat", 2);
+            assert(hAttr && hAttr.markdown.includes("packed"), "Hover @padat gagal");
+            const hVol = ld.getHover("", "baca_volatil(p)", 3);
+            assert(hVol && hVol.markdown.includes("bahaya"), "Hover baca_volatil gagal");
+
+            const intiSample = [
+              '@padat',
+              'struktur Header { magis: u32, bendera: u64 : 1 }',
+              'enum Status { Ok = 0, Gagal = 1 }',
+              'pastikan_kompilasi(ukuran(Header) >= 4, "ok")',
+              'ekspor tugas uji(p: *volatil u64): Hasil<u64, Status> {',
+              '    buat v: u64 = 0xFFu64',
+              '    bahaya {',
+              '        v = baca_volatil(p) +% 1u64',
+              '    }',
+              '    kembalikan Hasil::Ok(v)',
+              '}',
+            ].join("\n");
+            assert.deepStrictEqual(ld.analyzeDiagnostics(intiSample), [], "False positive di kode profil inti!");
 
             console.log("INTELLISENSE_OK");
         """

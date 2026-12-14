@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * Data bahasa, IntelliSense, Hover, Signature Help & Real-Time Diagnostics Mohede v2.5.0.
+ * Data bahasa, IntelliSense, Hover, Signature Help & Real-Time Diagnostics Mohede v3.0.0.
  * Tanpa dependensi eksternal agar ringan di VS Code dan mudah diuji dengan Node.
  */
 
@@ -632,6 +632,78 @@ const KEYWORDS_ID = {
     insertText: "jadi ",
     isSnippet: false,
     doc: "**`jadi`** — Mengubah isi variabel (`ubah skor jadi 10` atau `skor jadi 10`, alias: `menjadi`).\n\nDukungan native C++23: **Ya**."
+  },
+  struktur: {
+    detail: "Deklarasi struktur data sistem (`profil inti`, v3.0.0)",
+    insertText: "@tataletak(c)\nstruktur ${1:NamaStruktur} {\n\t${2:bidang}: ${3:u64},\n}$0",
+    isSnippet: true,
+    doc: "**`struktur Nama { bidang: Tipe, ... }`** — Mendefinisikan tipe agregat bertata letak deterministik pada `profil inti` (mendukung `@tataletak(c)`, `@padat`, `@sejajar(N)`, `@milik`, serta bitfield `hadir: u64 : 1`).\n\nKontekstual (tidak memblokir nama variabel biasa). Freestanding C++23: **Ya**."
+  },
+  gabungan: {
+    detail: "Deklarasi union memori bersama (`profil inti`, v3.0.0)",
+    insertText: "gabungan ${1:NamaGabungan} {\n\t${2:mentah}: ${3:u64},\n\t${4:byte}: [u8; 8],\n}$0",
+    isSnippet: true,
+    doc: "**`gabungan Nama { ... }`** — Union C-ABI dengan semua bidang berbagi offset 0. Akses bidang union wajib di dalam blok `bahaya { ... }` (`E003`).\n\nFreestanding C++23: **Ya**."
+  },
+  enum: {
+    detail: "Deklarasi enum / tagged union (`profil inti`, v3.0.0)",
+    insertText: "enum ${1:Status} {\n\t${2:Ok} = 0,\n\t${3:Galat} = 1,\n}$0",
+    isSnippet: true,
+    doc: "**`enum Nama { VarianA = 1, VarianB(u32) }`** — Enum C-ABI maupun *tagged union* tanpa heap yang kelengkapan cabangnya diperiksa oleh `cocokkan` (`E007`).\n\nFreestanding C++23: **Ya**."
+  },
+  bahaya: {
+    detail: "Blok operasi tingkat rendah terkontrol (`profil inti`, v3.0.0)",
+    insertText: "bahaya {\n\t$0\n}",
+    isSnippet: true,
+    doc: "**`bahaya { ... }`** — Membatasi operasi mentah tingkat rendah (dereferensi `*ptr`, cast int↔ptr, MMIO volatil, `rakitan`, port I/O, FFI `eksternal \"C\"`) agar teraudit eksplisit (`E003`).\n\nFreestanding C++23: **Ya**."
+  },
+  tunda: {
+    detail: "Pembersihan LIFO saat keluar scope (`defer`, v3.0.0)",
+    insertText: "tunda {\n\t$0\n}",
+    isSnippet: true,
+    doc: "**`tunda { ... }`** — Menjadwalkan pernyataan pembersihan dieksekusi terbalik (LIFO) secara otomatis saat keluar dari blok atau fungsi (termasuk saat `kembalikan` / `berhenti`).\n\nFreestanding C++23: **Ya**."
+  },
+  rakitan: {
+    detail: "Inline assembly terkontrol (`profil inti`, v3.0.0)",
+    insertText: "rakitan {\n\t\"${1:nop}\"\n\tmasukan(${2})\n\trusak(\"memory\")\n}$0",
+    isSnippet: true,
+    doc: "**`rakitan { \"instruksi\" masukan(...) keluaran(...) rusak(...) }`** — Inline assembly GCC/Clang terstruktur di dalam blok `bahaya` untuk kontrol CPU/port/CSR bare-metal.\n\nFreestanding C++23: **Ya**."
+  },
+  eksternal: {
+    detail: "Deklarasi FFI C ABI (`eksternal \"C\"`, v3.0.0)",
+    insertText: "eksternal \"C\" {\n\ttugas ${1:nama_c}(${2:x}: ${3:u64}): ${4:u64}\n}$0",
+    isSnippet: true,
+    doc: "**`eksternal \"C\" { tugas nama(...): Tipe }`** — Mengimpor simbol eksternal C ABI secara langsung tanpa alat *bindgen*. Pemanggilannya wajib di dalam blok `bahaya` (`E003`).\n\nFreestanding C++23: **Ya**."
+  },
+  ekspor: {
+    detail: "Ekspor simbol C ABI (`ekspor tugas`, v3.0.0)",
+    insertText: "ekspor tugas ${1:nama}(${2:x}: ${3:u64}): ${4:u64} {\n\t$0\n}",
+    isSnippet: true,
+    doc: "**`ekspor tugas ...`** — Mengekspor fungsi dengan linkage C (`extern \"C\"`) tanpa name-mangling agar dapat dipanggil dari C, bootloader, atau assembly.\n\nFreestanding C++23: **Ya**."
+  },
+  statis: {
+    detail: "Penyimpanan statis global (`statis [tetap]`, v3.0.0)",
+    insertText: "statis tetap ${1:NAMA}: ${2:u64} = ${3:0u64}$0",
+    isSnippet: true,
+    doc: "**`statis [tetap] NAMA: Tipe = nilai`** — Variabel/konstanta statis global pada `.data`/`.rodata`/`.bss` atau seksi kustom `@bagian(\"...\")`. Kontekstual (`Layanan.statis` tetap valid).\n\nFreestanding C++23: **Ya**."
+  },
+  volatil: {
+    detail: "Kualifikasi pointer MMIO volatil (`*volatil T`, v3.0.0)",
+    insertText: "volatil ",
+    isSnippet: false,
+    doc: "**`volatil`** — Kualifikasi pointer register perangkat keras (`*volatil u16`, `*tetap volatil u32`) agar baca/tulis MMIO tidak dihilangkan optimasi compiler."
+  },
+  pindah: {
+    detail: "Pemindahan kepemilikan eksplisit (`@milik`, v3.0.0)",
+    insertText: "pindah ${1:nilai}",
+    isSnippet: true,
+    doc: "**`pindah nilai`** — Memindahkan kepemilikan sumber daya `@milik` secara eksplisit; pembacaan variabel asal setelah `pindah` ditolak saat kompilasi (`E005`)."
+  },
+  pastikan_kompilasi: {
+    detail: "Asersi waktu kompilasi (`static_assert`, v3.0.0)",
+    insertText: "pastikan_kompilasi(${1:ukuran(Struktur) == 8}, \"${2:Ukuran harus 8 byte}\")$0",
+    isSnippet: true,
+    doc: "**`pastikan_kompilasi(kondisi, \"pesan\")`** — Memverifikasi ekspresi konstan (`ukuran`, `sejajar`, `geser`, aritmetika) pada waktu kompilasi (`E008`)."
   }
 };
 
@@ -690,7 +762,100 @@ const TYPES = {
   bool: { detail: "Alias tipe `logika`", doc: "**`bool`** — Boolean `benar`/`salah` (alias `logika`)." },
   list: { detail: "Alias tipe `daftar`", doc: "**`list`** — Koleksi daftar terurut (alias `daftar`)." },
   map: { detail: "Alias tipe `objek`", doc: "**`map`** — Peta kunci-nilai (alias `objek`)." },
-  any: { detail: "Alias tipe `semua`", doc: "**`any`** — Tipe bebas (alias `semua`)." }
+  any: { detail: "Alias tipe `semua`", doc: "**`any`** — Tipe bebas (alias `semua`)." },
+  u8: { detail: "Integer tak bertanda 8-bit (`profil inti`, v3.0.0)", doc: "**`u8`** — Bilangan bulat tak bertanda 8-bit (`0..255`, 1 byte, align 1)." },
+  u16: { detail: "Integer tak bertanda 16-bit (`profil inti`, v3.0.0)", doc: "**`u16`** — Bilangan bulat tak bertanda 16-bit (`0..65535`, 2 byte, align 2)." },
+  u32: { detail: "Integer tak bertanda 32-bit (`profil inti`, v3.0.0)", doc: "**`u32`** — Bilangan bulat tak bertanda 32-bit (4 byte, align 4)." },
+  u64: { detail: "Integer tak bertanda 64-bit (`profil inti`, v3.0.0)", doc: "**`u64`** — Bilangan bulat tak bertanda 64-bit (8 byte, align 8)." },
+  i8: { detail: "Integer bertanda 8-bit (`profil inti`, v3.0.0)", doc: "**`i8`** — Bilangan bulat bertanda 8-bit (`-128..127`, 1 byte, align 1)." },
+  i16: { detail: "Integer bertanda 16-bit (`profil inti`, v3.0.0)", doc: "**`i16`** — Bilangan bulat bertanda 16-bit (`-32768..32767`, 2 byte, align 2)." },
+  i32: { detail: "Integer bertanda 32-bit (`profil inti`, v3.0.0)", doc: "**`i32`** — Bilangan bulat bertanda 32-bit (4 byte, align 4)." },
+  i64: { detail: "Integer bertanda 64-bit (`profil inti`, v3.0.0)", doc: "**`i64`** — Bilangan bulat bertanda 64-bit (8 byte, align 8)." },
+  usize: { detail: "Integer alamat/indeks tak bertanda selebar pointer (v3.0.0)", doc: "**`usize`** — Integer tak bertanda selebar pointer arsitektur (`size_t`, 8 byte di x86-64)." },
+  isize: { detail: "Integer selisih alamat bertanda selebar pointer (v3.0.0)", doc: "**`isize`** — Integer bertanda selebar pointer arsitektur (`ptrdiff_t`, 8 byte di x86-64)." },
+  f32: { detail: "Float IEEE 754 32-bit (`profil inti`, v3.0.0)", doc: "**`f32`** — Bilangan titik mengambang presisi tunggal 32-bit (4 byte, align 4)." },
+  f64: { detail: "Float IEEE 754 64-bit (`profil inti`, v3.0.0)", doc: "**`f64`** — Bilangan titik mengambang presisi ganda 64-bit (8 byte, align 8)." },
+  tak_kembali: { detail: "Tipe never `!` — fungsi tak pernah kembali (v3.0.0)", doc: "**`tak_kembali`** — Menandai fungsi yang tidak pernah kembali (`@masuk _start()`, `@panik`, loop henti CPU)." },
+  Hasil: { detail: "Hasil<T, E> tanpa exception (Ok / Galat, v3.0.0)", doc: "**`Hasil<T, E>`** — Tipe hasil deterministik tanpa exception (`Hasil::Ok(v)` / `Hasil::Galat(e)`)." },
+  Opsi: { detail: "Opsi<T> atau T? tanpa null (Ada / Kosong, v3.0.0)", doc: "**`Opsi<T>`** (atau `T?`) — Nilai opsional aman tanpa null pointer (`Opsi::Ada(v)` / `Opsi::Kosong`)." }
+};
+
+// ---------------------------------------------------------------------------
+// Atribut Kompilasi Sistem v3.0.0 (`profil inti`)
+// ---------------------------------------------------------------------------
+const ATTRIBUTES = {
+  "@tataletak": {
+    detail: "Atur tata letak ABI (`@tataletak(c)`, v3.0.0)",
+    insertText: "@tataletak(${1:c})",
+    isSnippet: true,
+    doc: "**`@tataletak(c)`** — Menetapkan tata letak memori kompatibel C ABI pada `struktur`, `gabungan`, atau `enum`."
+  },
+  "@padat": {
+    detail: "Struktur tanpa padding (`packed`, v3.0.0)",
+    insertText: "@padat",
+    isSnippet: false,
+    doc: "**`@padat`** — Menghapus padding antar bidang untuk deskriptor perangkat keras (GDT, IDT, Multiboot2)."
+  },
+  "@sejajar": {
+    detail: "Penjajaran memori eksplisit pangkat 2 (v3.0.0)",
+    insertText: "@sejajar(${1:4096})",
+    isSnippet: true,
+    doc: "**`@sejajar(N)`** — Memaksa penjajaran `N` byte (pangkat 2) pada struktur, statis, atau lokal (mis. 4096 byte untuk tabel halaman)."
+  },
+  "@masuk": {
+    detail: "Titik masuk bare-metal kernel (`_start`, v3.0.0)",
+    insertText: "@masuk",
+    isSnippet: false,
+    doc: "**`@masuk`** — Menandai fungsi titik masuk bare-metal dengan simbol C tak ter-mangle (`tak_kembali`)."
+  },
+  "@ekspor": {
+    detail: "Ekspor simbol C ABI pada fungsi/statis (v3.0.0)",
+    insertText: "@ekspor",
+    isSnippet: false,
+    doc: "**`@ekspor`** — Mengekspor simbol dengan linkage C agar dapat ditautkan dari C/assembly/skrip linker."
+  },
+  "@panik": {
+    detail: "Handler panik bare-metal freestanding (v3.0.0)",
+    insertText: "@panik",
+    isSnippet: false,
+    doc: "**`@panik`** — Menandai fungsi penangan panik freestanding (`tugas tangani_panik(pesan: &tetap [u8]): tak_kembali`)."
+  },
+  "@bagian": {
+    detail: "Penempatan seksi linker (`@bagian(\".multiboot2\")`, v3.0.0)",
+    insertText: "@bagian(\"${1:.multiboot2}\")",
+    isSnippet: true,
+    doc: "**`@bagian(\"nama_seksi\")`** — Menempatkan fungsi atau data statis ke seksi ELF/COFF tertentu untuk skrip linker `.ld`."
+  },
+  "@milik": {
+    detail: "Tipe kepemilikan tunggal anti use-after-move (v3.0.0)",
+    insertText: "@milik",
+    isSnippet: false,
+    doc: "**`@milik`** — Menandai `struktur` sebagai tipe *move-only*; pembacaan setelah `pindah` ditolak saat kompilasi (`E005`)."
+  },
+  "@interupsi": {
+    detail: "Handler interupsi perangkat keras (ISR, v3.0.0)",
+    insertText: "@interupsi",
+    isSnippet: false,
+    doc: "**`@interupsi`** — Menandai fungsi sebagai Interrupt Service Routine (ISR)."
+  },
+  "@tanpa_prolog": {
+    detail: "Fungsi naked tanpa prolog/epilog stack (v3.0.0)",
+    insertText: "@tanpa_prolog",
+    isSnippet: false,
+    doc: "**`@tanpa_prolog`** — Menghilangkan prolog/epilog stack compiler (`__attribute__((naked))`) untuk stub bare-metal."
+  },
+  "@konvensi": {
+    detail: "Konvensi pemanggilan ABI (`sysv`|`win64`|`c`|`uefi`, v3.0.0)",
+    insertText: "@konvensi(\"${1:sysv}\")",
+    isSnippet: true,
+    doc: "**`@konvensi(\"abi\")`** — Menetapkan konvensi pemanggilan (`c`, `sysv`, `win64`, `uefi`, `stdcall`, `fastcall`)."
+  },
+  "@jika": {
+    detail: "Kompilasi kondisional target (v3.0.0)",
+    insertText: "@jika(${1:arsitektur == \"x86_64\"})",
+    isSnippet: true,
+    doc: "**`@jika(kondisi)`** — Mengaktifkan deklarasi secara kondisional berdasarkan arsitektur/target."
+  }
 };
 
 // ---------------------------------------------------------------------------
@@ -1037,7 +1202,164 @@ const BUILTINS = {
   reduce: { aliasOf: "lipat" },
   parallelMap: { aliasOf: "paralelPeta" },
   cpuCount: { aliasOf: "intiCPU" },
-  isinstance: { aliasOf: "adalah" }
+  isinstance: { aliasOf: "adalah" },
+  // Intrinsik Freestanding v3.0.0 (`profil inti`)
+  ukuran: {
+    sig: "ukuran(Tipe)",
+    params: ["Tipe: Nama tipe primitif atau struktur/enum"],
+    detail: "Ukuran tipe dalam byte pada waktu kompilasi (v3.0.0)",
+    doc: "Evaluasi waktu kompilasi (`sizeof`) yang mengembalikan ukuran tepat tipe `T` bertipe `usize` sesuai ABI layout engine."
+  },
+  sejajar: {
+    sig: "sejajar(Tipe)",
+    params: ["Tipe: Nama tipe primitif atau struktur/enum"],
+    detail: "Penjajaran tipe dalam byte pada waktu kompilasi (v3.0.0)",
+    doc: "Evaluasi waktu kompilasi (`alignof`) yang mengembalikan alignment tipe `T` bertipe `usize`."
+  },
+  geser: {
+    sig: "geser(Struktur, bidang)",
+    params: ["Struktur: Nama struktur", "bidang: Nama bidang pada struktur"],
+    detail: "Offset byte bidang struktur pada waktu kompilasi (v3.0.0)",
+    doc: "Evaluasi waktu kompilasi (`offsetof`) yang mengembalikan offset byte bidang di dalam `Struktur`."
+  },
+  baca_volatil: {
+    sig: "baca_volatil(ptr)",
+    params: ["ptr: Pointer *volatil T atau *tetap volatil T"],
+    detail: "Baca MMIO volatil tanpa dioptimasi hilang (wajib `bahaya`, v3.0.0)",
+    doc: "Membaca register/memori perangkat keras melalui pointer volatil di dalam blok `bahaya { ... }`."
+  },
+  tulis_volatil: {
+    sig: "tulis_volatil(ptr, nilai)",
+    params: ["ptr: Pointer *volatil T", "nilai: Nilai bertipe T"],
+    detail: "Tulis MMIO volatil ke perangkat keras (wajib `bahaya`, v3.0.0)",
+    doc: "Menulis `nilai` ke alamat MMIO/buffer perangkat keras (mis. VGA `0xB8000`) di dalam blok `bahaya { ... }`."
+  },
+  atomik_muat: {
+    sig: "atomik_muat(ptr, urutan)",
+    params: ["ptr: Pointer *T", "urutan: santai | ambil | urut"],
+    detail: "Muat atomik bebas data-race (v3.0.0)",
+    doc: "Membaca nilai secara atomik dengan pengurutan memori eksplisit (`santai`, `ambil`, `urut`)."
+  },
+  atomik_simpan: {
+    sig: "atomik_simpan(ptr, nilai, urutan)",
+    params: ["ptr: Pointer *T", "nilai: Nilai T", "urutan: santai | lepas | urut"],
+    detail: "Simpan atomik bebas data-race (v3.0.0)",
+    doc: "Menyimpan nilai secara atomik dengan pengurutan memori eksplisit (`santai`, `lepas`, `urut`)."
+  },
+  atomik_tukar: {
+    sig: "atomik_tukar(ptr, nilai, urutan)",
+    params: ["ptr: Pointer *T", "nilai: Nilai baru", "urutan: santai | ambil | lepas | ambil_lepas | urut"],
+    detail: "Tukar nilai atomik (atomic exchange, v3.0.0)",
+    doc: "Menukar isi memori secara atomik dan mengembalikan nilai sebelumnya."
+  },
+  atomik_tambah: {
+    sig: "atomik_tambah(ptr, delta, urutan)",
+    params: ["ptr: Pointer *T", "delta: Penambahan", "urutan: santai | ambil | lepas | ambil_lepas | urut"],
+    detail: "Fetch-and-add atomik (v3.0.0)",
+    doc: "Menambahkan `delta` secara atomik dan mengembalikan nilai lama (ideal untuk ticket spinlock)."
+  },
+  atomik_kurang: {
+    sig: "atomik_kurang(ptr, delta, urutan)",
+    params: ["ptr: Pointer *T", "delta: Pengurangan", "urutan: santai | ambil | lepas | ambil_lepas | urut"],
+    detail: "Fetch-and-sub atomik (v3.0.0)",
+    doc: "Mengurangi `delta` secara atomik dan mengembalikan nilai lama."
+  },
+  atomik_banding_tukar: {
+    sig: "atomik_banding_tukar(ptr, harap, baru, urutan)",
+    params: ["ptr: Pointer *T", "harap: Nilai yang diharapkan", "baru: Nilai pengganti", "urutan: Pengurutan memori"],
+    detail: "Compare-and-swap (CAS) atomik (v3.0.0)",
+    doc: "Menukar `*ptr` dengan `baru` bila nilainya sama dengan `harap`; mengembalikan `logika`."
+  },
+  pagar_memori: {
+    sig: "pagar_memori(urutan)",
+    params: ["urutan: santai | ambil | lepas | ambil_lepas | urut"],
+    detail: "Memory fence / barrier CPU (v3.0.0)",
+    doc: "Memasang pagar pengurutan memori secara freestanding."
+  },
+  salin_memori: {
+    sig: "salin_memori(tujuan, sumber, jumlah)",
+    params: ["tujuan: *u8", "sumber: *tetap u8", "jumlah: usize"],
+    detail: "Salin byte freestanding tanpa libc (`memcpy`, v3.0.0)",
+    doc: "Menyalin `jumlah` byte non-tumpang-tindih tanpa bergantung pada libc (wajib `bahaya`)."
+  },
+  isi_memori: {
+    sig: "isi_memori(tujuan, nilai, jumlah)",
+    params: ["tujuan: *u8", "nilai: u8", "jumlah: usize"],
+    detail: "Isi byte freestanding tanpa libc (`memset`, v3.0.0)",
+    doc: "Mengisi `jumlah` byte memori dengan nilai `u8` tanpa libc (wajib `bahaya`)."
+  },
+  geser_memori: {
+    sig: "geser_memori(tujuan, sumber, jumlah)",
+    params: ["tujuan: *u8", "sumber: *tetap u8", "jumlah: usize"],
+    detail: "Salin byte aman overlap (`memmove`, v3.0.0)",
+    doc: "Menyalin `jumlah` byte memori yang dapat tumpang-tindih secara freestanding (wajib `bahaya`)."
+  },
+  banding_memori: {
+    sig: "banding_memori(a, b, jumlah)",
+    params: ["a: *tetap u8", "b: *tetap u8", "jumlah: usize"],
+    detail: "Bandingkan byte freestanding (`memcmp`, v3.0.0)",
+    doc: "Membandingkan `jumlah` byte dari dua pointer dan mengembalikan `i32` (wajib `bahaya`)."
+  },
+  port_baca_u8: {
+    sig: "port_baca_u8(port)",
+    params: ["port: u16"],
+    detail: "Baca 1 byte dari port I/O x86 (`inb`, wajib `bahaya`, v3.0.0)",
+    doc: "Membaca nilai `u8` dari port I/O perangkat keras x86/x86-64."
+  },
+  port_tulis_u8: {
+    sig: "port_tulis_u8(port, nilai)",
+    params: ["port: u16", "nilai: u8"],
+    detail: "Tulis 1 byte ke port I/O x86 (`outb`, wajib `bahaya`, v3.0.0)",
+    doc: "Menulis `nilai` `u8` ke port I/O perangkat keras x86/x86-64."
+  },
+  port_baca_u16: {
+    sig: "port_baca_u16(port)",
+    params: ["port: u16"],
+    detail: "Baca 16-bit dari port I/O x86 (`inw`, wajib `bahaya`, v3.0.0)",
+    doc: "Membaca nilai `u16` dari port I/O perangkat keras x86/x86-64."
+  },
+  port_tulis_u16: {
+    sig: "port_tulis_u16(port, nilai)",
+    params: ["port: u16", "nilai: u16"],
+    detail: "Tulis 16-bit ke port I/O x86 (`outw`, wajib `bahaya`, v3.0.0)",
+    doc: "Menulis `nilai` `u16` ke port I/O perangkat keras x86/x86-64."
+  },
+  cpu_henti: {
+    sig: "cpu_henti()",
+    params: [],
+    detail: "Hentikan CPU hingga interupsi (`hlt`, wajib `bahaya`, v3.0.0)",
+    doc: "Menjalankan instruksi `hlt` pada x86-64 atau `wfi` pada ARM64."
+  },
+  cpu_jeda: {
+    sig: "cpu_jeda()",
+    params: [],
+    detail: "Petunjuk spin-wait CPU (`pause`, wajib `bahaya`, v3.0.0)",
+    doc: "Menjalankan instruksi `pause` di dalam loop spinlock untuk menghemat daya & pipeline."
+  },
+  interupsi_mati: {
+    sig: "interupsi_mati()",
+    params: [],
+    detail: "Nonaktifkan interupsi maskable (`cli`, wajib `bahaya`, v3.0.0)",
+    doc: "Mematikan interupsi CPU saat memasuki seksi kritis kernel."
+  },
+  interupsi_hidup: {
+    sig: "interupsi_hidup()",
+    params: [],
+    detail: "Aktifkan interupsi maskable (`sti`, wajib `bahaya`, v3.0.0)",
+    doc: "Mengaktifkan kembali interupsi CPU."
+  },
+  panik: {
+    sig: "panik(pesan)",
+    params: ["pesan: &tetap [u8] atau teks literal"],
+    detail: "Picu handler `@panik` freestanding (`tak_kembali`, v3.0.0)",
+    doc: "Menghentikan eksekusi secara terkontrol melalui handler `@panik` tanpa exception/unwinding."
+  },
+  buat_irisan: {
+    sig: "buat_irisan(ptr, panjang)",
+    params: ["ptr: *T atau *tetap T", "panjang: usize"],
+    detail: "Bentuk irisan `&[T]` dari pointer + panjang (wajib `bahaya`, v3.0.0)",
+    doc: "Membangun slice non-owning `&[T]` dengan panjang eksplisit untuk akses terverifikasi batas."
+  }
 };
 
 const CONSTANTS = {
@@ -2079,8 +2401,8 @@ function extractDocumentSymbols(text) {
     const trimmed = raw.trim();
     if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("#")) continue;
 
-    // Komponen / Modul / Kelas OOP (v1.1)
-    const structMatch = trimmed.match(/^(komponen|component|modul|module|kelas|class)\s+([A-Za-z_][\w$]*)/);
+    // Komponen / Modul / Kelas OOP / Struktur / Gabungan / Enum (v1.1 + v3.0.0)
+    const structMatch = trimmed.match(/^(komponen|component|modul|module|kelas|class|struktur|gabungan|enum)\s+([A-Za-z_][\w$]*)/);
     if (structMatch) {
       const kindWord = structMatch[1];
       const name = structMatch[2];
@@ -2098,9 +2420,9 @@ function extractDocumentSymbols(text) {
       }
     }
 
-    // Fungsi / Tugas / Asinkron / Izin / Komponen Tampilan (v2.0.1)
+    // Fungsi / Tugas / Ekspor / Asinkron / Izin / Komponen Tampilan (v2.0.1 + v3.0.0)
     const fnMatch = trimmed.match(
-      /^(?:izin\s*\([^)]*\)\s*)?(asinkron\s+)?(tugas|tampilan|fn|fungsi|func|function)\s+([A-Za-z_][\w$]*)\s*\(([^)]*)\)/
+      /^(?:izin\s*\([^)]*\)\s*)?(?:ekspor\s+)?(asinkron\s+)?(tugas|tampilan|fn|fungsi|func|function)\s+([A-Za-z_][\w$]*)\s*\(([^)]*)\)/
     );
     if (fnMatch) {
       const asyncPrefix = fnMatch[1] ? "asinkron " : "";
@@ -2125,9 +2447,9 @@ function extractDocumentSymbols(text) {
       }
     }
 
-    // Variabel / Konstanta / Reaktif / Kekal
+    // Variabel / Konstanta / Statis / Reaktif / Kekal
     const varMatch = trimmed.match(
-      /^(buat|tetap|reaktif|kekal|let|var|variabel|const|konstanta)\s+([A-Za-z_][\w$]*)(?:\s*:\s*([A-Za-z_][\w$]*))?/
+      /^(?:statis\s+)?(buat|tetap|reaktif|kekal|let|var|variabel|const|konstanta)\s+([A-Za-z_][\w$]*)(?:\s*:\s*([A-Za-z_][\w$]*))?/
     );
     if (varMatch) {
       const kw = varMatch[1];
@@ -2201,9 +2523,29 @@ function extractDocumentSymbols(text) {
 function getCompletions(documentText, linePrefix) {
   const items = [];
 
-  // 1. Konteks anotasi tipe setelah ':' pada deklarasi buat/tetap/tugas
-  if (/(?:buat|tetap|let|var|variabel|const|konstanta)\s+[A-Za-z_][\w$]*\s*:\s*[A-Za-z_]*$/.test(linePrefix)) {
-    const primaryTypes = new Set(["teks", "angka", "bulat", "pecahan", "logika", "daftar", "objek", "semua"]);
+  // 0. Konteks atribut kompilasi '@' (v3.0.0 profil inti)
+  if (/@[A-Za-z_]*$/.test(linePrefix)) {
+    for (const [attrName, info] of Object.entries(ATTRIBUTES)) {
+      items.push({
+        label: attrName,
+        kind: "Keyword",
+        detail: info.detail,
+        documentation: info.doc,
+        insertText: info.insertText || attrName,
+        isSnippet: Boolean(info.isSnippet),
+        sortText: "00_" + attrName
+      });
+    }
+    return items;
+  }
+
+  // 1. Konteks anotasi tipe setelah ':' pada deklarasi buat/tetap/statis/tugas
+  if (/(?:(?:buat|tetap|statis|let|var|variabel|const|konstanta)\s+[A-Za-z_][\w$]*|\))\s*:\s*[A-Za-z_]*$/.test(linePrefix)) {
+    const primaryTypes = new Set([
+      "teks", "angka", "bulat", "pecahan", "logika", "daftar", "objek", "semua",
+      "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "usize", "isize",
+      "f32", "f64", "tak_kembali", "Hasil", "Opsi"
+    ]);
     for (const [name, info] of Object.entries(TYPES)) {
       items.push({
         label: name,
@@ -2382,6 +2724,36 @@ function getCompletions(documentText, linePrefix) {
     });
   }
 
+  // Tipe sistem & atribut v3.0.0 (`profil inti`)
+  for (const tName of [
+    "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64",
+    "usize", "isize", "f32", "f64", "tak_kembali", "Hasil", "Opsi"
+  ]) {
+    const info = TYPES[tName];
+    if (info) {
+      items.push({
+        label: tName,
+        kind: "TypeParameter",
+        detail: info.detail,
+        documentation: info.doc,
+        insertText: tName,
+        isSnippet: false,
+        sortText: "1_" + tName
+      });
+    }
+  }
+  for (const [attrName, info] of Object.entries(ATTRIBUTES)) {
+    items.push({
+      label: attrName,
+      kind: "Keyword",
+      detail: info.detail,
+      documentation: info.doc,
+      insertText: info.insertText || attrName,
+      isSnippet: Boolean(info.isSnippet),
+      sortText: "1_" + attrName
+    });
+  }
+
   // Simbol lokal dalam file saat ini (prioritas 2)
   const { symbols } = extractDocumentSymbols(documentText);
   for (const sym of symbols) {
@@ -2446,8 +2818,17 @@ function getHover(documentText, lineText, charIndex) {
   if (!bounds) return null;
   const { word, start } = bounds;
 
-  // Cek apakah didahului receiver.member (mis. Layanan.buat, app.dapatkan, g.gambarKotak)
+  // Cek apakah atribut @nama (v3.0.0 profil inti)
   const before = lineText.slice(0, start);
+  if (before.endsWith("@") && ATTRIBUTES["@" + word]) {
+    const a = ATTRIBUTES["@" + word];
+    return {
+      title: "@" + word,
+      markdown: `\`\`\`mohede\n@${word}\n\`\`\`\n\n**${a.detail}**\n\n${a.doc}`
+    };
+  }
+
+  // Cek apakah didahului receiver.member (mis. Layanan.buat, app.dapatkan, g.gambarKotak)
   const receiverMatch = before.match(/([A-Za-z_][\w$]*)\.\s*$/);
   if (receiverMatch) {
     const receiver = receiverMatch[1];
@@ -2554,7 +2935,11 @@ function getHover(documentText, lineText, charIndex) {
   if (CONSTANTS[word]) {
     return { title: word, markdown: CONSTANTS[word].doc };
   }
-  // Anotasi tipe (jika berada setelah ':')
+  // Anotasi tipe (jika berada setelah ':' atau tipe sistem v3.0.0)
+  if (TYPES[word]) {
+    const t = TYPES[word];
+    return { title: word, markdown: t.doc };
+  }
   if (/:\s*$/.test(before) && TYPES[word.toLowerCase()]) {
     const t = TYPES[word.toLowerCase()];
     return { title: word, markdown: t.doc };
@@ -2824,12 +3209,12 @@ function _declaredSymbols(codeText, rawText) {
     }
   };
   const declPatterns = [
-    /\b(?:(?:buat|tetap|let|var|const|variabel|konstanta|reaktif|kekal)\s+)+([A-Za-z_][\w$]*)/g,
+    /\b(?:(?:buat|tetap|statis|let|var|const|variabel|konstanta|reaktif|kekal)\s+)+([A-Za-z_][\w$]*)/g,
     /\bsimpan\s+([A-Za-z_][\w$]*)/g,
     /(?:^|[\n;])\s*([A-Za-z_][\w$]*)\s+(?:adalah(?!\s*\()|itu)\b/g,
     /(?:^|[\n;])\s*tanya\s+([A-Za-z_][\w$]*)\b(?!\s*\()/g,
     /\b(?:tugas|fn|fungsi|func|function)\s+([A-Za-z_][\w$]*)/g,
-    /\b(?:kelas|class|komponen|component|modul|module|tampilan)\s+([A-Za-z_][\w$]*)/g,
+    /\b(?:kelas|class|komponen|component|modul|module|tampilan|struktur|gabungan|enum)\s+([A-Za-z_][\w$]*)/g,
     /\buntuk\s+setiap\s+([A-Za-z_][\w$]*)/g,
     /\bhitung\s+([A-Za-z_][\w$]*)\s+dari\b/g,
     /\b(?:untuk|for)\s+(?:\(\s*)?([A-Za-z_][\w$]*)\s+(?:in|dari|dalam)\b/g,
@@ -2843,7 +3228,7 @@ function _declaredSymbols(codeText, rawText) {
     while ((m = re.exec(codeText)) !== null) declared.add(m[1]);
   }
   if (/\bhitung\s+dari\b/.test(codeText)) declared.add("angka");
-  // Pola binding pada `cocokkan` (termasuk pola OR dan `maka`: `pola 1 | y jika y > 0 => ...`)
+  // Pola binding pada `cocokkan` (termasuk pola OR, enum destrukturisasi, & `maka`)
   const polaRe = /\bpola\s+([^\n=>]+?)(?=\s*(?:=>|\bmaka\b|\bjika\b))/g;
   let pm;
   while ((pm = polaRe.exec(codeText)) !== null) {
@@ -2851,6 +3236,21 @@ function _declaredSymbols(codeText, rawText) {
       const s = seg.trim();
       if (/^[A-Za-z_][\w$]*$/.test(s) && s !== "_" && s !== "benar" && s !== "salah" && s !== "kosong" && s !== "true" && s !== "false" && s !== "null" && s !== "nil") {
         declared.add(s);
+      }
+      const tupleBind = s.match(/^[A-Za-z_][\w$]*::[A-Za-z_][\w$]*\s*\(([^)]*)\)$/);
+      if (tupleBind) {
+        for (const p of tupleBind[1].split(",")) {
+          const id = p.trim();
+          if (/^[A-Za-z_][\w$]*$/.test(id) && id !== "_") declared.add(id);
+        }
+      }
+      const structBind = s.match(/^[A-Za-z_][\w$]*::[A-Za-z_][\w$]*\s*\{([^}]*)\}$/);
+      if (structBind) {
+        for (const p of structBind[1].split(",")) {
+          const parts = p.split(":");
+          const id = (parts.length > 1 ? parts[1] : parts[0]).trim();
+          if (/^[A-Za-z_][\w$]*$/.test(id) && id !== "_") declared.add(id);
+        }
       }
     }
   }
@@ -2914,7 +3314,19 @@ function analyzeUndefinedVariables(text) {
     "ubah", "ganti", "tambah", "kurangi", "dengan", "hitung",
     "sama", "tidak", "lebih", "besar", "kecil", "kurang",
     "tulis", "ucapkan", "bilang", "tanya", "rentang",
+    // Pengurutan memori atomik, klausa rakitan, varian Hasil/Opsi (`profil inti` v3.0.0)
+    "santai", "ambil", "lepas", "ambil_lepas", "urut",
+    "keluaran", "rusak", "Ada", "Ok", "Galat", "Kosong",
   ]);
+  // Kumpulkan juga nama varian enum & bidang struktur agar tidak dianggap variabel tak terdeklarasi
+  const enumBodyRe = /\benum\s+[A-Za-z_][\w$]*\s*(?:<[^>]*>\s*)?\{([^}]*)\}/g;
+  let em;
+  while ((em = enumBodyRe.exec(stripped)) !== null) {
+    for (const seg of em[1].split(",")) {
+      const vm = seg.trim().match(/^([A-Za-z_][\w$]*)/);
+      if (vm) declared.add(vm[1]);
+    }
+  }
   const diagnostics = [];
   const rawLines = stripped.split(/\n/);
   let lineStartOffset = 0;
@@ -2922,16 +3334,24 @@ function analyzeUndefinedVariables(text) {
   for (let lineIdx = 0; lineIdx < rawLines.length; lineIdx++) {
     const rawLine = rawLines[lineIdx];
     const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    // Lewati baris atribut kompilasi `@tataletak(c)`, `@jika(arsitektur == "x86_64")`, dll.
+    if (/^\s*@[A-Za-z_][\w$]*/.test(line)) {
+      lineStartOffset += rawLine.length + 1;
+      continue;
+    }
     let m;
     wordRe.lastIndex = 0;
     while ((m = wordRe.exec(line)) !== null) {
       const word = m[0];
       const idx = m.index;
+      // Abaikan akhiran literal numerik (0xFFu32, 0b1010u8, 0o755, 24u32, 1e5)
+      if (idx > 0 && /[0-9]/.test(line[idx - 1])) continue;
       if (declared.has(word) || allowed.has(word)) continue;
       if (CLIENT_RUNTIME_GLOBALS.has(word) && inKlien(lineStartOffset + idx)) continue;
       const before = line.slice(0, idx).replace(/\s+$/, "");
-      if (before.endsWith(".")) continue;
-      if (/(?:buat|tetap|let|var|const|variabel|konstanta|reaktif|kekal|tugas|fn|fungsi|func|function|kelas|warisi|extends|komponen|modul|tampilan|setiap|tangkap|gunakan|paket)\s*$/.test(before)) continue;
+      if (before.endsWith(".") || before.endsWith("::") || before.endsWith("@")) continue;
+      if (/\bgeser\s*\(\s*[A-Za-z_][\w$]*\s*,\s*$/.test(before)) continue;
+      if (/(?:buat|tetap|statis|let|var|const|variabel|konstanta|reaktif|kekal|tugas|fn|fungsi|func|function|kelas|warisi|extends|komponen|modul|tampilan|struktur|gabungan|enum|setiap|tangkap|gunakan|paket)\s*$/.test(before)) continue;
       const after = line.slice(idx + word.length).replace(/^\s+/, "");
       if (after.startsWith(":")) continue;
       if (before.endsWith(":")) continue;
@@ -3233,6 +3653,7 @@ module.exports = {
   KEYWORDS_ID,
   KEYWORDS_ALIAS,
   TYPES,
+  ATTRIBUTES,
   BUILTINS,
   CONSTANTS,
   MODULES,

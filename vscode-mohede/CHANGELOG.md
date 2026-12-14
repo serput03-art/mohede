@@ -2,6 +2,19 @@
 
 Semua perubahan penting pada ekstensi resmi **Mohede for VS Code** (`.mhd`) dicatat di sini.
 
+## [3.0.0] — 2026-12-14 — Fondasi Sistem Operasi (Dual-Profile: `profil aplikasi` + Freestanding Bare-Metal `profil inti`)
+### Mesin Bahasa & Kompilator Bare-Metal (`profil inti`)
+- **Dual-Profile Architecture**: `profil aplikasi` (100% kompatibel mundur untuk fullstack web, SQLite, AI, GUI, Game 2D) + `profil inti` (kompilator sistem bare-metal freestanding tanpa libc, tanpa STL heap, tanpa GC, tanpa exception, tanpa RTTI, tanpa red-zone, dan tanpa SSE otomatis).
+- **Sistem Tipe & Konstruksi OS**: integer/float lebar tetap (`u8`..`u64`, `i8`..`i64`, `usize`, `isize`, `f32`, `f64`), `tak_kembali`, `Hasil<T, E>`, `Opsi<T>` / `T?`, pointer `*T`/`*tetap T`/`*volatil T`, array `[T; N]`, slice `&[T]`, `struktur` + bitfield (`hadir: u64 : 1`), `gabungan`, `enum` / *tagged union*, `bahaya`, `tunda` (LIFO), `rakitan`, `eksternal "C"` / `ekspor`, `statis`, `pindah`, dan atribut `@tataletak(c)`, `@padat`, `@sejajar(N)`, `@masuk`, `@panik`, `@bagian`, `@milik`, `@interupsi`, `@tanpa_prolog`, `@konvensi`, `@jika`.
+- **Analisis Statis Ketat (`mohede/inti_checker.py`, `E001`–`E012`) & Typed Systems IR (`mohede/ir.py`)**: pemeriksaan tipe deterministik, gerbang `bahaya`, inisialisasi pasti, anti *use-after-move* (`@milik`/`pindah`), pencegahan kebocoran referensi stack (`&lokal`), kelengkapan `cocokkan` pada `enum`, verifikasi waktu kompilasi `pastikan_kompilasi`/`ukuran`/`sejajar`/`geser`, serta keluaran `--dump-ir` dan `--laporan-stack`.
+- **Kompilator Freestanding Nyata (`mohede/inti_compiler.py`)**: `mohede build <file.mhd> --profil inti [--format objek|pustaka|biner|eksekusi|cpp] [--aman|--cepat|--kecil] [--skrip-tautan <ld>]` menghasilkan `.o` murni dengan `nm -u = 0`, `SSE/XMM = 0`, `RTTI/Exc = 0`, diverifikasi pada contoh kernel x86-64 (`examples/24_kernel_inti.mhd`), alokator/spinlock atomik (`examples/25_alokator_atomik.mhd`), dan FFI C ABI dua arah (`examples/26_ffi_c_driver.mhd`).
+- **Pengerasan `profil aplikasi` & CLI C++23 v3.0.0 (`bin/mohede.exe`)**: literal `0x`/`0b`/`0o` + akhiran tipe, operator bitwise & wrapping (`+%`, `-%`, `*%`), perbaikan kebocoran arena transpiler, hash map O(1) di native CLI, batas rekursi deterministik (`DepthGuard`), subperintah native `mohede bersih`, serta `mohede bench --sistem` (Mohede `profil inti` sejajar C `gcc -O3` & Rust `rustc -O`).
+
+### Ekstensi VS Code & LSP v3.0.0
+- **Mohede LSP (`mohede/lsp.py`)**: deteksi otomatis dokumen `profil inti` dengan publikasi diagnostik `[E001]`–`[E012]` real-time, plus completion, hover, dan signature help untuk seluruh tipe sistem, kata kunci kontekstual, atribut `@`, dan intrinsik freestanding.
+- **TextMate Grammar (`syntaxes/mohede.tmLanguage.json`)**: sorotan literal hex/bin/oct + akhiran tipe, tipe lebar tetap & `Hasil`/`Opsi`/`tak_kembali`, atribut `@nama`, kata kunci sistem kontekstual, intrinsik freestanding, serta operator bitwise, shift, wrapping (`+%`, `-%`, `*%`), `::`, dan `->`.
+- **IntelliSense, Diagnostics & Snippets (`languageData.js`, `extension.js`, `snippets/mohede.json`)**: trigger `@` untuk atribut, completion & hover sistem lengkap, nol *false positive* diagnostik pada seluruh contoh `profil inti` (`24_kernel_inti.mhd`, `25_alokator_atomik.mhd`, `26_ffi_c_driver.mhd`), dan 9 snippet sistem baru (`struktur`, `enum`, `bahaya`, `tunda`, `rakitan`, `eksternal`, `masukkernel`, `kunciputar`, `alokatordorong`).
+
 ## [2.6.0] — 2026-12-12
 
 - Tambah contoh HTML mandiri dan perbarui keterangan Lumbung 2 GiB.

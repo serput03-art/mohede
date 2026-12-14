@@ -71,13 +71,17 @@ class TestNativeCliDanJalanKode(unittest.TestCase):
 
         v = self._run_native("versi", "--tanpa-python")
         self.assertEqual(v.returncode, 0, v.stderr)
-        self.assertIn("Mohede 2.6.0", v.stdout)
+        self.assertIn("Mohede 3.0.0", v.stdout)
         self.assertIn("Native Standalone C++23", v.stdout)
 
         h = self._run_native("bantuan", "--tanpa-python")
         self.assertEqual(h.returncode, 0, h.stderr)
         self.assertIn("jalan.kode", h.stdout)
         self.assertIn("--tanpa-python", h.stdout)
+        self.assertIn("--profil inti", h.stdout)
+        self.assertIn("bersih", h.stdout)
+        self.assertIn("--sistem", h.stdout)
+        self.assertIn("[demo eksperimental]", h.stdout)
 
     # 2. Paritas byte-for-byte keempat contoh inti 100% tanpa Python
     def test_paritas_contoh_inti_tanpa_python(self):
@@ -634,6 +638,36 @@ coba {{
             r_nat = self._run_native("run", "--native", "--tanpa-python", str(p_simple), cwd=base)
             self.assertNotEqual(r_nat.returncode, 0, "--native dengan --tanpa-python harus ditolak bersih, bukan diam-diam diabaikan")
             self.assertIn("--tanpa-python", r_nat.stderr)
+
+    # 11. Mohede v3.0.0: bersih native (--tanpa-python) & routing --profil inti
+    def test_v3_bersih_native_dan_routing_profil_inti(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            # (a) bersih ketika .mohede_build belum ada -> 0 error, 100% tanpa Python
+            r_empty = self._run_native("bersih", "--tanpa-python", cwd=base)
+            self.assertEqual(r_empty.returncode, 0, r_empty.stderr)
+            self.assertIn("Tidak ada cache .mohede_build/", r_empty.stdout)
+
+            # (b) bersih menghapus .mohede_build beserta subdirektori di C++ native
+            cache_dir = base / ".mohede_build" / "sub"
+            cache_dir.mkdir(parents=True)
+            (cache_dir / "temp.o").write_bytes(b"X" * 4096)
+            (base / ".mohede_build" / "dummy.cpp").write_text("int main(){}\n", encoding="utf-8")
+            r_clean = self._run_native("bersih", "--tanpa-python", cwd=base)
+            self.assertEqual(r_clean.returncode, 0, r_clean.stderr)
+            self.assertFalse((base / ".mohede_build").exists())
+            self.assertIn("2 berkas dihapus", r_clean.stdout)
+
+        # (c) check --profil inti lewat bin/mohede.exe (auto-route ke mohede.py)
+        ex24 = ROOT / "examples" / "24_kernel_inti.mhd"
+        r_chk = self._run_native("check", str(ex24), "--profil", "inti")
+        self.assertEqual(r_chk.returncode, 0, r_chk.stdout + r_chk.stderr)
+        self.assertIn("profil inti", r_chk.stdout)
+
+        # (d) periksa --profil inti dengan --tanpa-python ditolak rapi
+        r_no_py = self._run_native("periksa", str(ex24), "--profil=inti", "--tanpa-python")
+        self.assertNotEqual(r_no_py.returncode, 0)
+        self.assertIn("--tanpa-python", r_no_py.stderr)
 
 
 if __name__ == "__main__":

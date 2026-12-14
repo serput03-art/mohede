@@ -328,7 +328,7 @@ class TestContoh07DanVersi(unittest.TestCase):
                 self.assertIn(needle, proc.stdout)
 
     def test_versi_201_sinkron(self):
-        self.assertTrue(__version__.startswith("2."))
+        self.assertTrue(__version__.startswith("3."))
         ext = ROOT / "vscode-mohede"
         pkg = json.loads((ext / "package.json").read_text(
             encoding="utf-8"))

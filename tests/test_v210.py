@@ -610,11 +610,11 @@ class TestBenchmarkContohDanEkstensiV210(unittest.TestCase):
         import shutil
         from mohede import __version__
 
-        self.assertEqual(__version__, "2.6.0")
+        self.assertEqual(__version__, "3.0.0")
         ext = ROOT / "vscode-mohede"
         pkg = json.loads((ext / "package.json").read_text(encoding="utf-8"))
-        self.assertEqual(pkg["version"], "2.6.0")
-        self.assertTrue((ext / "mohede-2.6.0.vsix").is_file())
+        self.assertEqual(pkg["version"], "3.0.0")
+        self.assertTrue((ext / "mohede-3.0.0.vsix").is_file())
 
         grammar = json.loads(
             (ext / "syntaxes" / "mohede.tmLanguage.json").read_text(encoding="utf-8"))
@@ -648,6 +648,72 @@ class TestBenchmarkContohDanEkstensiV210(unittest.TestCase):
                 capture_output=True, text=True, encoding="utf-8", timeout=30)
             self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
             self.assertIn("NODE_V210_OK", proc.stdout)
+
+    def test_lsp_v3_profil_inti_diagnostics_dan_completion(self):
+        import io
+        from mohede.lsp import LspServer
+
+        srv = LspServer(io.BytesIO(), io.BytesIO())
+        uri_bad = (ROOT / "_lsp_v3_bad_inti.mhd").as_uri()
+        bad_src = (
+            "struktur Kotak { nilai: u64 }\n"
+            "ekspor tugas baca_mentah(p: *u64): u64 {\n"
+            "    kembalikan *p\n"
+            "}\n"
+        )
+        diags = srv._diagnostics(bad_src, uri=uri_bad)
+        self.assertTrue(
+            any("[E003]" in d["message"] and d.get("code") == "E003" for d in diags),
+            f"LSP harus memancarkan diagnostik [E003] untuk deref di luar bahaya: {diags}",
+        )
+
+        # Kode profil inti valid (contoh 24) -> 0 diagnostik di LSP
+        ex24 = (ROOT / "examples" / "24_kernel_inti.mhd").read_text(encoding="utf-8")
+        ok_diags = srv._diagnostics(ex24, uri=(ROOT / "examples" / "24_kernel_inti.mhd").as_uri())
+        self.assertEqual(ok_diags, [], f"Contoh 24 seharusnya 0 diagnostik di LSP: {ok_diags}")
+
+        # Completion untuk struktur, u64, baca_volatil, dan @padat
+        uri_ok = (ROOT / "_lsp_v3_ok_inti.mhd").as_uri()
+        srv.documents[uri_ok] = "buat x: u64 = 0u64\n@padat\nbaca_volatil(p)\n"
+        comp_all = srv._completion({
+            "textDocument": {"uri": uri_ok},
+            "position": {"line": 0, "character": 0},
+        })
+        labels = {c["label"] for c in comp_all}
+        for sym in ("struktur", "gabungan", "enum", "bahaya", "tunda", "rakitan",
+                    "u64", "usize", "Hasil", "Opsi", "tak_kembali",
+                    "baca_volatil", "atomik_tambah", "@padat"):
+            self.assertIn(sym, labels, f"LSP completion kehilangan simbol v3: {sym}")
+
+        comp_attr = srv._completion({
+            "textDocument": {"uri": uri_ok},
+            "position": {"line": 1, "character": 1},
+        })
+        attr_labels = {c["label"] for c in comp_attr}
+        self.assertIn("@padat", attr_labels)
+        self.assertIn("@masuk", attr_labels)
+
+        # Hover pada tipe u64, atribut @padat, dan intrinsik baca_volatil
+        h_u64 = srv._hover({
+            "textDocument": {"uri": uri_ok},
+            "position": {"line": 0, "character": 9},
+        })
+        self.assertIsNotNone(h_u64)
+        self.assertIn("u64", h_u64["contents"]["value"])
+
+        h_attr = srv._hover({
+            "textDocument": {"uri": uri_ok},
+            "position": {"line": 1, "character": 2},
+        })
+        self.assertIsNotNone(h_attr)
+        self.assertIn("@padat", h_attr["contents"]["value"])
+
+        h_vol = srv._hover({
+            "textDocument": {"uri": uri_ok},
+            "position": {"line": 2, "character": 3},
+        })
+        self.assertIsNotNone(h_vol)
+        self.assertIn("baca_volatil", h_vol["contents"]["value"])
 
     def test_bench_cepat_unboxed_v210(self):
         proc = run_cli("bench", "--cepat")

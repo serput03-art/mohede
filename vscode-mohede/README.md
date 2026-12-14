@@ -11,9 +11,15 @@
 > **Mengapa Mohede?**
 > Terinspirasi dari **Bahasa Nias (*Tanö Niha*)**, kata ***"mohede"*** berarti **berbicara / bertutur / bersuara**. Bahasa pemrograman **Mohede** (`.mhd`) dirancang agar menulis logika program, server API, tampilan web interaktif, hingga game 2D terasa sealami bertutur dalam Bahasa Indonesia — ringan dipelajari, kuat untuk produksi, dan dapat dikompilasi ke binary native `.exe` (C++23).
 
-Dukungan resmi bahasa **Mohede** (`.mhd`) untuk Visual Studio Code **v2.6.0**.
+Dukungan resmi bahasa **Mohede** (`.mhd`) untuk Visual Studio Code **v3.0.0** — **Dual-Profile: `profil aplikasi` (Fullstack) + `profil inti` (Fondasi Sistem Operasi Bare-Metal Freestanding)**.
 
-Versi 2.6 mempercepat fungsi bulat murni dengan LTO. Ketik `lamanMandiri` untuk mencoba HTML native. Lumbung mendukung berkas hingga 2 GiB.
+- **Baru di v3.0.0 — Fondasi Sistem Operasi (`profil inti`) + Pengerasan Mesin Inti:**
+  - **Kompilator Bare-Metal Freestanding Nyata (`mohede build <file.mhd> --profil inti`)**: mengompilasi `.mhd` langsung ke objek `.o` murni (**0 simbol tak terpecahkan `nm -u`**, **0 instruksi SSE/XMM**, **0 red-zone**, **0 libc/STL/exception/RTTI**), pustaka statis `.a`, biner datar `.bin` via skrip linker `.ld`, maupun executable FFI C ABI!
+  - **Sistem Tipe & Konstruksi OS 100% Bahasa Indonesia**: tipe lebar tetap (`u8`..`u64`, `i8`..`i64`, `usize`, `isize`, `f32`, `f64`, `tak_kembali`, `Hasil<T, E>`, `Opsi<T>`/`T?`), `struktur` (termasuk bitfield `hadir: u64 : 1`), `gabungan`, `enum` / *tagged union*, pointer `*T` / `*tetap T` / `*volatil T`, array `[T; N]`, slice `&[T]`, `bahaya { ... }`, `tunda { ... }` (LIFO), `rakitan { ... }`, `eksternal "C"` / `ekspor`, `statis [tetap]`, `pindah`, serta atribut `@tataletak(c)`, `@padat`, `@sejajar(N)`, `@masuk`, `@panik`, `@bagian`, `@milik`, `@konvensi`, `@interupsi`, `@tanpa_prolog`, `@jika`.
+  - **Analisis Statis Sistem Ketat (`E001`–`E012`) & Typed IR di LSP**: `mohede lsp` otomatis mendeteksi dokumen `profil inti` dan menampilkan diagnostik `E001`–`E012` secara real-time (isolasi `bahaya`, *definite initialization*, *use-after-move* `@milik`/`pindah`, pencegahan kebocoran stack `&lokal`, kelengkapan `cocokkan`, `pastikan_kompilasi`), dilengkapi completion & hover untuk seluruh tipe sistem, atribut `@`, dan intrinsik freestanding (`ukuran`, `sejajar`, `geser`, `baca_volatil`, `tulis_volatil`, `atomik_*`, `salin_memori`, `port_baca_u8`, `cpu_henti`, dll.).
+  - **Pengerasan `profil aplikasi` & CLI Baru**: literal `0x`/`0b`/`0o` + akhiran tipe, operator bitwise & wrapping (`+%`, `-%`, `*%`), perbaikan kebocoran arena transpiler, hash map O(1) di CLI native, guard rekursi deterministik (`DepthGuard`), subperintah `mohede bersih` (native C++), dan `mohede bench --sistem` (Mohede `profil inti` vs C `gcc -O3` vs C++ `g++ -O3` vs Rust `rustc -O`).
+  - **9 Snippet Sistem Baru**: `struktur`, `enum`, `bahaya`, `tunda`, `rakitan`, `eksternal`, `masukkernel`, `kunciputar`, dan `alokatordorong`.
+- **v2.6.0** — Mempercepat fungsi bulat murni dengan LTO. Ketik `lamanMandiri` untuk mencoba HTML native. Lumbung mendukung berkas hingga 2 GiB.
 
 Ketik `transaksi`, `intiKernel`, `aplikasiMandiri`, `layananLokal` atau `dunia3d` untuk mencoba fitur 2.5. Lumbung menerima daftar operasi atomik dan pencarian awalan. Compiler mandiri mendukung dokumen HTML, klasifikasi teks lokal, dialog Windows, tugas asinkron terisolasi dan adegan bola OpenGL. Ketik `fisika3d` untuk menghitung posisi dan kecepatan setelah tumbukan dengan `Dunia3D.simulasikan`. `Layanan.sajikan` melayani GET dan HEAD di 127.0.0.1. Di Windows, gunakan `Jendela.buat` untuk formulir dan `Akal.tanyaAI` untuk respons terstruktur melalui HTTP lokal atau HTTPS. `mohede kernel` memerlukan NASM dan menghasilkan disket virtual i386.
 
@@ -155,7 +161,10 @@ jalan.kode examples\09_gaya_kertas_anak.mhd
 jalan.kode periksa utama.mhd --ketat       # cek tipe ketat mandiri (--tanpa-python)
 jalan.kode rapikan .                       # rapikan 4 spasi secara atomik
 jalan.kode build utama.mhd -o app.exe      # bangun .exe mandiri bebas Python & DLL
-jalan.kode versi                           # Mohede 2.6.0 (Native Standalone C++23)
+jalan.kode build utama.mhd --profil inti --format objek -o kernel.o   # kompilator bare-metal freestanding
+jalan.kode check utama.mhd --profil inti --dump-ir --laporan-stack    # analisis statis E001-E012 & IR
+jalan.kode bersih                          # bersihkan cache .mohede_build/ (100% native C++)
+jalan.kode versi                           # Mohede 3.0.0 (Native Standalone C++23)
 ```
 
 ### Perintah CLI (`mohede.py` / `mohede.bat`)
@@ -207,7 +216,7 @@ Logo resmi **Mohede | Spiral** menggunakan bentuk pita spiral dinamis yang melam
 
 ### Memasang paket `.vsix` ke VS Code lokal
 ```powershell
-code --install-extension mohede-2.6.0.vsix --force
+code --install-extension mohede-3.0.0.vsix --force
 code --list-extensions --show-versions
 ```
 Jika jendela VS Code sudah terbuka, jalankan **Developer: Reload Window** agar ikon `.mhd`, Grammar, IntelliSense, dan Snippets **Mohede** langsung aktif.
@@ -216,7 +225,7 @@ Jika jendela VS Code sudah terbuka, jalankan **Developer: Reload Window** agar i
 ```powershell
 cd vscode-mohede
 npx --yes @vscode/vsce package
-# -> menghasilkan mohede-2.6.0.vsix
+# -> menghasilkan mohede-3.0.0.vsix
 ```
 
 ### Publish ke VS Code Marketplace / OpenVSX
@@ -226,9 +235,9 @@ npx --yes @vscode/vsce package
    npx --yes @vscode/vsce login mohede
    npx --yes @vscode/vsce publish
    ```
-   Atau unggah langsung file **`mohede-2.6.0.vsix`** lewat tombol **`+ New extension`** di Marketplace Portal.
+   Atau unggah langsung file **`mohede-3.0.0.vsix`** lewat tombol **`+ New extension`** di Marketplace Portal.
 
 ---
 
-Bahasa & runtime: **Mohede v2.2.0** (*Terinspirasi dari Bahasa Nias — Tulis Kode Seperti Bertutur, Gaya Kertas Ramah Anak, Jalankan 40×+ Lebih Cepat dari Python*).
+Bahasa & runtime: **Mohede v3.0.0** (*Terinspirasi dari Bahasa Nias — Tulis Kode Seperti Bertutur, Dual-Profile Aplikasi Fullstack & Fondasi Sistem Operasi Bare-Metal Freestanding*).
 Ekstensi ini berlisensi MIT (lihat `LICENSE`).

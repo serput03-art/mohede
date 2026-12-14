@@ -1,8 +1,8 @@
 {
   "name": "mohede",
   "displayName": "Mohede",
-  "description": "Dukungan resmi bahasa pemrograman Mohede (.mhd) v2.6.0 di VS Code — terinspirasi Bahasa Nias (mohede = bertutur). Lumbung tanpa SQLite, Inti BIOS, nilai cadangan jikaKosong (??), Gaya Kertas ramah anak tanpa titik koma (`maka ... selesai`, `tulis`, `nama adalah ...`, `hitung ... sampai ...`, `sama dengan`/`lebih besar dari`) 100% kompatibel `{ ... }` & Native C++23, pemeriksa tipe statis gradual (`mohede check --ketat` + LSP), spesialisasi Native C++23 Unboxed (`int64_t`/`double`/`bool` -O3 -march=native -flto, ArenaMohede, latar+saluran bebas GIL), pattern matching `cocokkan`, OOP `kelas`/`warisi`/`induk` & multi-file `impor` native `.exe`, `JSON` & `Kripto.sha256` native, `asinkron`/`tunggu`, kontrak `syarat`/`jamin`, `izin`, `reaktif`/`kekal`, AI `Akal`, GUI `Jendela`, `mohede rapikan`, LSP server nyata, SQLite & Game 2D.",
-  "version": "2.6.0",
+  "description": "Dukungan resmi bahasa pemrograman Mohede (.mhd) v3.0.0 di VS Code — dual-profil (aplikasi fullstack + profil inti bare-metal OS freestanding). Terinspirasi Bahasa Nias (mohede = bertutur). Profil inti: tipe lebar tetap u8..u64/i8..i64/usize/f32/f64/Hasil/Opsi, struktur/gabungan/enum/bitfield, @tataletak(c)/@padat/@sejajar/@masuk/@panik/@bagian/@milik, blok bahaya/tunda/rakitan, FFI eksternal \"C\"/ekspor, analisis statis E001-E012 & Typed IR. Profil aplikasi: Gaya Kertas, Native C++23 -O3 -flto, Lumbung, OOP kelas, cocokkan, asinkron/tunggu, kontrak syarat/jamin, izin, reaktif/kekal, AI Akal, GUI Jendela, LSP server nyata, SQLite & Game 2D.",
+  "version": "3.0.0",
   "publisher": "mohede",
   "license": "MIT",
   "icon": "images/mohede-icon.png",
@@ -62,7 +62,13 @@
     "design-by-contract",
     "static typing",
     "pattern matching",
-    "unboxed"
+    "unboxed",
+    "systems",
+    "bare-metal",
+    "freestanding",
+    "osdev",
+    "kernel",
+    "ffi"
   ],
   "contributes": {
     "languages": [

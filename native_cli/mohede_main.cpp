@@ -1,5 +1,5 @@
 // =====================================================================
-// mohede_main.cpp — CLI Mandiri C++23 Mohede v2.6.0 (`bin/mohede.exe`)
+// mohede_main.cpp — CLI Mandiri C++23 Mohede v3.0.0 (`bin/mohede.exe`)
 // Dipanggil langsung atau lewat perintah terminal `jalan.kode`.
 // Nol ketergantungan Python untuk seluruh fitur inti & Gaya Kertas;
 // auto-fallback statis pra-eksekusi ke `mohede.py` khusus fitur
@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -18,6 +19,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -50,7 +52,69 @@ namespace {
 using namespace mohede;
 namespace fs = std::filesystem;
 
-constexpr const char* MOHEDE_VERSION = "2.6.0";
+constexpr const char* MOHEDE_VERSION = "3.0.0";
+
+bool has_profil_inti(const std::vector<std::string>& args) {
+    for (size_t i = 1; i < args.size(); ++i) {
+        if (args[i] == "--profil=inti" || args[i] == "--dump-ir" ||
+            args[i] == "--laporan-stack") {
+            return true;
+        }
+        if (args[i] == "--profil" && i + 1 < args.size() && args[i + 1] == "inti") {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::pair<uint64_t, uint64_t> dir_stats_bytes_files(const fs::path& root) {
+    std::error_code ec;
+    uint64_t totalBytes = 0;
+    uint64_t fileCount = 0;
+    if (fs::is_regular_file(root, ec)) {
+        uint64_t sz = fs::file_size(root, ec);
+        return {ec ? 0ULL : sz, 1ULL};
+    }
+    for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end;
+         it != end; it.increment(ec)) {
+        if (ec) { ec.clear(); continue; }
+        std::error_code fec;
+        if (it->is_regular_file(fec)) {
+            ++fileCount;
+            uint64_t sz = it->file_size(fec);
+            if (!fec) totalBytes += sz;
+        }
+    }
+    return {totalBytes, fileCount};
+}
+
+int run_bersih() {
+    std::error_code ec;
+    fs::path root = fs::current_path(ec) / ".mohede_build";
+    if (ec || !fs::exists(root, ec)) {
+        std::cout << "Tidak ada cache .mohede_build/ yang perlu dibersihkan.\n";
+        return 0;
+    }
+    auto [totalBytes, fileCount] = dir_stats_bytes_files(root);
+    fs::remove_all(root, ec);
+    if (fs::exists(root, ec)) {
+        auto [remBytes, remCount] = dir_stats_bytes_files(root);
+        uint64_t freedFiles = (fileCount >= remCount) ? (fileCount - remCount) : 0;
+        double freedMb = (totalBytes >= remBytes)
+            ? static_cast<double>(totalBytes - remBytes) / (1024.0 * 1024.0)
+            : 0.0;
+        std::cout << std::fixed << std::setprecision(2)
+                  << "Sebagian .mohede_build/ dibersihkan: " << freedFiles
+                  << " berkas dihapus (" << freedMb << " MB dibebaskan); "
+                  << remCount << " berkas masih terkunci.\n";
+        return 0;
+    }
+    double mb = static_cast<double>(totalBytes) / (1024.0 * 1024.0);
+    std::cout << std::fixed << std::setprecision(2)
+              << "Berhasil membersihkan .mohede_build/: " << fileCount
+              << " berkas dihapus (" << mb << " MB dibebaskan).\n";
+    return 0;
+}
 
 bool is_stdin_tty() {
 #ifdef _WIN32
@@ -164,23 +228,30 @@ int exec_python_fallback(const fs::path& exeDir,
 
 void print_help() {
     std::cout
-        << "Mohede " << MOHEDE_VERSION << " (Native Standalone C++23)\n"
-        << "Bahasa pemrograman Bahasa Indonesia alami — cepat, mandiri, & ramah pemula.\n\n"
+        << "Mohede " << MOHEDE_VERSION << " (Native Standalone C++23 — Dual-Profile: aplikasi & inti)\n"
+        << "Bahasa pemrograman Bahasa Indonesia alami — cepat, mandiri, & fondasi sistem operasi.\n\n"
         << "Penggunaan singkat:\n"
         << "  jalan.kode                      Jalankan proyek di folder ini (atau buka REPL)\n"
         << "  jalan.kode <file.mhd>           Jalankan berkas .mhd langsung tanpa Python\n"
         << "  jalan.kode run <file.mhd>       Jalankan berkas .mhd (alias: jalankan)\n"
         << "  jalan.kode periksa <file.mhd> [--ketat]\n"
-        << "                                  Periksa sintaks (dan tipe dengan --ketat) (alias: check)\n"
+        << "                                  Periksa sintaks / tipe ketat aplikasi (alias: check)\n"
+        << "  jalan.kode check <file.mhd> --profil inti [--dump-ir] [--laporan-stack]\n"
+        << "                                  Analisis statis sistem E001-E012 & Typed IR\n"
+        << "  jalan.kode build <file.mhd> [-o out.exe]\n"
+        << "                                  Kompilasi aplikasi .mhd menjadi .exe mandiri\n"
+        << "  jalan.kode build <file.mhd> --profil inti [--format objek|pustaka|biner|eksekusi|cpp]\n"
+        << "                                  Kompilator bare-metal freestanding OS (0 libc/SSE/red-zone)\n"
         << "  jalan.kode rapikan <path> [--cek]\n"
         << "                                  Rapikan indentasi 4 spasi secara atomik (alias: fmt)\n"
-        << "  jalan.kode kernel <file.mhd> -o sistem.img   Kernel i386 (NASM)\n"
-        << "  jalan.kode inti <file.mhd> -o demo.img   Buat sektor boot BIOS x86\n"
-        << "  jalan.kode build <file.mhd> [-o out.exe]\n"
-        << "                                  Kompilasi berkas .mhd menjadi .exe mandiri\n"
+        << "  jalan.kode bersih               Bersihkan cache build .mohede_build/ (alias: clean)\n"
         << "  jalan.kode repl                 Buka mode interaktif (REPL)\n"
-        << "  jalan.kode bench                Jalankan benchmark cepat mesin C++23\n"
+        << "  jalan.kode bench [--sistem|--lintas]\n"
+        << "                                  Benchmark cepat C++23 / sistem OS (--sistem) / lintas bahasa\n"
         << "  jalan.kode versi                Tampilkan versi Mohede (alias: version, --version)\n\n"
+        << "Target demo eksperimental lama:\n"
+        << "  jalan.kode kernel <file.mhd> -o sistem.img   [demo eksperimental] Kernel i386 (NASM)\n"
+        << "  jalan.kode inti <file.mhd> -o demo.img       [demo eksperimental] Sektor boot BIOS x86\n\n"
         << "Opsi global:\n"
         << "  --tanpa-python                  Nonaktifkan auto-fallback ke mohede.py (100% mandiri)\n\n"
         << "Perintah proyek lengkap (diteruskan otomatis ke mohede.py bila tersedia):\n"
@@ -534,7 +605,12 @@ int main(int argc, char** argv) {
     if (cmd == "repl") {
         return run_repl();
     }
+    if (cmd == "bersih" || cmd == "clean") {
+        return run_bersih();
+    }
     if (cmd == "bench") {
+        if (std::find(args.begin(), args.end(), "--sistem") != args.end())
+            return exec_python_fallback(exeDir, args, noPython, "benchmark sistem OS (--sistem)");
         if (std::find(args.begin(), args.end(), "--lintas") != args.end())
             return exec_python_fallback(exeDir, args, noPython, "benchmark lintas bahasa dengan Python");
         return run_bench();
@@ -566,10 +642,17 @@ int main(int argc, char** argv) {
         return run_file(u8path_mohede(file), exeDir, noPython, extra);
     }
     if (cmd == "check" || cmd == "periksa") {
+        if (has_profil_inti(args)) {
+            std::vector<std::string> pyArgs = args;
+            pyArgs[0] = "check";
+            return exec_python_fallback(exeDir, pyArgs, noPython, "pemeriksaan statis profil inti");
+        }
         std::string file;
         bool strict = false;
         for (size_t i = 1; i < args.size(); ++i) {
             if (args[i] == "--ketat" || args[i] == "--strict") strict = true;
+            else if (args[i] == "--profil" && i + 1 < args.size()) ++i;
+            else if (!args[i].empty() && args[i][0] == '-') continue;
             else if (file.empty()) file = args[i];
         }
         if (file.empty()) {
@@ -624,11 +707,16 @@ int main(int argc, char** argv) {
         return buat_inti(u8path_mohede(args[1]), u8path_mohede(args[3]));
     }
     if (cmd == "build") {
+        if (has_profil_inti(args)) {
+            return exec_python_fallback(exeDir, args, noPython, "kompilator freestanding profil inti");
+        }
         std::string file;
         std::optional<fs::path> outPath;
         for (size_t i = 1; i < args.size(); ++i) {
             if ((args[i] == "-o" || args[i] == "--output") && i + 1 < args.size()) {
                 outPath = u8path_mohede(args[++i]);
+            } else if (args[i] == "--profil" && i + 1 < args.size()) {
+                ++i;
             } else if (file.empty() && !args[i].empty() && args[i][0] != '-') {
                 file = args[i];
             }

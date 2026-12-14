@@ -8,14 +8,17 @@
     { "include": "#comments" },
     { "include": "#strings" },
     { "include": "#numbers" },
+    { "include": "#attributes" },
     { "include": "#function-declaration" },
     { "include": "#structure-declaration" },
     { "include": "#type-annotation" },
     { "include": "#method-call" },
     { "include": "#member-access" },
+    { "include": "#systems-types" },
     { "include": "#literal-keywords" },
     { "include": "#declaration-keywords" },
     { "include": "#control-keywords" },
+    { "include": "#systems-keywords" },
     { "include": "#import-keywords" },
     { "include": "#logic-keywords" },
     { "include": "#function-keyword" },
@@ -188,8 +191,28 @@
     "numbers": {
       "patterns": [
         {
+          "name": "constant.numeric.hex.mohede",
+          "match": "\\b0[xX][0-9a-fA-F][0-9a-fA-F_]*(?:u8|u16|u32|u64|i8|i16|i32|i64|usize|isize)?\\b"
+        },
+        {
+          "name": "constant.numeric.binary.mohede",
+          "match": "\\b0[bB][01][01_]*(?:u8|u16|u32|u64|i8|i16|i32|i64|usize|isize)?\\b"
+        },
+        {
+          "name": "constant.numeric.octal.mohede",
+          "match": "\\b0[oO][0-7][0-7_]*(?:u8|u16|u32|u64|i8|i16|i32|i64|usize|isize)?\\b"
+        },
+        {
           "name": "constant.numeric.mohede",
-          "match": "\\b\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?\\b"
+          "match": "\\b\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d[\\d_]*)?(?:u8|u16|u32|u64|i8|i16|i32|i64|usize|isize|f32|f64)?\\b"
+        }
+      ]
+    },
+    "attributes": {
+      "patterns": [
+        {
+          "name": "entity.other.attribute-name.mohede",
+          "match": "@[a-zA-Z_][a-zA-Z0-9_]*"
         }
       ]
     },
@@ -207,7 +230,7 @@
     "structure-declaration": {
       "patterns": [
         {
-          "match": "\\b(component|komponen|module|modul|kelas|class)\\s+([A-Za-z_][\\w$]*)",
+          "match": "\\b(component|komponen|module|modul|kelas|class|struktur|gabungan|enum)\\s+([A-Za-z_][\\w$]*)",
           "captures": {
             "1": { "name": "storage.type.class.mohede" },
             "2": { "name": "entity.name.type.class.mohede" }
@@ -225,11 +248,19 @@
     "type-annotation": {
       "patterns": [
         {
-          "match": "(:)(\\s*)(int|integer|bulat|float|pecahan|string|teks|str|bool|boolean|logika|list|array|daftar|map|dict|objek|number|angka|kosong|null|nil|tugas|fn|fungsi|function|any|semua)\\b",
+          "match": "(:)(\\s*)(int|integer|bulat|float|pecahan|string|teks|str|bool|boolean|logika|list|array|daftar|map|dict|objek|number|angka|kosong|null|nil|tugas|fn|fungsi|function|any|semua|u8|u16|u32|u64|i8|i16|i32|i64|usize|isize|f32|f64|tak_kembali|Hasil|Opsi)\\b",
           "captures": {
             "1": { "name": "punctuation.separator.type-annotation.mohede" },
             "3": { "name": "storage.type.mohede" }
           }
+        }
+      ]
+    },
+    "systems-types": {
+      "patterns": [
+        {
+          "name": "storage.type.primitive.mohede",
+          "match": "\\b(u8|u16|u32|u64|i8|i16|i32|i64|usize|isize|f32|f64|tak_kembali|Hasil|Opsi)\\b"
         }
       ]
     },
@@ -283,6 +314,14 @@
         }
       ]
     },
+    "systems-keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.systems.mohede",
+          "match": "\\b(struktur|gabungan|enum|bahaya|tunda|rakitan|eksternal|ekspor|statis|volatil|pindah|pastikan_kompilasi)\\b"
+        }
+      ]
+    },
     "import-keywords": {
       "patterns": [
         {
@@ -319,7 +358,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.mohede",
-          "match": "\\b(print|cetak|tampilkan|tulis|ucapkan|bilang|len|panjang|type|tip|tipe|str|teks|int|float|bool|input|masukan|tanya|range|rentang|abs|min|minimum|max|maksimum|sqrt|akar|floor|ceil|round|bulatkan|pow|pangkat|push|pop|keys|values|contains|upper|lower|trim|split|join|randint|acakInt|random|acak|assert|cekTabrakan|tabrakan|saluran|buatSaluran|channel|memoriMB|memoryMB|tanyaAI|askAI|status|efek|pilih|pilihSemua|dengar|ambilJSON|waktuZona|peta|map|saring|filter|lipat|reduce|paralelPeta|parallelMap|intiCPU|cpuCount|adalah|isinstance)\\s*(?=\\()"
+          "match": "\\b(print|cetak|tampilkan|tulis|ucapkan|bilang|len|panjang|type|tip|tipe|str|teks|int|float|bool|input|masukan|tanya|range|rentang|abs|min|minimum|max|maksimum|sqrt|akar|floor|ceil|round|bulatkan|pow|pangkat|push|pop|keys|values|contains|upper|lower|trim|split|join|randint|acakInt|random|acak|assert|cekTabrakan|tabrakan|saluran|buatSaluran|channel|memoriMB|memoryMB|tanyaAI|askAI|status|efek|pilih|pilihSemua|dengar|ambilJSON|waktuZona|peta|map|saring|filter|lipat|reduce|paralelPeta|parallelMap|intiCPU|cpuCount|adalah|isinstance|ukuran|sejajar|geser|pastikan_kompilasi|baca_volatil|tulis_volatil|atomik_muat|atomik_simpan|atomik_tukar|atomik_tambah|atomik_kurang|atomik_banding_tukar|pagar_memori|salin_memori|isi_memori|geser_memori|banding_memori|port_baca_u8|port_tulis_u8|port_baca_u16|port_tulis_u16|cpu_henti|cpu_jeda|interupsi_mati|interupsi_hidup|panik|buat_irisan)\\s*(?=\\()"
         },
         {
           "name": "support.function.builtin.mohede",
@@ -367,7 +406,7 @@
       "patterns": [
         {
           "name": "keyword.operator.mohede",
-          "match": "\\.\\.\\.|\\.\\.|\\*\\*|==|!=|<=|>=|&&|\\|\\||\\||\\+=|-=|\\*=|/=|%=|=>|\\+\\+|--|[-+*/%<>=!?]"
+          "match": "\\.\\.\\.|\\.\\.|<<=|>>=|\\+%|-%|\\*%|\\*\\*|==|!=|<=|>=|&&|\\|\\||<<|>>|::|->|&=|\\|=|\\^=|\\+=|-=|\\*=|/=|%=|=>|\\+\\+|--|[-+*/%<>=!?&|^~]"
         }
       ]
     },

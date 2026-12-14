@@ -781,5 +781,146 @@
       "jalankan ${1:sapa}$0"
     ],
     "description": "Tugas Gaya Kertas tanpa tanda kurung kurawal, dijalankan dengan `jalankan` (v2.2.0)"
+  },
+  "Struktur Sistem (@tataletak(c) / @padat)": {
+    "prefix": ["struktur", "struct", "padat"],
+    "body": [
+      "@${1|tataletak(c),padat,sejajar(4096)|}",
+      "struktur ${2:EntriPerangkat} {",
+      "\t${3:alamat}: ${4:u64},",
+      "\t${5:bendera}: ${6:u32},",
+      "}",
+      "pastikan_kompilasi(ukuran(${2:EntriPerangkat}) == ${7:12}, \"Ukuran ${2:EntriPerangkat} tidak sesuai ABI\")$0"
+    ],
+    "description": "Deklarasi struktur deterministik C-ABI / packed untuk `profil inti` (v3.0.0)"
+  },
+  "Enum Bertag Sistem (enum)": {
+    "prefix": ["enum", "enuminti"],
+    "body": [
+      "enum ${1:GalatSistem} {",
+      "\t${2:HabisMemori} = 1,",
+      "\t${3:TidakValid} = 2,",
+      "\t$0",
+      "}"
+    ],
+    "description": "Deklarasi enum / tagged union tanpa heap untuk `profil inti` (v3.0.0)"
+  },
+  "Blok Bahaya (bahaya)": {
+    "prefix": ["bahaya", "unsafe"],
+    "body": [
+      "bahaya {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Blok isolasi operasi mentah (pointer, MMIO volatil, rakitan, FFI C) pada `profil inti` (v3.0.0)"
+  },
+  "Tunda Pembersihan LIFO (tunda)": {
+    "prefix": ["tunda", "defer"],
+    "body": [
+      "tunda {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Eksekusi pembersihan otomatis urutan LIFO saat keluar scope (`defer`, v3.0.0)"
+  },
+  "Rakitan Sebaris (rakitan)": {
+    "prefix": ["rakitan", "asm"],
+    "body": [
+      "bahaya {",
+      "\trakitan {",
+      "\t\t\"${1:outb %0, %1}\"",
+      "\t\tmasukan(\"${2:a}\"(${3:nilai}), \"${4:Nd}\"(${5:port}))",
+      "\t\trusak(\"memory\")",
+      "\t}",
+      "}$0"
+    ],
+    "description": "Inline assembly terstruktur di dalam blok `bahaya` pada `profil inti` (v3.0.0)"
+  },
+  "FFI C Eksternal (eksternal \"C\")": {
+    "prefix": ["eksternal", "externc", "ffi"],
+    "body": [
+      "eksternal \"C\" {",
+      "\ttugas ${1:fw_baca_register}(${2:alamat}: ${3:u32}): ${4:u32}",
+      "\t$0",
+      "}"
+    ],
+    "description": "Impor simbol FFI C ABI langsung tanpa bindgen (`profil inti`, v3.0.0)"
+  },
+  "Titik Masuk Kernel Bare-Metal (@masuk / @panik)": {
+    "prefix": ["masukkernel", "kernelinti", "entryos"],
+    "body": [
+      "@panik",
+      "tugas tangani_panik(pesan: &tetap [u8]): tak_kembali {",
+      "\tselama benar {",
+      "\t\tbahaya {",
+      "\t\t\tinterupsi_mati()",
+      "\t\t\tcpu_henti()",
+      "\t\t}",
+      "\t}",
+      "}",
+      "",
+      "@masuk",
+      "tugas _start(): tak_kembali {",
+      "\tbahaya {",
+      "\t\tinterupsi_mati()",
+      "\t\tbuat vga: *volatil u16 = 0xB8000u64 sebagai *volatil u16",
+      "\t\ttulis_volatil(vga, 0x0F4Du16)",
+      "\t\t$0",
+      "\t}",
+      "\tselama benar {",
+      "\t\tbahaya { cpu_henti() }",
+      "\t}",
+      "}"
+    ],
+    "description": "Kerangka kernel bare-metal x86-64 freestanding (`mohede build --profil inti`, v3.0.0)"
+  },
+  "Kunci Putar Atomik (KunciPutar)": {
+    "prefix": ["kunciputar", "spinlock"],
+    "body": [
+      "struktur ${1:KunciPutar} {",
+      "\ttiket: u64,",
+      "\tdilayani: u64,",
+      "}",
+      "",
+      "ekspor tugas kunci_ambil(k: *${1:KunciPutar}): kosong {",
+      "\tbahaya {",
+      "\t\tbuat milikku: u64 = atomik_tambah(&(*k).tiket, 1u64, santai)",
+      "\t\tselama atomik_muat(&(*k).dilayani, ambil) != milikku {",
+      "\t\t\tcpu_jeda()",
+      "\t\t}",
+      "\t}",
+      "}",
+      "",
+      "ekspor tugas kunci_lepas(k: *${1:KunciPutar}): kosong {",
+      "\tbahaya {",
+      "\t\tbuat kini: u64 = atomik_muat(&(*k).dilayani, santai)",
+      "\t\tatomik_simpan(&(*k).dilayani, kini +% 1u64, lepas)",
+      "\t}",
+      "}$0"
+    ],
+    "description": "Ticket spinlock atomik bebas data-race dengan memory ordering eksplisit (`profil inti`, v3.0.0)"
+  },
+  "Alokator Dorong Bare-Metal (AlokatorDorong)": {
+    "prefix": ["alokatordorong", "bumpalloc"],
+    "body": [
+      "struktur ${1:AlokatorDorong} {",
+      "\tawal: usize,",
+      "\takhir: usize,",
+      "\tberikut: usize,",
+      "}",
+      "",
+      "ekspor tugas alokasi_dorong(a: *${1:AlokatorDorong}, ukuran_byte: usize, sejajar_byte: usize): *u8? {",
+      "\tbahaya {",
+      "\t\tbuat mask: usize = sejajar_byte -% 1usize",
+      "\t\tbuat sej: usize = ((*a).berikut +% mask) & (~mask)",
+      "\t\tjika sej > (*a).akhir || ukuran_byte > ((*a).akhir - sej) {",
+      "\t\t\tkembalikan Opsi::Kosong",
+      "\t\t}",
+      "\t\t(*a).berikut = sej +% ukuran_byte",
+      "\t\tkembalikan Opsi::Ada(sej sebagai *u8)",
+      "\t}",
+      "}$0"
+    ],
+    "description": "Bump allocator bare-metal zero-heap dengan penjajaran eksplisit (`profil inti`, v3.0.0)"
   }
 }

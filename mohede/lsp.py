@@ -18,6 +18,7 @@ from urllib.parse import unquote, urlparse
 
 from . import ast_nodes as ast
 from .errors import MohedeError
+from .inti_checker import check_inti_program
 from .lexer import KEYWORDS as LEXER_KEYWORDS, Lexer
 from .module_resolver import resolve_import_path
 from .parser import Parser
@@ -40,7 +41,200 @@ _CLIENT_RUNTIME_NAMES = frozenset({
 try:
     from . import __version__
 except Exception:  # pragma: no cover
-    __version__ = "2.0.1"
+    __version__ = "3.0.0"
+
+_SYSTEMS_FIXED_TYPES = frozenset({
+    "u8", "u16", "u32", "u64",
+    "i8", "i16", "i32", "i64",
+    "usize", "isize",
+    "f32", "f64",
+    "tak_kembali",
+})
+
+SYSTEMS_TYPES = {
+    "u8": ("Bilangan bulat tak bertanda 8-bit (0..255)",
+           "**`u8`** — Integer tak bertanda 8-bit (`uint8_t`, 1 byte, align 1)."),
+    "u16": ("Bilangan bulat tak bertanda 16-bit (0..65535)",
+            "**`u16`** — Integer tak bertanda 16-bit (`uint16_t`, 2 byte, align 2)."),
+    "u32": ("Bilangan bulat tak bertanda 32-bit",
+            "**`u32`** — Integer tak bertanda 32-bit (`uint32_t`, 4 byte, align 4)."),
+    "u64": ("Bilangan bulat tak bertanda 64-bit",
+            "**`u64`** — Integer tak bertanda 64-bit (`uint64_t`, 8 byte, align 8)."),
+    "i8": ("Bilangan bulat bertanda 8-bit (-128..127)",
+           "**`i8`** — Integer bertanda 8-bit (`int8_t`, 1 byte, align 1)."),
+    "i16": ("Bilangan bulat bertanda 16-bit (-32768..32767)",
+            "**`i16`** — Integer bertanda 16-bit (`int16_t`, 2 byte, align 2)."),
+    "i32": ("Bilangan bulat bertanda 32-bit",
+            "**`i32`** — Integer bertanda 32-bit (`int32_t`, 4 byte, align 4)."),
+    "i64": ("Bilangan bulat bertanda 64-bit",
+            "**`i64`** — Integer bertanda 64-bit (`int64_t`, 8 byte, align 8)."),
+    "usize": ("Integer tak bertanda selebar pointer arsitektur",
+              "**`usize`** — Integer indeks/alamat tak bertanda selebar pointer (`size_t`, 8 byte di x86-64)."),
+    "isize": ("Integer bertanda selebar pointer arsitektur",
+              "**`isize`** — Integer selisih alamat bertanda selebar pointer (`ptrdiff_t`, 8 byte di x86-64)."),
+    "f32": ("Bilangan titik mengambang IEEE 754 32-bit",
+            "**`f32`** — Float presisi tunggal IEEE 754 (`float`, 4 byte, align 4)."),
+    "f64": ("Bilangan titik mengambang IEEE 754 64-bit",
+            "**`f64`** — Float presisi ganda IEEE 754 (`double`, 8 byte, align 8)."),
+    "tak_kembali": ("Tipe never (!) untuk fungsi yang tidak pernah kembali",
+                    "**`tak_kembali`** — Menandai fungsi yang tidak pernah kembali (mis. `@masuk _start()`, `@panik`, loop henti CPU)."),
+    "Hasil": ("Tipe hasil tanpa exception: Hasil<T, E> (Ok / Galat)",
+              "**`Hasil<T, E>`** — Nilai kembalian terstruktur tanpa exception (`Hasil::Ok(v)` / `Hasil::Galat(e)`)."),
+    "Opsi": ("Tipe nilai opsional tanpa null: Opsi<T> atau T? (Ada / Kosong)",
+             "**`Opsi<T>`** (atau `T?`) — Nilai opsional aman (`Opsi::Ada(v)` / `Opsi::Kosong`)."),
+}
+
+SYSTEMS_KEYWORDS = {
+    "struktur": ("Deklarasi struktur data sistem (`profil inti`)",
+                 "**`struktur Nama { bidang: Tipe, ... }`** — Mendefinisikan tipe agregat bertata letak deterministik (mendukung `@tataletak(c)`, `@padat`, `@sejajar(N)`, dan bitfield `bidang: u64 : N`)."),
+    "gabungan": ("Deklarasi union memori bersama (`profil inti`)",
+                 "**`gabungan Nama { a: u64, b: [u8; 8] }`** — Union C-ABI dengan semua bidang berbagi offset 0 (akses di dalam `bahaya`)."),
+    "enum": ("Deklarasi enum / tagged union (`profil inti`)",
+             "**`enum Nama { VarianA = 1, VarianB(u32) }`** — Enum C-ABI maupun *tagged union* yang diperiksa kelengkapannya oleh `cocokkan` (`E007`)."),
+    "bahaya": ("Blok operasi tingkat rendah terkontrol (`profil inti`)",
+               "**`bahaya { ... }`** — Membatasi operasi mentah (dereferensi `*p`, cast int↔ptr, MMIO volatil, `rakitan`, FFI `eksternal \"C\"`, port I/O) agar teraudit eksplisit (`E003`)."),
+    "tunda": ("Eksekusi pembersihan LIFO saat keluar scope (`defer`)",
+              "**`tunda { ... }`** — Menjadwalkan kode pembersihan dieksekusi terbalik (LIFO) secara otomatis saat keluar dari blok/fungsi."),
+    "rakitan": ("Inline assembly terkontrol (`profil inti`)",
+                "**`rakitan { \"instruksi\" masukan(...) keluaran(...) rusak(...) }`** — Instruksi assembly GCC/Clang terstruktur di dalam blok `bahaya`."),
+    "eksternal": ("Deklarasi FFI C ABI (`eksternal \"C\" { ... }`)",
+                  "**`eksternal \"C\" { tugas nama(...): R }`** — Mengimpor simbol eksternal C ABI secara langsung tanpa alat *bindgen*."),
+    "ekspor": ("Ekspor simbol C ABI (`ekspor tugas`)",
+               "**`ekspor tugas nama(...): R`** — Mengekspor fungsi dengan linkage C (`extern \"C\"`) agar dapat dipanggil dari C, bootloader, atau assembly."),
+    "statis": ("Deklarasi penyimpanan statis global (`statis [tetap]`)",
+               "**`statis [tetap] NAMA: Tipe = nilai`** — Variabel atau konstanta dengan durasi hidup statis di seksi `.data`/`.rodata`/`.bss` atau `@bagian(...)`."),
+    "pindah": ("Pemindahan kepemilikan eksplisit (`@milik`)",
+               "**`pindah nilai`** — Memindahkan kepemilikan sumber daya `@milik`; penggunaan setelah pindah ditolak statis (`E005`)."),
+    "volatil": ("Kualifikasi pointer MMIO volatil (`*volatil T`)",
+                "**`volatil`** — Kualifikasi pointer register perangkat keras (`*volatil u16`, `*tetap volatil u32`) agar tidak dioptimasi hilang oleh compiler."),
+    "pastikan_kompilasi": ("Asersi waktu kompilasi (`static_assert`)",
+                           "**`pastikan_kompilasi(kondisi, \"pesan\")`** — Memverifikasi invarian tata letak/konstanta pada waktu kompilasi (`E008`)."),
+}
+
+SYSTEMS_ATTRIBUTES = {
+    "@tataletak": ("Atur tata letak ABI (`@tataletak(c)`)",
+                   "**`@tataletak(c)`** — Menetapkan tata letak memori kompatibel C ABI pada `struktur`, `gabungan`, atau `enum`."),
+    "@padat": ("Struktur tanpa padding (`__attribute__((packed))`)",
+               "**`@padat`** — Menghapus padding antar bidang untuk header perangkat keras (GDT, IDT, Multiboot2, deskriptor DMA)."),
+    "@sejajar": ("Penjajaran memori eksplisit (`@sejajar(4096)`)",
+                 "**`@sejajar(N)`** — Memaksa alignment `N` byte (pangkat 2) pada struktur/statis/lokal (mis. 4096 byte untuk tabel halaman)."),
+    "@masuk": ("Titik masuk bare-metal kernel (`_start`)",
+               "**`@masuk`** — Menandai titik masuk bare-metal dengan simbol C tak ter-mangle (`tak_kembali`)."),
+    "@ekspor": ("Ekspor simbol C ABI untuk fungsi/statis",
+                "**`@ekspor`** — Mengekspor simbol dengan nama aslinya (linkage C) di berkas objek `.o`."),
+    "@panik": ("Penangan panik freestanding (`@panik`)",
+               "**`@panik`** — Menandai handler panik bare-metal (`tugas tangani_panik(pesan: &tetap [u8]): tak_kembali`)."),
+    "@bagian": ("Penempatan seksi linker (`@bagian(\".multiboot2\")`)",
+                "**`@bagian(\"nama_seksi\")`** — Menempatkan fungsi atau data statis ke seksi ELF/COFF tertentu untuk skrip linker `.ld`."),
+    "@milik": ("Tipe kepemilikan tunggal (move-only, anti use-after-move)",
+               "**`@milik`** — Menandai `struktur` sebagai sumber daya *move-only*; pembacaan setelah `pindah` ditolak pada waktu kompilasi (`E005`)."),
+    "@interupsi": ("Handler interupsi perangkat keras",
+                   "**`@interupsi`** — Menandai fungsi sebagai Interrupt Service Routine (ISR)."),
+    "@tanpa_prolog": ("Fungsi naked tanpa prolog/epilog stack",
+                      "**`@tanpa_prolog`** — Menghilangkan prolog/epilog compiler (`__attribute__((naked))`) untuk stub assembly bare-metal."),
+    "@konvensi": ("Konvensi pemanggilan ABI (`@konvensi(\"sysv\"|\"win64\"|\"c\"|\"uefi\")`)",
+                  "**`@konvensi(\"abi\")`** — Menetapkan ABI pemanggilan fungsi (`c`, `sysv`, `win64`, `uefi`, `stdcall`, `fastcall`)."),
+    "@jika": ("Kompilasi kondisional target (`@jika(...)`)",
+              "**`@jika(kondisi)`** — Kompilasi kondisional berbasis arsitektur/target pada deklarasi sistem."),
+}
+
+SYSTEMS_INTRINSICS = {
+    "ukuran": ("ukuran(Tipe)", "Ukuran tipe dalam byte (waktu kompilasi)",
+               "Mengembalikan ukuran tepat tipe `T` dalam byte (`usize`) yang dievaluasi saat kompilasi sesuai layout engine ABI."),
+    "sejajar": ("sejajar(Tipe)", "Penjajaran tipe dalam byte (waktu kompilasi)",
+                "Mengembalikan kebutuhan alignment tipe `T` dalam byte (`usize`) pada waktu kompilasi."),
+    "geser": ("geser(Struktur, bidang)", "Offset byte bidang struktur (waktu kompilasi)",
+              "Mengembalikan offset byte bidang dalam `Struktur` (`offsetof`) pada waktu kompilasi."),
+    "pastikan_kompilasi": ("pastikan_kompilasi(kondisi, pesan?)", "Asersi waktu kompilasi (`E008`)",
+                           "Menghentikan kompilasi dengan kode `E008` bila ekspresi konstan `kondisi` bernilai `salah`."),
+    "baca_volatil": ("baca_volatil(ptr)", "Baca MMIO volatil (wajib `bahaya`)",
+                     "Membaca nilai dari alamat `*volatil T` atau `*tetap volatil T` tanpa dioptimasi hilang oleh compiler."),
+    "tulis_volatil": ("tulis_volatil(ptr, nilai)", "Tulis MMIO volatil (wajib `bahaya`)",
+                      "Menulis `nilai` ke alamat `*volatil T` (mis. buffer VGA `0xB8000` atau register MMIO)."),
+    "atomik_muat": ("atomik_muat(ptr, urutan)", "Muat atomik bebas data-race",
+                    "Memuat nilai secara atomik dengan urutan memori: `santai`, `ambil`, `urut`."),
+    "atomik_simpan": ("atomik_simpan(ptr, nilai, urutan)", "Simpan atomik bebas data-race",
+                      "Menyimpan nilai secara atomik dengan urutan memori: `santai`, `lepas`, `urut`."),
+    "atomik_tukar": ("atomik_tukar(ptr, nilai, urutan)", "Tukar atomik (atomic exchange)",
+                     "Menukar isi alamat secara atomik dan mengembalikan nilai sebelumnya."),
+    "atomik_tambah": ("atomik_tambah(ptr, delta, urutan)", "Fetch-and-add atomik",
+                      "Menambahkan `delta` secara atomik dan mengembalikan nilai lama (ideal untuk ticket spinlock)."),
+    "atomik_kurang": ("atomik_kurang(ptr, delta, urutan)", "Fetch-and-sub atomik",
+                      "Mengurangi `delta` secara atomik dan mengembalikan nilai lama."),
+    "atomik_banding_tukar": ("atomik_banding_tukar(ptr, harap, baru, urutan)", "Compare-and-swap (CAS) atomik",
+                             "Membandingkan `*ptr` dengan `harap` dan menukarnya dengan `baru` secara atomik; mengembalikan `logika`."),
+    "pagar_memori": ("pagar_memori(urutan)", "Memory fence / barrier CPU",
+                     "Memasang pagar pengurutan memori (`santai`, `ambil`, `lepas`, `ambil_lepas`, `urut`)."),
+    "salin_memori": ("salin_memori(tujuan, sumber, jumlah)", "Salin byte freestanding (`memcpy`)",
+                     "Menyalin `jumlah` byte non-tumpang-tindih secara freestanding tanpa libc (wajib `bahaya`)."),
+    "isi_memori": ("isi_memori(tujuan, nilai_u8, jumlah)", "Isi memori freestanding (`memset`)",
+                   "Mengisi `jumlah` byte memori dengan nilai `u8` secara freestanding tanpa libc (wajib `bahaya`)."),
+    "geser_memori": ("geser_memori(tujuan, sumber, jumlah)", "Geser memori aman overlap (`memmove`)",
+                     "Menyalin `jumlah` byte memori yang boleh tumpang-tindih tanpa libc (wajib `bahaya`)."),
+    "banding_memori": ("banding_memori(a, b, jumlah)", "Bandingkan byte freestanding (`memcmp`)",
+                       "Membandingkan `jumlah` byte dari dua pointer dan mengembalikan `i32` (`<0`, `0`, `>0`, wajib `bahaya`)."),
+    "port_baca_u8": ("port_baca_u8(port)", "Baca 1 byte dari port I/O x86 (`inb`, wajib `bahaya`)",
+                     "Membaca `u8` dari port I/O perangkat keras x86/x86-64."),
+    "port_tulis_u8": ("port_tulis_u8(port, nilai)", "Tulis 1 byte ke port I/O x86 (`outb`, wajib `bahaya`)",
+                      "Menulis `u8` ke port I/O perangkat keras x86/x86-64."),
+    "port_baca_u16": ("port_baca_u16(port)", "Baca 16-bit dari port I/O x86 (`inw`, wajib `bahaya`)",
+                      "Membaca `u16` dari port I/O perangkat keras x86/x86-64."),
+    "port_tulis_u16": ("port_tulis_u16(port, nilai)", "Tulis 16-bit ke port I/O x86 (`outw`, wajib `bahaya`)",
+                       "Menulis `u16` ke port I/O perangkat keras x86/x86-64."),
+    "cpu_henti": ("cpu_henti()", "Hentikan CPU hingga interupsi berikutnya (`hlt`, wajib `bahaya`)",
+                  "Menjalankan instruksi `hlt` (x86-64) atau `wfi` (ARM64)."),
+    "cpu_jeda": ("cpu_jeda()", "Petunjuk spin-wait CPU (`pause`, wajib `bahaya`)",
+                 "Menjalankan instruksi `pause` untuk efisiensi daya dan pipeline pada spinlock."),
+    "interupsi_mati": ("interupsi_mati()", "Nonaktifkan interupsi maskable (`cli`, wajib `bahaya`)",
+                       "Mematikan interupsi CPU saat seksi kritis kernel."),
+    "interupsi_hidup": ("interupsi_hidup()", "Aktifkan interupsi maskable (`sti`, wajib `bahaya`)",
+                        "Mengaktifkan kembali interupsi CPU."),
+    "panik": ("panik(pesan)", "Picu handler `@panik` (`tak_kembali`)",
+              "Menghentikan eksekusi secara terkontrol dengan memanggil handler `@panik` freestanding."),
+    "buat_irisan": ("buat_irisan(ptr, panjang)", "Bentuk irisan `&[T]` dari pointer + panjang (wajib `bahaya`)",
+                    "Membuat slice non-owning `&[T]` dari pointer mentah dan panjang elemen eksplisit."),
+}
+
+
+def _uses_profil_inti(program):
+    """Deteksi apakah dokumen memakai konstruksi sistem `profil inti` v3.0.0."""
+    found = [False]
+    inti_nodes = (
+        ast.StructDecl, ast.UnionDecl, ast.EnumDecl, ast.ExternDecl,
+        ast.StaticDecl, ast.UnsafeBlock, ast.DeferStmt, ast.InlineAsmStmt,
+        ast.CompileAssertStmt, ast.CastExpr, ast.AddrOfExpr, ast.DerefExpr,
+        ast.MoveExpr, ast.StructInitExpr, ast.EnumVariantExpr,
+        ast.ArrayRepeatExpr, ast.SliceExpr, ast.Attribute,
+        ast.TypePointer, ast.TypeArray, ast.TypeSlice,
+        ast.TypeOptional, ast.TypeFn,
+    )
+
+    def visit(node):
+        if found[0]:
+            return
+        if isinstance(node, inti_nodes):
+            found[0] = True
+            return
+        if isinstance(node, ast.TypePrimitive) and node.name in _SYSTEMS_FIXED_TYPES:
+            found[0] = True
+            return
+        if isinstance(node, ast.TypeNamed) and node.name in ("Hasil", "Opsi"):
+            found[0] = True
+            return
+        if isinstance(node, ast.FnDecl) and (
+                getattr(node, "is_export", False)
+                or getattr(node, "attrs", None)
+                or getattr(node, "return_type", None) in _SYSTEMS_FIXED_TYPES):
+            found[0] = True
+            return
+        if isinstance(node, ast.LetDecl) and (
+                getattr(node, "attrs", None)
+                or getattr(node, "type_name", None) in _SYSTEMS_FIXED_TYPES):
+            found[0] = True
+            return
+
+    _walk(program, visit)
+    return found[0]
 
 
 def _uri_to_path(uri):
@@ -266,7 +460,9 @@ def _declared_and_usages(program):
         if isinstance(node, ast.Node):
             if isinstance(node, (ast.LetDecl, ast.FnDecl, ast.ClassDecl,
                                  ast.ViewDecl, ast.ComponentDecl,
-                                 ast.ModuleDecl)):
+                                 ast.ModuleDecl, ast.StructDecl,
+                                 ast.UnionDecl, ast.EnumDecl,
+                                 ast.StaticDecl, ast.ExternFnSig)):
                 declared.setdefault(node.name, node)
             if isinstance(node, (ast.ForInStmt, ast.ForRangeStmt)):
                 declared.setdefault(node.var_name, node)
@@ -275,11 +471,20 @@ def _declared_and_usages(program):
             if isinstance(node, ast.ImportStmt):
                 alias = node.alias or Path(node.path).stem
                 declared.setdefault(alias, node)
-            if isinstance(node, (ast.FnDecl, ast.Lambda, ast.ViewDecl)):
+            if isinstance(node, (ast.FnDecl, ast.Lambda, ast.ViewDecl,
+                                 ast.ExternFnSig)):
                 for pname, _default in getattr(node, "params", []):
                     declared.setdefault(pname, node)
-            if isinstance(node, ast.MatchPattern) and node.kind == "bind":
-                declared.setdefault(node.value, node)
+            if isinstance(node, ast.MatchPattern):
+                if node.kind == "bind" and node.value:
+                    declared.setdefault(node.value, node)
+                for b in getattr(node, "bindings", ()) or ():
+                    if isinstance(b, str) and b and b != "_":
+                        declared.setdefault(b, node)
+                if isinstance(node.value, dict):
+                    for bv in node.value.values():
+                        if isinstance(bv, str) and bv and bv != "_":
+                            declared.setdefault(bv, node)
             if isinstance(node, ast.Var):
                 if not (in_client and node.name in _CLIENT_RUNTIME_NAMES):
                     usages.append(node)
@@ -388,7 +593,7 @@ class LspServer:
                 "capabilities": {
                     "textDocumentSync": 1,
                     "completionProvider": {
-                        "triggerCharacters": [".", ":", " "]},
+                        "triggerCharacters": [".", ":", " ", "@"]},
                     "hoverProvider": True,
                     "definitionProvider": True,
                     "renameProvider": True,
@@ -480,6 +685,38 @@ class LspServer:
             }]
         except Exception:
             return []
+        if _uses_profil_inti(program):
+            src_path = _uri_to_path(uri) if uri else None
+            fname = str(src_path) if (src_path is not None and str(src_path).strip()) else "<lsp>"
+            try:
+                inti_diags, _ir_mod = check_inti_program(
+                    program, filename=fname, source=text)
+            except Exception:
+                inti_diags = []
+            lines = text.splitlines()
+            out = []
+            for d in inti_diags:
+                line = max(d.line - 1, 0)
+                col = max(d.col - 1, 0)
+                span = 1
+                if 0 <= line < len(lines) and col < len(lines[line]):
+                    m_tok = re.match(r"[A-Za-z_][\w$]*|[^\s]+", lines[line][col:])
+                    if m_tok:
+                        span = max(len(m_tok.group(0)), 1)
+                msg = f"[{d.code}] {d.message}"
+                if d.hint:
+                    msg += f" — Saran: {d.hint}"
+                out.append({
+                    "range": {
+                        "start": {"line": line, "character": col},
+                        "end": {"line": line, "character": col + span},
+                    },
+                    "severity": d.severity,
+                    "code": d.code,
+                    "source": "Mohede Inti LSP",
+                    "message": msg,
+                })
+            return out
         declared, usages = _declared_and_usages(program)
         allowed = set(declared) | _builtin_names() | {
             "ini", "induk", "hasil"}
@@ -568,10 +805,60 @@ class LspServer:
                     "label": name, "kind": 2,
                     "detail": f"Anggota {receiver}"})
             return items
+        attr_match = re.search(r"@[A-Za-z_]*$", prefix)
+        if attr_match:
+            for attr_name, (detail, doc) in SYSTEMS_ATTRIBUTES.items():
+                items.append({
+                    "label": attr_name, "kind": 14,
+                    "detail": detail,
+                    "documentation": {"kind": "markdown", "value": doc},
+                })
+            return items
+        seen = set()
         for kw in KEYWORDS:
+            seen.add(kw)
             items.append({"label": kw, "kind": 14,
                           "detail": "Kata kunci Mohede"})
+        for kw, (detail, doc) in SYSTEMS_KEYWORDS.items():
+            if kw in seen:
+                continue
+            seen.add(kw)
+            items.append({
+                "label": kw, "kind": 14,
+                "detail": detail,
+                "documentation": {"kind": "markdown", "value": doc},
+            })
+        for tname, (detail, doc) in SYSTEMS_TYPES.items():
+            if tname in seen:
+                continue
+            seen.add(tname)
+            items.append({
+                "label": tname, "kind": 25,
+                "detail": detail,
+                "documentation": {"kind": "markdown", "value": doc},
+            })
+        for attr_name, (detail, doc) in SYSTEMS_ATTRIBUTES.items():
+            if attr_name in seen:
+                continue
+            seen.add(attr_name)
+            items.append({
+                "label": attr_name, "kind": 14,
+                "detail": detail,
+                "documentation": {"kind": "markdown", "value": doc},
+            })
+        for iname, (sig, detail, doc) in SYSTEMS_INTRINSICS.items():
+            if iname in seen:
+                continue
+            seen.add(iname)
+            items.append({
+                "label": iname, "kind": 3,
+                "detail": f"{sig} — {detail}",
+                "documentation": {"kind": "markdown", "value": doc},
+            })
         for name in sorted(_builtin_names()):
+            if name in seen:
+                continue
+            seen.add(name)
             if name in MODULE_MEMBERS:
                 items.append({"label": name, "kind": 9,
                               "detail": "Modul bawaan"})
@@ -582,6 +869,9 @@ class LspServer:
         try:
             declared, _usages = _declared_and_usages(self._parse(text))
             for name in sorted(declared):
+                if name in seen:
+                    continue
+                seen.add(name)
                 items.append({"label": name, "kind": 6,
                               "detail": "Simbol lokal"})
         except Exception:
@@ -597,6 +887,14 @@ class LspServer:
             text, position)
         if not word:
             return None
+        if start > 0 and line[start - 1] == "@":
+            attr_key = f"@{word}"
+            if attr_key in SYSTEMS_ATTRIBUTES:
+                detail, doc = SYSTEMS_ATTRIBUTES[attr_key]
+                return {"contents": {
+                    "kind": "markdown",
+                    "value": f"```mohede\n{attr_key}\n```\n\n**{detail}**\n\n{doc}",
+                }}
         receiver = None
         dot_match = re.search(r"([A-Za-z_][\w$]*)\.\s*$",
                               line[:start])
@@ -616,9 +914,16 @@ class LspServer:
         elif word in BUILTIN_SIGS:
             value = (f"```mohede\n{BUILTIN_SIGS[word]}\n```\n\n"
                      f"Fungsi bawaan Mohede.")
+        elif word in SYSTEMS_INTRINSICS:
+            sig, detail, doc = SYSTEMS_INTRINSICS[word]
+            value = (f"```mohede\n{sig}\n```\n\n"
+                     f"**{detail}**\n\n{doc}")
         elif word in MODULE_MEMBERS:
             value = (f"**{word}** — modul bawaan Mohede "
                      f"({len(MODULE_MEMBERS[word])} anggota).")
+        elif word in SYSTEMS_TYPES:
+            detail, doc = SYSTEMS_TYPES[word]
+            value = f"**`{word}`** — {detail}\n\n{doc}"
         else:
             try:
                 program = self._parse(text)
@@ -628,7 +933,10 @@ class LspServer:
                 decls = []
 
                 def collect(node):
-                    if isinstance(node, (ast.FnDecl, ast.Lambda)) \
+                    if isinstance(node, (ast.FnDecl, ast.Lambda,
+                                         ast.StructDecl, ast.UnionDecl,
+                                         ast.EnumDecl, ast.StaticDecl,
+                                         ast.ExternFnSig)) \
                             and getattr(node, "name", None) == word:
                         decls.append(node)
                     if isinstance(node, ast.LetDecl) \
@@ -638,14 +946,49 @@ class LspServer:
                 if decls:
                     node = decls[0]
                     if isinstance(node, ast.LetDecl):
-                        tipe = node.type_name or "otomatis"
+                        tipe = (ast.type_expr_to_str(node.type_expr)
+                                if getattr(node, "type_expr", None)
+                                else (node.type_name or "otomatis"))
                         value = (f"**{word}** — variabel "
-                                 f"(tipe: {tipe}, baris {node.line})")
+                                 f"(tipe: `{tipe}`, baris {node.line})")
+                    elif isinstance(node, ast.StaticDecl):
+                        tipe = ast.type_expr_to_str(node.type_expr) or "otomatis"
+                        kind_s = "statis tetap" if node.is_const else "statis"
+                        value = (f"```mohede\n{kind_s} {word}: {tipe}\n```\n\n"
+                                 f"Deklarasi statis `profil inti` (baris {node.line}).")
+                    elif isinstance(node, ast.StructDecl):
+                        fields_s = ", ".join(
+                            f"{f.name}: {ast.type_expr_to_str(f.type_expr)}"
+                            for f in node.fields[:8]
+                        )
+                        value = (f"```mohede\nstruktur {word} {{ {fields_s} }}\n```\n\n"
+                                 f"Struktur sistem (`{len(node.fields)}` bidang, baris {node.line}).")
+                    elif isinstance(node, ast.UnionDecl):
+                        fields_s = ", ".join(
+                            f"{f.name}: {ast.type_expr_to_str(f.type_expr)}"
+                            for f in node.fields[:8]
+                        )
+                        value = (f"```mohede\ngabungan {word} {{ {fields_s} }}\n```\n\n"
+                                 f"Gabungan (union) sistem (baris {node.line}).")
+                    elif isinstance(node, ast.EnumDecl):
+                        vars_s = ", ".join(v.name for v in node.variants[:8])
+                        value = (f"```mohede\nenum {word} {{ {vars_s} }}\n```\n\n"
+                                 f"Enum sistem (`{len(node.variants)}` varian, baris {node.line}).")
+                    elif isinstance(node, ast.ExternFnSig):
+                        params_text = ", ".join(
+                            f"{p}: {ast.type_expr_to_str(node.param_types.get(p))}"
+                            if node.param_types.get(p) else p
+                            for p, _d in node.params
+                        )
+                        ret_s = f": {ast.type_expr_to_str(node.return_type)}" if node.return_type else ""
+                        value = (f"```mohede\neksternal \"C\" tugas {word}({params_text}){ret_s}\n```\n\n"
+                                 f"Fungsi eksternal FFI C ABI (baris {node.line}).")
                     else:
                         params_text = ", ".join(
                             p for p, _d in node.params)
                         prefix = "asinkron " \
-                            if getattr(node, "is_async", False) else ""
+                            if getattr(node, "is_async", False) else (
+                                "ekspor " if getattr(node, "is_export", False) else "")
                         value = (f"```mohede\n"
                                  f"{prefix}tugas {word}({params_text})\n```")
                         notes = []
@@ -664,6 +1007,9 @@ class LspServer:
                         if notes:
                             value += "\n\n**Kontrak:**\n" \
                                 + "\n".join(notes)
+            if value is None and word in SYSTEMS_KEYWORDS:
+                detail, doc = SYSTEMS_KEYWORDS[word]
+                value = f"**`{word}`** — {detail}\n\n{doc}"
         if value is None:
             return None
         return {"contents": {"kind": "markdown", "value": value}}
@@ -709,7 +1055,9 @@ class LspServer:
             if getattr(node, "name", None) == word and isinstance(
                     node, (ast.LetDecl, ast.FnDecl, ast.ClassDecl,
                            ast.ViewDecl, ast.ComponentDecl,
-                           ast.ModuleDecl)):
+                           ast.ModuleDecl, ast.StructDecl,
+                           ast.UnionDecl, ast.EnumDecl,
+                           ast.StaticDecl, ast.ExternFnSig)):
                 found.append(node)
             if isinstance(node, (ast.ForInStmt, ast.ForRangeStmt)) \
                     and node.var_name == word:
@@ -891,7 +1239,9 @@ class LspServer:
                 elif getattr(node, "name", None) == word and isinstance(
                         node, (ast.LetDecl, ast.FnDecl, ast.ClassDecl,
                                ast.ViewDecl, ast.ComponentDecl,
-                               ast.ModuleDecl)):
+                               ast.ModuleDecl, ast.StructDecl,
+                               ast.UnionDecl, ast.EnumDecl,
+                               ast.StaticDecl, ast.ExternFnSig)):
                     loc = self._decl_location(
                         _uri_to_path(uri), node,
                         text_override=text, uri_override=uri)
@@ -972,6 +1322,9 @@ class LspServer:
         name = name_match.group(1)
         sig = BUILTIN_SIGS.get(name)
         doc_text = f"Fungsi bawaan `{name}`."
+        if sig is None and name in SYSTEMS_INTRINSICS:
+            sig, detail, idoc = SYSTEMS_INTRINSICS[name]
+            doc_text = f"**{detail}**\n\n{idoc}"
         if sig is None:
             try:
                 program = self._parse(text)
@@ -1088,7 +1441,9 @@ class LspServer:
         def collect(node):
             if isinstance(node, (ast.FnDecl, ast.LetDecl, ast.ClassDecl,
                                  ast.ViewDecl, ast.ComponentDecl,
-                                 ast.ModuleDecl)):
+                                 ast.ModuleDecl, ast.StructDecl,
+                                 ast.UnionDecl, ast.EnumDecl,
+                                 ast.StaticDecl, ast.ExternFnSig)):
                 if node.name not in names:
                     names.append(node.name)
         _walk(program, collect)

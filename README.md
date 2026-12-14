@@ -12,24 +12,21 @@
 > **berbicara / bertutur / bersuara** — mencerminkan filosofi bahasa pemrograman
 > yang mengalir sealami bertutur dalam Bahasa Indonesia.
 
-**Mohede 2.6.0** adalah
-bahasa pemrograman fullstack modern buatan Indonesia dengan sintaks **100% Bahasa Indonesia** (`buat`, `tetap`, `tugas`, `kelas`, `warisi`,
-`tampilan`, `klien`, `ulangi ... kali`, `untuk setiap ... dari`,
-`coba`/`tangkap`), komponen UI deklaratif `tampilan`, blok reaktif browser
-`klien { ... }` yang dikompilasi ke **ES2022 JS** (`status`/`efek`/`pilih`/
-`dengar`/`ambilJSON`), raw & multi-line string (`r"""..."""`, `"""..."""`),
-ternary `? :`, spread `...`, mode dev **SSE Hot-Reload** (`python mohede.py dev`),
-streaming video **HTTP 206 + ETag + Gzip**, 10 modul bawaan zero-`pip` (`Layanan`, `Tampilan`, `KlienHTTP`, `Waktu`, `Kripto`, `Regex`, `JSON`, `BasisData`, `Berkas`, `Permainan`), CLI terpadu (`init`, `fmt`, `uji`, `bench`) — dan **transpiler C++23 `-O3 -march=native -flto` + region/Arena allocator + paralel multi-core bebas GIL (`paralelPeta`)** yang menghasilkan **`.exe` native mandiri** tanpa Python. Gunakan `bench --cepat` untuk mengukur waktu dan memori puncak di komputer Anda.
+**Mohede 3.0.0** adalah
+bahasa pemrograman **dual-profil** buatan Indonesia dengan sintaks **100% Bahasa Indonesia**:
+- **`profil aplikasi`** (bawaan, kompatibel mundur 100%): fullstack web (`tampilan`, `klien { ... }` → ES2022 JS), OOP `kelas`/`warisi`, Gaya Kertas ramah anak (`maka ... selesai`), `cocokkan`, kontrak `syarat`/`jamin`, `izin`, `reaktif`/`kekal`, 10+ modul bawaan zero-`pip` (`Layanan`, `Tampilan`, `Lumbung`, `KlienHTTP`, `Waktu`, `Kripto`, `Regex`, `JSON`, `BasisData`, `Berkas`, `Permainan`, `Akal`, `Jendela`, `Dunia3D`), serta **transpiler Native C++23 `-O3 -march=native -flto` + `paralelPeta` multi-core bebas GIL** menghasilkan **`.exe` native mandiri** tanpa Python.
+- **`profil inti` (`--profil inti` — Baru di v3.0.0!)**: **kompilator sistem & fondasi sistem operasi bare-metal freestanding** tanpa libc, tanpa STL heap, tanpa GC, tanpa exception/RTTI, tanpa red-zone, dan tanpa SSE otomatis — dilengkapi tipe lebar tetap (`u8`..`u64`, `i8`..`i64`, `usize`, `isize`, `f32`, `f64`, `tak_kembali`, `Hasil<T, E>`, `Opsi<T>`/`T?`), `struktur` + bitfield, `gabungan`, `enum`, pointer `*T`/`*tetap T`/`*volatil T`, slice `&[T]`, `bahaya`, `tunda` (LIFO), `rakitan`, FFI `eksternal "C"`/`ekspor`, atribut `@tataletak(c)`/`@padat`/`@sejajar(N)`/`@masuk`/`@panik`/`@bagian`/`@milik`, analisis statis ketat **`E001`–`E012`** (`mohede/inti_checker.py`), Typed IR (`mohede/ir.py`, `--dump-ir`, `--laporan-stack`), dan keluaran objek `.o` murni (`nm -u = 0`), `.a`, `.bin` (via skrip linker `.ld`), serta benchmark sistem lintas bahasa (`python mohede.py bench --sistem`).
 
 - Ekstensi file resmi: **`.mhd`** *(kompatibel mundur dengan `.ns`)*
-- Versi: **2.6.0**
+- Versi: **3.0.0**
+- Spesifikasi Sistem & OS (`profil inti`): [`docs/spesifikasi_mohede_v3_inti.md`](docs/spesifikasi_mohede_v3_inti.md)
 - CLI utama: `jalan.kode` (`bin/mohede.exe` C++23 mandiri tanpa Python) / `python mohede.py` / `.\mohede.bat` / `.\mohede.cmd`
 - Panduan Agent AI & Roadmap: [`AGENTS.md`](AGENTS.md) & [`ROADMAP_KALAHKAN_PYTHON.md`](ROADMAP_KALAHKAN_PYTHON.md)
 - UI contoh & pesan error: Bahasa Indonesia
 
 ---
 
-## Memulai dengan Mohede 2.6.0
+## Memulai dengan Mohede 3.0.0
 
 ### Instalasi per pengguna
 
@@ -59,6 +56,45 @@ Untuk menjalankan benchmark dari arsip sumber di Linux atau macOS, gunakan `PREF
 | Benchmark lintas bahasa | `python mohede.py bench --lintas --cepat` dari paket sumber lengkap, dengan CLI mandiri hasil build di `bin`. |
 
 Lihat [laporan pengujian Mohede 2.6.0](HASIL_UJI_2.6.0.md) untuk pengukuran sembilan implementasi, batas Lumbung dan pengujian Linux serta Vulkan.
+
+### Pembaruan 3.0.0 — Fondasi Sistem Operasi (`profil inti`) & Pengerasan Mesin
+
+Lihat spesifikasi formal lengkap di [`docs/spesifikasi_mohede_v3_inti.md`](docs/spesifikasi_mohede_v3_inti.md).
+
+**Kompilator Freestanding Bare-Metal (`--profil inti`).** Kompilator baru di `mohede/inti_checker.py`, `mohede/ir.py`, dan `mohede/inti_compiler.py` mengompilasi kode `.mhd` asli menjadi objek bare-metal `.o`, pustaka statis `.a`, biner datar `.bin` (dengan skrip linker GNU `ld`), atau biner FFI C ABI dengan flag `-ffreestanding -fno-exceptions -fno-rtti -mno-red-zone -mgeneral-regs-only -fno-stack-protector -fno-asynchronous-unwind-tables` (tanpa `-march=native`, **0 simbol tak terpecahkan `nm -u`**, **0 instruksi SSE/XMM**, dan **0 runtime**).
+
+```powershell
+# Periksa analisis statis E001-E012, cetak Typed Systems IR & laporan bingkai stack:
+python mohede.py check examples/24_kernel_inti.mhd --profil inti --dump-ir --laporan-stack
+
+# Kompilasi subsistem kernel x86-64 menjadi objek bare-metal murni (.o, nm -u = 0):
+python mohede.py build examples/24_kernel_inti.mhd --profil inti --format objek -o kernel_inti.o
+
+# Kompilasi menjadi citra biner datar dengan skrip linker GNU ld:
+python mohede.py build examples/24_kernel_inti.mhd --profil inti --format biner --skrip-tautan examples/linker_inti.ld -o kernel_inti.bin
+
+# Bersihkan cache build sementara .mohede_build/ (100% native C++ di bin\mohede.exe):
+jalan.kode bersih
+
+# Benchmark sistem OS lintas bahasa (PTE bitfield + bump ring + FNV-1a, 2.000.000 iterasi):
+python mohede.py bench --sistem
+```
+
+**Contoh OS nyata yang terverifikasi (`examples/24..26`):**
+- [`examples/24_kernel_inti.mhd`](examples/24_kernel_inti.mhd) + [`examples/linker_inti.ld`](examples/linker_inti.ld) — Header Multiboot2 (`@bagian(".multiboot2")`), GDT/IDT (`@padat`), `EntriHalaman` bitfield 64-bit, `TabelHalaman` (`@sejajar(4096)`), driver VGA MMIO `*volatil u16`, UART `rakitan`, `@panik`, `@masuk _start()`.
+- [`examples/25_alokator_atomik.mhd`](examples/25_alokator_atomik.mhd) — `AlokatorDorong` (bump), `AlokatorLempeng` (slab 64B), `KunciPutar` (ticket spinlock atomik teruji multi-thread C11), `PenyanggaCincin` (SPSC ring buffer), dan bukti LIFO `tunda`.
+- [`examples/26_ffi_c_driver.mhd`](examples/26_ffi_c_driver.mhd) — FFI C ABI dua arah (`eksternal "C"` + `ekspor tugas`), tabel dispatch pointer fungsi `TabelSyscall`, dan callback.
+
+**Hasil benchmark sistem nyata (`python mohede.py bench --sistem`, checksum FNV-1a identik `0xaf1f0c4d46b46380`, `nm -u = 0`, `SSE/XMM = 0`, `RTTI/Exc = 0`):**
+
+| Bahasa / Kompilator | Median (ms) | vs C | Ukuran `.o` / Biner |
+|---|---:|---:|---|
+| **Mohede v3 `profil inti` (`--cepat`)** | **16.115 ms** | **1.03×** | **1.048 B** (`.o`), 92 KB exe |
+| C (`gcc -O3`) | 15.644 ms | 1.00× | 2.218 B (`.o`), 92 KB exe |
+| C++ (`g++ -O3`) | 16.289 ms | 1.04× | 2.583 B (`.o`), 92 KB exe |
+| Rust (`rustc -O`) | 15.263 ms | 0.98× | 138.240 B (135 KB exe) |
+
+**Pengerasan `profil aplikasi` v3.0.0:** literal `0x`/`0b`/`0o` + akhiran tipe (`u8`..`u64`, `i8`..`i64`, `usize`, `isize`, `f32`, `f64`), penolakan tegas literal bulat > `UINT64_MAX`, operator bitwise (`&`, `|`, `^`, `~`, `<<`, `>>`) & wrapping (`+%`, `-%`, `*%`), perbaikan kebocoran memori arena transpiler, peta hash O(1) berurutan di native CLI, `DepthGuard` batas rekursi deterministik (anti SIGSEGV), pemangkasan otomatis cache `.mohede_build/` + `mohede bersih`, serta sinkronisasi LSP (`E001`–`E012`) & Ekstensi VS Code `mohede-3.0.0.vsix`.
 
 ### Pembaruan 2.6.0
 
@@ -228,8 +264,11 @@ jalan.kode examples\08_ketat_pola_native_oop.mhd
 jalan.kode                              # otomatis jalankan entry mohede.toml / utama.mhd / 1 file .mhd / buka REPL
 jalan.kode periksa utama.mhd --ketat    # pemeriksa tipe statis gradual mandiri
 jalan.kode rapikan .                    # formatter 4 spasi atomik mandiri
-jalan.kode build utama.mhd -o app.exe   # kompilasi .exe mandiri bebas Python & bebas DLL
-jalan.kode versi                        # -> Mohede 2.6.0 (Native Standalone C++23)
+jalan.kode build utama.mhd -o app.exe   # kompilasi aplikasi .exe mandiri bebas Python & DLL
+jalan.kode build examples\24_kernel_inti.mhd --profil inti --format objek -o kernel.o
+jalan.kode check examples\24_kernel_inti.mhd --profil inti --dump-ir
+jalan.kode bersih                       # bersihkan cache .mohede_build/ (native C++)
+jalan.kode versi                        # -> Mohede 3.0.0 (Native Standalone C++23)
 ```
 
 > **Auto-Fallback Cerdas & `--tanpa-python`:** Gaya Kertas, `komponen`, `modul`, `Lumbung`, `cocokkan`, OOP `kelas`/`warisi`/`induk`, multi-file `impor`, `syarat`/`jamin`, `Berkas`, `Waktu`, `JSON`, dan `Kripto.sha256` berjalan **100% di `bin\mohede.exe` tanpa Python**. Jika berkas memakai modul web/DB/game/GUI (`Layanan`, `Tampilan`, `BasisData`, `Permainan`, `Jendela`, `Akal`), `jalan.kode` mendeteksinya **sebelum eksekusi** (0 side-effect ganda) dan meneruskannya ke `mohede.py` — atau gunakan flag `--tanpa-python` untuk menolak fallback secara tegas.
@@ -1094,12 +1133,15 @@ CLI         : mohede.py (run / repl / check / --dump-ast / version)
 | `mohede/stdlib_data.py` | v2 `Berkas`/`File` (I/O, JSON, env) & `DB` (SQLite) |
 | `mohede/stdlib_game.py` | v2 `Game`/`Kanvas`: engine tkinter + mode headless, input, tabrakan |
 | `mohede/stdlib_ai.py` | v2.0 `Akal`/`AI`: LLM OpenAI-compatible/Gemini/Ollama + fallback offline & validasi skema |
-| `mohede/lsp.py` | v2.0.1 Language Server JSON-RPC stdio (`mohede lsp`): diagnostik parser asli, completion titik, definisi lintas file, hover kontrak, rename, code actions |
+| `mohede/lsp.py` | v2.0.1–3.0.0 Language Server JSON-RPC stdio (`mohede lsp`): diagnostik parser asli + analisis `profil inti` (`E001`–`E012`), completion titik & `@atribut`, definisi lintas file, hover kontrak & intrinsik sistem, rename, code actions |
+| `mohede/ir.py` | v3.0.0 Typed Systems IR, mesin tata letak ABI C/x86-64 (`@tataletak(c)`, `@padat`, `@sejajar`, bitfield), evaluator konstan, `--dump-ir` & `--laporan-stack` |
+| `mohede/inti_checker.py` | v3.0.0 Analisis statis sistem ketat `profil inti` (`E001`–`E012`: gerbang `bahaya`, *definite init*, `@milik`/`pindah`, anti kebocoran stack, kelengkapan `cocokkan`, `pastikan_kompilasi`) |
+| `mohede/inti_compiler.py` | v3.0.0 Kompilator freestanding bare-metal C++23 (`-ffreestanding -mno-red-zone -mgeneral-regs-only`), verifikasi kemurnian `nm`/`objdump`, dan `bench --sistem` |
 | `mohede/stdlib_window.py` | v2.0 `Jendela`/`Window`: GUI desktop tkinter + mode headless |
 | `mohede/tracer.py` | v2.0 Perekam jejak `.mhdtrace` untuk `rekam`/`putar` (time-travel) |
-| `mohede/transpiler.py` | v3–2.0 Transpiler AST → C++23 + runtime native (`Nilai`, `ArenaMohede`, latar/saluran, kontrak, `kompilasi`) |
+| `mohede/transpiler.py` | v3–3.0.0 Transpiler AST → C++23 + runtime native (`Nilai`, RAII/Arena, `DepthGuard`, latar/saluran, kontrak, `kompilasi`) |
 | `mohede/transpiler_js.py` | v4 Transpiler AST → ES2022 JavaScript (`klien { ... }`) + micro-runtime sinyal |
-| `mohede.py` | CLI: `run` (native-first), `dev`, `build` (.exe), `bench`, `init`+`paket`, `rekam`/`putar`, `fmt`, `uji`, `repl`, `check`, `--dump-ast`, `version` |
+| `mohede.py` | CLI: `run`, `dev`, `build` (`.exe` & `--profil inti`), `bersih`, `bench` (`--cepat`/`--lintas`/`--sistem`), `init`+`paket`, `rekam`/`putar`, `fmt`/`rapikan`, `uji`, `repl`, `check` (`--ketat`/`--profil inti`), `lsp`, `version` |
 | `mohede.bat` / `mohede.cmd` | Launcher Windows |
 
 Struktur proyek:
@@ -1122,19 +1164,18 @@ bahasa_baru/
 │   ├── 06_paralel_dan_kelas.mhd
 │   ├── helper_diskon.mhd
 │   └── paket/demo/        (paket lokal untuk `gunakan demo`)
-├── vscode-mohede/   (ekstensi VS Code Mohede 2.0.1: klien LSP server
-│                         `mohede lsp`, diagnostik/definisi/rename/code actions,
-│                         IntelliSense, hover kontrak, grammar, snippets,
-│                         ikon .mhd, mohede-2.0.1.vsix)
+├── vscode-mohede/   (ekstensi VS Code Mohede 3.0.0: klien LSP server
+│                         `mohede lsp` dengan diagnostik E001-E012,
+│                         IntelliSense/hover sistem & `@atribut`, grammar,
+│                         snippets, ikon .mhd, mohede-3.0.0.vsix)
+├── docs/
+│   └── spesifikasi_mohede_v3_inti.md
 └── tests/
-    ├── test_nusascript.py
-    ├── test_v2.py
-    ├── test_v3.py
-    ├── test_v4.py
-    ├── test_v5.py
-    ├── test_v11.py
-    ├── test_v20.py
-    └── test_v201.py
+    ├── test_nusascript.py, test_v2..v5.py, test_v11..v260.py
+    ├── test_native_cli.py, test_portabel.py, test_layanan250.py
+    ├── test_v30_core_fixes.py, test_v30_systems_frontend.py
+    ├── test_v30_inti_checker_ir.py, test_v30_inti_compiler.py
+    └── test_v30_os_runtime.py, test_v30_differential.py
 ```
 
 ## Menjalankan Pengujian

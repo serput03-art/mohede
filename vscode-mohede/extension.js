@@ -367,7 +367,8 @@ function activate(context) {
     },
     ".",
     ":",
-    " "
+    " ",
+    "@"
   );
 
   const hoverProvider = vscode.languages.registerHoverProvider(selectors, {

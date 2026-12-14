@@ -243,7 +243,7 @@ class TestV33SintaksDanDesignSystem(unittest.TestCase):
 
 class TestV40ReaktifDanTampilanDeklaratif(unittest.TestCase):
     def test_versi_4_0_0(self):
-        self.assertEqual(__version__, "2.6.0")
+        self.assertEqual(__version__, "3.0.0")
 
     def test_deklarasi_tampilan_komponen_deklaratif(self):
         out = run_ns("""
