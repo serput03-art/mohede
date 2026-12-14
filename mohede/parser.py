@@ -65,7 +65,7 @@ _CONTEXTUAL_STOP_WORDS = _POST_IDENT_WORDS | frozenset({
 _TERNARY_THEN_STARTERS = frozenset({
     "IDENT", "NUMBER", "STRING", "RAW_STRING",
     "TRUE", "FALSE", "NULL",
-    "LPAREN", "LBRACK", "LBRACE",
+    "LPAREN", "LBRACK",
     "MINUS", "PLUS", "BANG", "NOT", "TILDE",
     "STAR", "AMP", "POWER", "PLUSPLUS", "MINUSMINUS",
     "MATCH", "FN", "ASYNC", "AWAIT", "JALANKAN",
@@ -852,11 +852,36 @@ class Parser:
                                  line=tok.line, col=tok.col)
         return ast.TypePrimitive(name=full_name, line=tok.line, col=tok.col)
 
+    def _lbrace_looks_like_ternary_then(self, lbrace_pos):
+        """True hanya jika blok `{ ... }` seimbang diikuti `:` (cabang ternary `? { ... } : ...`)."""
+        n = len(self.tokens)
+        if lbrace_pos >= n or self.tokens[lbrace_pos].type != "LBRACE":
+            return False
+        depth = 0
+        j = lbrace_pos
+        while j < n:
+            tt = self.tokens[j].type
+            if tt == "LBRACE":
+                depth += 1
+            elif tt == "RBRACE":
+                depth -= 1
+                if depth == 0:
+                    j += 1
+                    while j < n and self.tokens[j].type == "NEWLINE":
+                        j += 1
+                    return j < n and self.tokens[j].type == "COLON"
+            j += 1
+        return False
+
     def _parse_type_expr(self, in_expr=False):
         t = self._parse_base_type(in_expr=in_expr)
         while self._pending_gt == 0 and self.check("QUESTION"):
-            if in_expr and self.peek().type in _TERNARY_THEN_STARTERS:
-                break
+            if in_expr:
+                nxt = self.peek()
+                if nxt.type in _TERNARY_THEN_STARTERS:
+                    break
+                if nxt.type == "LBRACE" and self._lbrace_looks_like_ternary_then(self.pos + 1):
+                    break
             q_tok = self.advance()
             t = ast.TypeOptional(inner=t, line=q_tok.line, col=q_tok.col)
         return t

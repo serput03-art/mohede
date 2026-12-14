@@ -999,6 +999,56 @@ class TestV30SystemsFrontend(unittest.TestCase):
         self.assertIsInstance(match_in_cond.arms[0].body, ast.StructInitExpr)
         self.assertIsInstance(match_in_cond.arms[1].body, ast.StructInitExpr)
 
+    def test_optional_cast_before_control_blocks_vs_ternary_map_literal(self):
+        code = (
+            "jika x sebagai u64? { cetak(1) }\n"
+            "jika x sebagai u64? {}\n"
+            "saat p sebagai *u8? { cetak(1) }\n"
+            "buat m = cocokkan v sebagai u64? { pola kosong => 0, lainnya => 1 }\n"
+            "buat t1 = flag sebagai logika ? { a: 1 } : { a: 2 }\n"
+            "buat t2 = flag sebagai logika ? {} : { a: 2 }\n"
+        )
+        prog = _parse(code)
+        self.assertEqual(len(prog.statements), 6)
+
+        # Control blocks preceded by optional cast `T? { ... }`
+        if1 = prog.statements[0]
+        self.assertIsInstance(if1, ast.IfStmt)
+        self.assertIsInstance(if1.condition, ast.CastExpr)
+        self.assertIsInstance(if1.condition.target_type, ast.TypeOptional)
+        self.assertEqual(if1.condition.target_type.inner.name, "u64")
+        self.assertEqual(len(if1.then_block.statements), 1)
+
+        if2 = prog.statements[1]
+        self.assertIsInstance(if2, ast.IfStmt)
+        self.assertIsInstance(if2.condition, ast.CastExpr)
+        self.assertIsInstance(if2.condition.target_type, ast.TypeOptional)
+        self.assertEqual(if2.then_block.statements, [])
+
+        wh = prog.statements[2]
+        self.assertIsInstance(wh, ast.WhileStmt)
+        self.assertIsInstance(wh.condition, ast.CastExpr)
+        self.assertIsInstance(wh.condition.target_type, ast.TypeOptional)
+        self.assertIsInstance(wh.condition.target_type.inner, ast.TypePointer)
+
+        mm = prog.statements[3].value
+        self.assertIsInstance(mm, ast.MatchExpr)
+        self.assertIsInstance(mm.subject, ast.CastExpr)
+        self.assertIsInstance(mm.subject.target_type, ast.TypeOptional)
+        self.assertEqual(len(mm.arms), 2)
+
+        # Ternary map literals after non-optional cast `? { ... } : { ... }`
+        for idx, expect_empty_then in [(4, False), (5, True)]:
+            tn = prog.statements[idx].value
+            self.assertIsInstance(tn, ast.Ternary)
+            self.assertIsInstance(tn.condition, ast.CastExpr)
+            self.assertIsInstance(tn.condition.target_type, ast.TypePrimitive)
+            self.assertEqual(tn.condition.target_type.name, "logika")
+            self.assertIsInstance(tn.then_expr, ast.MapLiteral)
+            self.assertEqual(len(tn.then_expr.pairs) == 0, expect_empty_then)
+            self.assertIsInstance(tn.else_expr, ast.MapLiteral)
+            self.assertEqual(len(tn.else_expr.pairs), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
