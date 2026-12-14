@@ -1574,6 +1574,205 @@ class TestV30SystemsFrontend(unittest.TestCase):
         self.assertEqual(td["buf2"].type_name, "[u8; Mod.UKURAN * 2]")
         self.assertEqual(td["buf3"].type_name, "[u8; Batas::Maks]")
 
+    def test_round2_quality_fixes_brackets_prescan_struct_defaults_and_fn_return_colon(self):
+        import time
+
+        # 1. `_generic_depth` & `_pending_gt` must reset inside bracketed type constructs
+        for bad in (
+            "buat x: A<(B<u8>>)\n",
+            "buat x: A<&[B<u8>>]\n",
+            "buat x: A<&tetap [B<u8>>]\n",
+            "buat x: A<[B<u8>>; 4]\n",
+            "buat x: A<tugas(B<u8>>)\n",
+            "buat x: A<tugas(a: B<u8>>)\n",
+            "buat x: A<(B<C<u8>>>)\n",
+        ):
+            with self.subTest(bad_bracketed_generic=bad.strip()):
+                with self.assertRaises(MohedeError) as ctx:
+                    _parse(bad, "<bad-bracket-gen>")
+                self.assertEqual(ctx.exception.kind, "Error Sintaks")
+
+        p_valid_nested = _parse(
+            "buat v1: A<(B<u8>)>\n"
+            "buat v2: A<&[B<u8>]>\n"
+            "buat v3: A<[B<u8>; 4]>\n"
+            "buat v4: A<tugas(B<u8>)>\n"
+            "buat v5: A<B<C<u8>>>\n"
+            "buat v6: A<tugas(u64): B<u8>>\n"
+            "buat v7: A<[B<C<u8>>; a sebagai D<E<u8>> >> 1]>\n"
+        )
+        vn = {s.name: s for s in p_valid_nested.statements}
+        self.assertEqual(vn["v1"].type_name, "A<B<u8>>")
+        self.assertEqual(vn["v2"].type_name, "A<&[B<u8>]>")
+        self.assertEqual(vn["v3"].type_name, "A<[B<u8>; 4]>")
+        self.assertEqual(vn["v4"].type_name, "A<tugas(B<u8>)>")
+        self.assertEqual(vn["v5"].type_name, "A<B<C<u8>>>")
+        self.assertEqual(vn["v6"].type_name, "A<tugas(u64): B<u8>>")
+        v7_arr = vn["v7"].type_expr.type_args[0]
+        self.assertIsInstance(v7_arr, ast.TypeArray)
+        self.assertEqual(ast.type_expr_to_str(v7_arr.elem), "B<C<u8>>")
+        self.assertIsInstance(v7_arr.length, ast.Binary)
+        self.assertEqual(v7_arr.length.op, ">>")
+        self.assertIsInstance(v7_arr.length.left, ast.CastExpr)
+        self.assertEqual(ast.type_expr_to_str(v7_arr.length.left.target_type), "D<E<u8>>")
+
+        # 2. `_has_enough_ternary_colons` false-negative elimination & perf
+        p_prescan = _parse(
+            "buat x1 = flag sebagai logika ? ptr sebagai *tetap u8 : alt\n"
+            "buat x2 = flag sebagai logika ? s sebagai &tetap [u8] : alt\n"
+            "buat x3 = flag sebagai logika ? Layanan.buat() : alt\n"
+            "buat x4 = flag sebagai logika ? Status::kembalikan : alt\n"
+            "buat x5 = flag sebagai logika ? a sebagai Hasil<u64, u32>? : b\n"
+            "buat x6 = flag sebagai logika ? ptr sebagai tugas(u64) : alt\n"
+            "buat x7 = flag sebagai logika ? ptr sebagai tugas(u64): u64? : alt\n"
+            "buat x8 = flag sebagai logika ? klien { cetak(1) } : alt\n"
+            "buat x9 = flag sebagai logika ? tugas(a) => a + 1 : alt\n"
+            "buat x10 = flag sebagai logika ? cocokkan v\n"
+            "    pola a jika a > 0 => 1;\n"
+            "    lainnya => 2\n"
+            "selesai\n"
+            ": 0\n"
+        )
+        px = {s.name: s.value for s in p_prescan.statements}
+        for key in ("x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10"):
+            self.assertIsInstance(px[key], ast.Ternary, key)
+            self.assertIsInstance(px[key].condition, ast.CastExpr, key)
+            self.assertIsInstance(px[key].condition.target_type, ast.TypePrimitive, key)
+            self.assertEqual(px[key].condition.target_type.name, "logika", key)
+
+        self.assertIsInstance(px["x1"].then_expr, ast.CastExpr)
+        self.assertIsInstance(px["x1"].then_expr.target_type, ast.TypePointer)
+        self.assertTrue(px["x1"].then_expr.target_type.is_const)
+        self.assertEqual(px["x1"].else_expr.name, "alt")
+
+        self.assertIsInstance(px["x2"].then_expr, ast.CastExpr)
+        self.assertIsInstance(px["x2"].then_expr.target_type, ast.TypeSlice)
+        self.assertTrue(px["x2"].then_expr.target_type.is_const)
+        self.assertEqual(px["x2"].else_expr.name, "alt")
+
+        self.assertIsInstance(px["x3"].then_expr, ast.Call)
+        self.assertIsInstance(px["x3"].then_expr.callee, ast.Dot)
+        self.assertEqual(px["x3"].then_expr.callee.name, "buat")
+
+        self.assertIsInstance(px["x4"].then_expr, ast.EnumVariantExpr)
+        self.assertEqual(px["x4"].then_expr.enum_name, "Status")
+        self.assertEqual(px["x4"].then_expr.variant, "kembalikan")
+
+        self.assertIsInstance(px["x5"].then_expr, ast.CastExpr)
+        self.assertIsInstance(px["x5"].then_expr.target_type, ast.TypeOptional)
+        self.assertEqual(ast.type_expr_to_str(px["x5"].then_expr.target_type), "Hasil<u64, u32>?")
+        self.assertEqual(px["x5"].else_expr.name, "b")
+
+        self.assertIsInstance(px["x6"].then_expr, ast.CastExpr)
+        self.assertIsInstance(px["x6"].then_expr.target_type, ast.TypeFn)
+        self.assertIsNone(px["x6"].then_expr.target_type.return_type)
+
+        self.assertIsInstance(px["x7"].then_expr, ast.CastExpr)
+        self.assertIsInstance(px["x7"].then_expr.target_type, ast.TypeFn)
+        self.assertIsInstance(px["x7"].then_expr.target_type.return_type, ast.TypeOptional)
+
+        self.assertIsInstance(px["x8"].then_expr, ast.ClientBlock)
+        self.assertIsInstance(px["x9"].then_expr, ast.Lambda)
+        self.assertIsInstance(px["x10"].then_expr, ast.MatchExpr)
+        self.assertEqual(px["x10"].else_expr.value, 0)
+
+        chain60 = " + ".join(["a sebagai u64?"] * 60)
+        t0 = time.perf_counter()
+        p60 = _parse(f"buat x = {chain60}\n")
+        dt = time.perf_counter() - t0
+        self.assertEqual(len(p60.statements), 1)
+        self.assertIsInstance(p60.statements[0].value, ast.Binary)
+        self.assertLess(dt, 0.05, f"60x optional-cast chain regressed: {dt * 1000:.2f}ms")
+
+        # 3. `struktur` field default-value & bit-width newline regression
+        p_struct = _parse(
+            "struktur S {\n"
+            "    ptr: *u8? = 0 sebagai *u8?\n"
+            "    len: u64\n"
+            "}\n"
+            "struktur S2 {\n"
+            "    val: u64 = flag sebagai logika ? 1 : 2\n"
+            "    bw: u64 : N sebagai u64?\n"
+            "    tail: u64\n"
+            "}\n"
+        )
+        self.assertEqual(len(p_struct.statements), 2)
+        st1 = p_struct.statements[0]
+        self.assertIsInstance(st1, ast.StructDecl)
+        self.assertEqual([f.name for f in st1.fields], ["ptr", "len"])
+        self.assertIsInstance(st1.fields[0].default_value, ast.CastExpr)
+        self.assertIsInstance(st1.fields[0].default_value.target_type, ast.TypeOptional)
+        self.assertIsInstance(st1.fields[0].default_value.target_type.inner, ast.TypePointer)
+        self.assertEqual(st1.fields[0].default_value.target_type.inner.inner.name, "u8")
+        self.assertEqual(st1.fields[1].type_expr.name, "u64")
+        self.assertIsNone(st1.fields[1].default_value)
+
+        st2 = p_struct.statements[1]
+        self.assertEqual([f.name for f in st2.fields], ["val", "bw", "tail"])
+        self.assertIsInstance(st2.fields[0].default_value, ast.Ternary)
+        self.assertIsInstance(st2.fields[1].bit_width, ast.CastExpr)
+        self.assertIsInstance(st2.fields[1].bit_width.target_type, ast.TypeOptional)
+        self.assertEqual(st2.fields[2].type_expr.name, "u64")
+
+        # 4. Simplified `_colon_starts_fn_return_type()` exact check
+        p_fn_colon = _parse(
+            "buat f1 = cond ? ptr sebagai tugas(u64) : alt\n"
+            "buat f2 = cond ? ptr sebagai tugas(u64) : flag sebagai logika ? -1 : 1\n"
+            "buat f3 = cond ? ptr sebagai tugas(u64) : flag sebagai logika ? *p : 1\n"
+            "buat f4 = cond ? ptr sebagai tugas(u64): u64 : alt\n"
+            "buat f5 = cond ? ptr sebagai tugas(u64): u64? : alt\n"
+            "buat f6 = cond ? ptr sebagai tugas(u64): *tetap u8 : alt\n"
+            "buat f7 = c1 ? c2 ? ptr sebagai tugas(u64) : alt : 3\n"
+            "buat f8 = c1 ? c2 ? ptr sebagai tugas(u64): u64? : alt : 3\n"
+            "buat f9 = cond ? ptr sebagai tugas(u64): tugas(u8): u8 : alt\n"
+        )
+        fc = {s.name: s.value for s in p_fn_colon.statements}
+
+        for key in ("f1", "f2", "f3"):
+            self.assertIsInstance(fc[key], ast.Ternary, key)
+            self.assertIsInstance(fc[key].then_expr, ast.CastExpr, key)
+            self.assertIsInstance(fc[key].then_expr.target_type, ast.TypeFn, key)
+            self.assertIsNone(fc[key].then_expr.target_type.return_type, key)
+        self.assertEqual(fc["f1"].else_expr.name, "alt")
+
+        self.assertIsInstance(fc["f2"].else_expr, ast.Ternary)
+        self.assertIsInstance(fc["f2"].else_expr.condition, ast.CastExpr)
+        self.assertEqual(fc["f2"].else_expr.condition.target_type.name, "logika")
+        self.assertIsInstance(fc["f2"].else_expr.then_expr, ast.Unary)
+        self.assertEqual(fc["f2"].else_expr.else_expr.value, 1)
+
+        self.assertIsInstance(fc["f3"].else_expr, ast.Ternary)
+        self.assertIsInstance(fc["f3"].else_expr.condition, ast.CastExpr)
+        self.assertIsInstance(fc["f3"].else_expr.then_expr, ast.DerefExpr)
+        self.assertEqual(fc["f3"].else_expr.else_expr.value, 1)
+
+        self.assertIsInstance(fc["f4"].then_expr.target_type.return_type, ast.TypePrimitive)
+        self.assertEqual(fc["f4"].then_expr.target_type.return_type.name, "u64")
+        self.assertEqual(fc["f4"].else_expr.name, "alt")
+
+        self.assertIsInstance(fc["f5"].then_expr.target_type.return_type, ast.TypeOptional)
+        self.assertEqual(fc["f5"].then_expr.target_type.return_type.inner.name, "u64")
+        self.assertEqual(fc["f5"].else_expr.name, "alt")
+
+        self.assertIsInstance(fc["f6"].then_expr.target_type.return_type, ast.TypePointer)
+        self.assertTrue(fc["f6"].then_expr.target_type.return_type.is_const)
+        self.assertEqual(fc["f6"].then_expr.target_type.return_type.inner.name, "u8")
+        self.assertEqual(fc["f6"].else_expr.name, "alt")
+
+        self.assertIsInstance(fc["f7"].then_expr, ast.Ternary)
+        self.assertIsNone(fc["f7"].then_expr.then_expr.target_type.return_type)
+        self.assertEqual(fc["f7"].then_expr.else_expr.name, "alt")
+        self.assertEqual(fc["f7"].else_expr.value, 3)
+
+        self.assertIsInstance(fc["f8"].then_expr, ast.Ternary)
+        self.assertIsInstance(fc["f8"].then_expr.then_expr.target_type.return_type, ast.TypeOptional)
+        self.assertEqual(fc["f8"].then_expr.else_expr.name, "alt")
+        self.assertEqual(fc["f8"].else_expr.value, 3)
+
+        self.assertIsInstance(fc["f9"].then_expr.target_type.return_type, ast.TypeFn)
+        self.assertEqual(fc["f9"].then_expr.target_type.return_type.return_type.name, "u8")
+        self.assertEqual(fc["f9"].else_expr.name, "alt")
+
 
 if __name__ == "__main__":
     unittest.main()

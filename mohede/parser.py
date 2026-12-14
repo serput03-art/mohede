@@ -72,27 +72,10 @@ _POST_CAST_FOLLOW_TOKS = frozenset({
     "AND", "OR", "COALESCE",
 })
 _TERNARY_PRESCAN_STOP_TOKS = frozenset({
-    "EOF", "LET", "CONST", "WHILE", "FOR", "REPEAT",
+    "EOF", "LET", "WHILE", "FOR", "REPEAT",
     "TRY", "CATCH", "RETURN", "BREAK", "CONTINUE",
     "IMPORT", "COMPONENT", "MODULE", "VIEW",
     "GUNAKAN", "PAKET", "COMPILEBLOCK",
-})
-_TERNARY_CONT_AFTER_NL_TOKS = frozenset({
-    "QUESTION", "COLON", "AS", "AND", "OR", "COALESCE",
-    "EQ", "NE", "LT", "LE", "GT", "GE", "IN",
-    "PIPE", "CARET", "AMP", "SHL", "SHR",
-    "PLUS", "MINUS", "WRAP_PLUS", "WRAP_MINUS",
-    "STAR", "SLASH", "PERCENT", "WRAP_STAR", "POWER",
-    "BANG", "NOT", "TILDE", "AWAIT", "ARROW", "THIN_ARROW",
-})
-_CAST_RESET_TOKS = frozenset({
-    "PLUS", "MINUS", "SLASH", "PERCENT",
-    "WRAP_PLUS", "WRAP_MINUS", "WRAP_STAR",
-    "EQ", "NE", "LE", "GE", "IN", "AND", "OR", "COALESCE",
-    "PIPE", "CARET", "SHL", "ARROW", "COMMA", "MATCH", "IF", "ELSE",
-    "ASSIGN", "PLUS_ASSIGN", "MINUS_ASSIGN", "STAR_ASSIGN", "SLASH_ASSIGN",
-    "PERCENT_ASSIGN", "AMP_ASSIGN", "PIPE_ASSIGN", "CARET_ASSIGN",
-    "SHL_ASSIGN", "SHR_ASSIGN",
 })
 
 
@@ -116,12 +99,14 @@ class Parser:
         prev = self._disallow_struct_literal
         prev_frames = self._spec_frames
         prev_gd = self._generic_depth
+        prev_gt = self._pending_gt
         prev_siv = self._in_struct_init_value
         self._disallow_struct_literal = True
         self._spec_frames = (
             prev_frames + (("match", prev),) if push_match else ()
         )
         self._generic_depth = 0
+        self._pending_gt = 0
         self._in_struct_init_value = False
         try:
             return self.parse_expression()
@@ -129,16 +114,19 @@ class Parser:
             self._disallow_struct_literal = prev
             self._spec_frames = prev_frames
             self._generic_depth = prev_gd
+            self._pending_gt = prev_gt
             self._in_struct_init_value = prev_siv
 
     def _parse_expr_allow_struct_literal(self, in_struct_init_value=False):
         prev = self._disallow_struct_literal
         prev_frames = self._spec_frames
         prev_gd = self._generic_depth
+        prev_gt = self._pending_gt
         prev_siv = self._in_struct_init_value
         self._disallow_struct_literal = False
         self._spec_frames = ()
         self._generic_depth = 0
+        self._pending_gt = 0
         self._in_struct_init_value = in_struct_init_value
         try:
             return self.parse_expression()
@@ -146,6 +134,7 @@ class Parser:
             self._disallow_struct_literal = prev
             self._spec_frames = prev_frames
             self._generic_depth = prev_gd
+            self._pending_gt = prev_gt
             self._in_struct_init_value = prev_siv
 
     def _is_ident(self, *names, offset=0):
@@ -814,34 +803,70 @@ class Parser:
             self.advance()
             is_const = bool(self.match("CONST"))
             self.expect("LBRACK", "Diharapkan '[' pada tipe irisan &[T] atau &tetap [T]")
-            self.skip_newlines()
-            elem = self._parse_type_expr()
-            self.skip_newlines()
-            self.expect("RBRACK", "Diharapkan ']' untuk menutup tipe irisan &[T]")
+            prev_gd = self._generic_depth
+            prev_gt = self._pending_gt
+            self._generic_depth = 0
+            self._pending_gt = 0
+            try:
+                self.skip_newlines()
+                elem = self._parse_type_expr()
+                if self._pending_gt != 0:
+                    raise self._error(
+                        "Token '>' berlebih di dalam tipe irisan &[T]",
+                        self.current())
+                self.skip_newlines()
+                self.expect("RBRACK", "Diharapkan ']' untuk menutup tipe irisan &[T]")
+            finally:
+                self._generic_depth = prev_gd
+                self._pending_gt = prev_gt
             return ast.TypeSlice(elem=elem, is_const=is_const,
                                  line=tok.line, col=tok.col)
 
         # Array berukuran tetap: [T; N]
         if tok.type == "LBRACK":
             self.advance()
-            self.skip_newlines()
-            elem = self._parse_type_expr()
-            self.skip_newlines()
-            self.expect("SEMI", "Diharapkan ';' pada tipe array tetap [T; N]")
-            self.skip_newlines()
-            length = self._parse_expr_allow_struct_literal()
-            self.skip_newlines()
-            self.expect("RBRACK", "Diharapkan ']' untuk menutup tipe array [T; N]")
+            prev_gd = self._generic_depth
+            prev_gt = self._pending_gt
+            self._generic_depth = 0
+            self._pending_gt = 0
+            try:
+                self.skip_newlines()
+                elem = self._parse_type_expr()
+                if self._pending_gt != 0:
+                    raise self._error(
+                        "Token '>' berlebih di dalam tipe array [T; N]",
+                        self.current())
+                self.skip_newlines()
+                self.expect("SEMI", "Diharapkan ';' pada tipe array tetap [T; N]")
+                self.skip_newlines()
+                length = self._parse_expr_allow_struct_literal()
+                self.skip_newlines()
+                self.expect("RBRACK", "Diharapkan ']' untuk menutup tipe array [T; N]")
+            finally:
+                self._generic_depth = prev_gd
+                self._pending_gt = prev_gt
             return ast.TypeArray(elem=elem, length=length,
                                  line=tok.line, col=tok.col)
 
         # Tipe berkurung: (T)
         if tok.type == "LPAREN":
             self.advance()
-            self.skip_newlines()
-            inner = self._parse_type_expr()
-            self.skip_newlines()
-            self.expect("RPAREN", "Diharapkan ')' untuk menutup tipe")
+            prev_gd = self._generic_depth
+            prev_gt = self._pending_gt
+            self._generic_depth = 0
+            self._pending_gt = 0
+            try:
+                self.skip_newlines()
+                inner = self._parse_type_expr()
+                if self._pending_gt != 0:
+                    raise self._error(
+                        "Token '>' berlebih di dalam tipe berkurung (T)",
+                        self.current())
+                self.skip_newlines()
+                self.expect("RPAREN", "Diharapkan ')' untuk menutup tipe")
+            finally:
+                self._generic_depth = prev_gd
+                self._pending_gt = prev_gt
             return inner
 
         # Pointer fungsi: tugas(u64, u64): u64 atau tugas(u64, u64) -> u64
@@ -849,24 +874,36 @@ class Parser:
             self.advance()  # tugas / fn
             self.advance()  # (
             param_types = []
-            self.skip_newlines()
-            if not self.check("RPAREN"):
-                while True:
-                    self.skip_newlines()
-                    # Izinkan opsional label `nama: Tipe` selain `Tipe` polos
-                    if self.check("IDENT") and self.peek().type == "COLON":
-                        self.advance()
-                        self.advance()
+            prev_gd = self._generic_depth
+            prev_gt = self._pending_gt
+            self._generic_depth = 0
+            self._pending_gt = 0
+            try:
+                self.skip_newlines()
+                if not self.check("RPAREN"):
+                    while True:
                         self.skip_newlines()
-                    param_types.append(self._parse_type_expr())
-                    self.skip_newlines()
-                    if not self.match("COMMA"):
-                        break
-                    self.skip_newlines()
-                    if self.check("RPAREN"):
-                        break
-            self.skip_newlines()
-            self.expect("RPAREN", "Diharapkan ')' pada tipe fungsi")
+                        # Izinkan opsional label `nama: Tipe` selain `Tipe` polos
+                        if self.check("IDENT") and self.peek().type == "COLON":
+                            self.advance()
+                            self.advance()
+                            self.skip_newlines()
+                        param_types.append(self._parse_type_expr())
+                        if self._pending_gt != 0:
+                            raise self._error(
+                                "Token '>' berlebih di dalam daftar parameter tipe fungsi",
+                                self.current())
+                        self.skip_newlines()
+                        if not self.match("COMMA"):
+                            break
+                        self.skip_newlines()
+                        if self.check("RPAREN"):
+                            break
+                self.skip_newlines()
+                self.expect("RPAREN", "Diharapkan ')' pada tipe fungsi")
+            finally:
+                self._generic_depth = prev_gd
+                self._pending_gt = prev_gt
             ret_type = None
             if self._pending_gt == 0:
                 if self.match("THIN_ARROW"):
@@ -969,14 +1006,13 @@ class Parser:
 
     def _has_enough_ternary_colons(self, start_pos, needed, in_match=False):
         """Pra-pindai linier cepat: cek apakah cukup token ':' tersedia pada kedalaman 0."""
+        if needed <= 0:
+            return True
         n = len(self.tokens)
         depth = 0
         colons = 0
-        mandatory_q = 0
-        seen_as = False
         seen_match = in_match
         prev_tt = None
-        prev_val = None
         i = start_pos
         while i < n:
             tok = self.tokens[i]
@@ -988,46 +1024,25 @@ class Parser:
                     break
                 depth -= 1
             elif depth == 0:
-                if tt == "AS":
-                    seen_as = True
-                elif tt in _CAST_RESET_TOKS:
-                    seen_as = False
-                elif tt == "QUESTION":
-                    if not seen_as:
-                        mandatory_q += 1
-                elif tt == "COLON":
-                    if prev_tt != "RPAREN":
-                        seen_as = False
-                    if mandatory_q > 0:
-                        mandatory_q -= 1
-                    else:
-                        colons += 1
-                        if colons >= needed:
-                            return True
-                elif tt == "MATCH":
+                if tt == "COLON":
+                    colons += 1
+                    if colons >= needed:
+                        return True
+                elif tt == "MATCH" and prev_tt not in ("DOT", "COLONCOLON"):
                     seen_match = True
+                elif tt == "EOF":
+                    break
                 elif tt == "SEMI" and not seen_match:
                     break
-                elif tt in _TERNARY_PRESCAN_STOP_TOKS:
+                elif prev_tt not in ("DOT", "COLONCOLON") and (
+                    tt in _TERNARY_PRESCAN_STOP_TOKS
+                    or (tt == "IF" and not seen_match)
+                ):
                     break
-                elif tt == "NEWLINE":
-                    if not seen_match:
-                        k = i + 1
-                        while k < n and self.tokens[k].type == "NEWLINE":
-                            k += 1
-                        if k >= n:
-                            break
-                        nxt_tt = self.tokens[k].type
-                        if nxt_tt != "COLON" and prev_tt not in _TERNARY_CONT_AFTER_NL_TOKS \
-                                and not (prev_tt == "IDENT" and prev_val in ("jikaKosong", "dengan", "dari")):
-                            break
-                    i += 1
-                    continue
             if tt != "NEWLINE":
                 prev_tt = tt
-                prev_val = tok.value
             i += 1
-        return False
+        return colons >= needed
 
     def _unwind_spec_frames(self, frames):
         """Lepas seluruh bingkai pengapit (ternary/cocokkan luar) dari dalam ke luar."""
@@ -1053,17 +1068,23 @@ class Parser:
     def _colon_starts_fn_return_type(self):
         """Di dalam cabang `then` ternary, cek apakah ':' setelah `tugas(...)` adalah tipe kembali."""
         saved_frames = self._spec_frames
-        required_colons = 1 + sum(1 for f in saved_frames if f == "ternary")
+        outer_ternaries = sum(1 for f in saved_frames if f == "ternary")
         in_match = any(isinstance(f, tuple) and f[0] == "match" for f in saved_frames)
-        if not self._has_enough_ternary_colons(self.pos, required_colons, in_match=in_match):
-            return False
         saved = self._save_spec_state()
         try:
             self.advance()  # ':'
             self.skip_newlines()
+            self._generic_depth = 0
+            self._pending_gt = 0
             self._parse_type_expr(in_expr=True)
-            self._consume_expr_tail_after_primary(saved_frames)
-            return self._unwind_spec_frames(saved_frames)
+            self.skip_newlines()
+            return (
+                self._pending_gt == 0
+                and self.check("COLON")
+                and self._has_enough_ternary_colons(
+                    self.pos, outer_ternaries, in_match=in_match
+                )
+            )
         except MohedeError:
             return False
         finally:
@@ -1289,11 +1310,11 @@ class Parser:
                     self._validate_non_negated_int_token(nt)
                     bit_width = nt.value
                 else:
-                    bit_width = self._parse_expr_allow_struct_literal()
+                    bit_width = self._parse_expr_allow_struct_literal(in_struct_init_value=True)
             default_value = None
             if self.match("ASSIGN"):
                 self.skip_newlines()
-                default_value = self._parse_expr_allow_struct_literal()
+                default_value = self._parse_expr_allow_struct_literal(in_struct_init_value=True)
             fields.append(ast.StructField(
                 name=str(ftok.value), type_expr=type_expr,
                 bit_width=bit_width, default_value=default_value,
