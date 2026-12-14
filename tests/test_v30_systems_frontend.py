@@ -1,0 +1,885 @@
+"""Pengujian TDD Task 2 Mohede v3.0.0 — Systems AST, Rich TypeExpr, Attributes, & Systems Parser.
+
+Mencakup:
+1. Semua bentuk `TypeExpr` (primitif sistem & aplikasi, pointer `*`/`*tetap`/`*volatil`,
+   array `[T; N]`, irisan `&[T]`/`&tetap [T]`, opsional `T?`, generik bersarang `>>`,
+   pointer fungsi `tugas(A, B): R` / `-> R`) + `type_expr_to_str` + kompatibilitas mundur.
+2. Atribut `@` tunggal & bertumpuk (termasuk `@jika(...)`) pada `struktur`, `gabungan`,
+   `enum`, `statis`, `eksternal`, `tugas`, `ekspor tugas`, `buat`/`tetap`.
+3. Deklarasi sistem: `struktur` (bitfield & generik & default), `gabungan`, `enum`
+   (C-enum & tagged union tuple/struct), `eksternal "C"` (termasuk variadik `...`),
+   `ekspor tugas` (generik & `:`/`->`), `statis [tetap]`.
+4. Pernyataan sistem: `bahaya { ... }`, `tunda { ... }` & `tunda stmt`,
+   `rakitan { ... }` (keluaran/masukan/rusak), `pastikan_kompilasi(...)`.
+5. Ekspresi sistem: `sebagai Tipe`, `&x`, `*ptr = 42`, `pindah s`, `Titik { x: 1, y: 2 }`,
+   `Hasil::Ok(10)`, `Pesan::Data { kode: 1 }`, `[0u8; 512]`, `buf[0..16]`/`[..]`/`[a..]`/`[..b]`,
+   dan pola destrukturisasi `cocokkan` pada `enum`.
+6. Regresi bentrokan kata kunci kontekstual (`Layanan.statis`, `buat struktur = 1`,
+   `buat tunda = 2`, `buat enum = 3`, `jika bahaya { ... }`, dll.).
+"""
+
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from mohede import ast_nodes as ast        # noqa: E402
+from mohede.errors import MohedeError      # noqa: E402
+from mohede.lexer import Lexer             # noqa: E402
+from mohede.parser import Parser           # noqa: E402
+from mohede.typechecker import check_program  # noqa: E402
+
+
+def _parse(code: str, filename: str = "<uji-v30-ast>") -> ast.Program:
+    tokens = Lexer(code, filename).tokenize()
+    return Parser(tokens, filename, code).parse()
+
+
+class TestV30SystemsFrontend(unittest.TestCase):
+    # ------------------------------------------------------------ 1. TypeExpr
+    def test_type_expr_all_forms_and_string_compat(self):
+        code = (
+            "buat a: u8\n"
+            "buat b: u16\n"
+            "buat c: u32\n"
+            "buat d: u64\n"
+            "buat e: i8\n"
+            "buat f: i16\n"
+            "buat g: i32\n"
+            "buat h: i64\n"
+            "buat i: usize\n"
+            "buat j: isize\n"
+            "buat k: f32\n"
+            "buat l: f64\n"
+            "buat m: logika\n"
+            "buat n: kosong\n"
+            "buat o: tak_kembali\n"
+            "buat p1: *u8\n"
+            "buat p2: *tetap u8\n"
+            "buat p3: *volatil u16\n"
+            "buat p4: *tetap volatil u32\n"
+            "buat p5: *volatil tetap u32\n"
+            "buat arr: [u8; 512]\n"
+            "buat sl1: &[u8]\n"
+            "buat sl2: &tetap [u8]\n"
+            "buat opt1: u64?\n"
+            "buat opt2: *u8?\n"
+            "buat gen1: Hasil<u64, u32>\n"
+            "buat gen2: Hasil<Opsi<u64>, u32>\n"
+            "buat gen3: Daftar<Opsi<u64>>\n"
+            "buat gen4: A<B<C<u8>>>\n"
+            "buat gen5: Hasil<u64, u32>?\n"
+            "buat fn1: tugas(u64, u64): u64\n"
+            "buat fn2: tugas(u64, u64) -> u64\n"
+            "buat mod_cls: Mod.Kelas\n"
+            "buat legacy: bulat = 42\n"
+        )
+        prog = _parse(code)
+        decls = {s.name: s for s in prog.statements}
+
+        # Primitives & uninitialized LetDecl
+        for pname, tname in [
+            ("a", "u8"), ("b", "u16"), ("c", "u32"), ("d", "u64"),
+            ("e", "i8"), ("f", "i16"), ("g", "i32"), ("h", "i64"),
+            ("i", "usize"), ("j", "isize"), ("k", "f32"), ("l", "f64"),
+            ("m", "logika"), ("n", "kosong"), ("o", "tak_kembali"),
+        ]:
+            decl = decls[pname]
+            self.assertIsInstance(decl, ast.LetDecl)
+            self.assertIsNone(decl.value)
+            self.assertIsInstance(decl.type_expr, ast.TypePrimitive)
+            self.assertEqual(decl.type_expr.name, tname)
+            self.assertEqual(decl.type_name, tname)
+            self.assertEqual(ast.type_expr_to_str(decl.type_expr), tname)
+
+        # Pointers
+        p1 = decls["p1"].type_expr
+        self.assertIsInstance(p1, ast.TypePointer)
+        self.assertEqual(p1.inner.name, "u8")
+        self.assertFalse(p1.is_const)
+        self.assertFalse(p1.is_volatile)
+        self.assertEqual(decls["p1"].type_name, "*u8")
+
+        p2 = decls["p2"].type_expr
+        self.assertIsInstance(p2, ast.TypePointer)
+        self.assertTrue(p2.is_const)
+        self.assertFalse(p2.is_volatile)
+        self.assertEqual(decls["p2"].type_name, "*tetap u8")
+
+        p3 = decls["p3"].type_expr
+        self.assertIsInstance(p3, ast.TypePointer)
+        self.assertFalse(p3.is_const)
+        self.assertTrue(p3.is_volatile)
+        self.assertEqual(decls["p3"].type_name, "*volatil u16")
+
+        for key in ("p4", "p5"):
+            pt = decls[key].type_expr
+            self.assertIsInstance(pt, ast.TypePointer)
+            self.assertTrue(pt.is_const)
+            self.assertTrue(pt.is_volatile)
+            self.assertEqual(pt.inner.name, "u32")
+            self.assertEqual(decls[key].type_name, "*tetap volatil u32")
+
+        # Fixed-size array [u8; 512]
+        arr_t = decls["arr"].type_expr
+        self.assertIsInstance(arr_t, ast.TypeArray)
+        self.assertIsInstance(arr_t.elem, ast.TypePrimitive)
+        self.assertEqual(arr_t.elem.name, "u8")
+        self.assertIsInstance(arr_t.length, ast.Literal)
+        self.assertEqual(arr_t.length.value, 512)
+        self.assertEqual(decls["arr"].type_name, "[u8; 512]")
+
+        # Slices &[u8] & &tetap [u8]
+        sl1 = decls["sl1"].type_expr
+        self.assertIsInstance(sl1, ast.TypeSlice)
+        self.assertFalse(sl1.is_const)
+        self.assertEqual(sl1.elem.name, "u8")
+        self.assertEqual(decls["sl1"].type_name, "&[u8]")
+
+        sl2 = decls["sl2"].type_expr
+        self.assertIsInstance(sl2, ast.TypeSlice)
+        self.assertTrue(sl2.is_const)
+        self.assertEqual(sl2.elem.name, "u8")
+        self.assertEqual(decls["sl2"].type_name, "&tetap [u8]")
+
+        # Optionals u64?, *u8?, Hasil<u64, u32>?
+        opt1 = decls["opt1"].type_expr
+        self.assertIsInstance(opt1, ast.TypeOptional)
+        self.assertIsInstance(opt1.inner, ast.TypePrimitive)
+        self.assertEqual(opt1.inner.name, "u64")
+        self.assertEqual(decls["opt1"].type_name, "u64?")
+
+        opt2 = decls["opt2"].type_expr
+        self.assertIsInstance(opt2, ast.TypeOptional)
+        self.assertIsInstance(opt2.inner, ast.TypePointer)
+        self.assertEqual(decls["opt2"].type_name, "*u8?")
+
+        # Generics including nested >> and >>>
+        gen1 = decls["gen1"].type_expr
+        self.assertIsInstance(gen1, ast.TypeNamed)
+        self.assertEqual(gen1.name, "Hasil")
+        self.assertEqual(len(gen1.type_args), 2)
+        self.assertEqual(decls["gen1"].type_name, "Hasil<u64, u32>")
+
+        gen2 = decls["gen2"].type_expr
+        self.assertIsInstance(gen2, ast.TypeNamed)
+        self.assertEqual(gen2.name, "Hasil")
+        self.assertIsInstance(gen2.type_args[0], ast.TypeNamed)
+        self.assertEqual(gen2.type_args[0].name, "Opsi")
+        self.assertEqual(gen2.type_args[0].type_args[0].name, "u64")
+        self.assertEqual(gen2.type_args[1].name, "u32")
+        self.assertEqual(decls["gen2"].type_name, "Hasil<Opsi<u64>, u32>")
+
+        gen3 = decls["gen3"].type_expr
+        self.assertIsInstance(gen3, ast.TypeNamed)
+        self.assertEqual(gen3.name, "Daftar")
+        self.assertEqual(gen3.type_args[0].name, "Opsi")
+        self.assertEqual(gen3.type_args[0].type_args[0].name, "u64")
+        self.assertEqual(decls["gen3"].type_name, "Daftar<Opsi<u64>>")
+
+        gen4 = decls["gen4"].type_expr
+        self.assertEqual(decls["gen4"].type_name, "A<B<C<u8>>>")
+
+        gen5 = decls["gen5"].type_expr
+        self.assertIsInstance(gen5, ast.TypeOptional)
+        self.assertIsInstance(gen5.inner, ast.TypeNamed)
+        self.assertEqual(decls["gen5"].type_name, "Hasil<u64, u32>?")
+
+        # Function pointer types
+        for key in ("fn1", "fn2"):
+            ft = decls[key].type_expr
+            self.assertIsInstance(ft, ast.TypeFn)
+            self.assertEqual(len(ft.param_types), 2)
+            self.assertEqual([p.name for p in ft.param_types], ["u64", "u64"])
+            self.assertEqual(ft.return_type.name, "u64")
+            self.assertEqual(decls[key].type_name, "tugas(u64, u64): u64")
+
+        # Dotted module class & legacy initialized decl
+        self.assertIsInstance(decls["mod_cls"].type_expr, ast.TypeNamed)
+        self.assertEqual(decls["mod_cls"].type_name, "Mod.Kelas")
+        self.assertEqual(decls["legacy"].type_name, "bulat")
+        self.assertEqual(decls["legacy"].value.value, 42)
+
+    def test_literal_suffix_propagation(self):
+        code = (
+            "buat a = 0u8\n"
+            "buat b = 0xB8000u64\n"
+            "buat c = 3.14f32\n"
+            "buat d = -128i8\n"
+            "buat e = -9223372036854775808i64\n"
+            "buat f = 42\n"
+        )
+        prog = _parse(code)
+        vals = {s.name: s.value for s in prog.statements}
+        self.assertEqual(vals["a"].suffix, "u8")
+        self.assertEqual(vals["b"].value, 0xB8000)
+        self.assertEqual(vals["b"].suffix, "u64")
+        self.assertEqual(vals["c"].suffix, "f32")
+        self.assertEqual(vals["d"].value, -128)
+        self.assertEqual(vals["d"].suffix, "i8")
+        self.assertEqual(vals["e"].value, -9223372036854775808)
+        self.assertEqual(vals["e"].suffix, "i64")
+        self.assertIsNone(vals["f"].suffix)
+
+    # ------------------------------------------------------------ 2. Attributes
+    def test_attributes_on_all_systems_declarations(self):
+        code = (
+            "@tataletak(c)\n"
+            "@padat\n"
+            "@sejajar(4096)\n"
+            "struktur TabelHalaman {\n"
+            "    entri: [u64; 512]\n"
+            "}\n"
+            "@milik\n"
+            "struktur Pegangan { fd: i32 }\n"
+            "@tataletak(c)\n"
+            "gabungan Register {\n"
+            "    penuh: u64,\n"
+            "    byte: [u8; 8],\n"
+            "}\n"
+            "@tataletak(c)\n"
+            "enum Mode { Inti = 0, Pengguna = 1 }\n"
+            "@bagian(\".multiboot2\")\n"
+            "@sejajar(8)\n"
+            "statis tetap KEPALA: u32 = 0xE85250D6u32\n"
+            "@masuk\n"
+            "@tanpa_prolog\n"
+            "@ekspor\n"
+            "@konvensi(\"sysv\")\n"
+            "@jika(arsitektur == \"x86_64\")\n"
+            "tugas _mulai(): tak_kembali {\n"
+            "    selama benar {}\n"
+            "}\n"
+            "@panik\n"
+            "tugas penangan_panik(): tak_kembali {\n"
+            "    selama benar {}\n"
+            "}\n"
+            "@interupsi\n"
+            "tugas irq_timer(rangka: *u64) -> kosong {\n"
+            "    kembalikan\n"
+            "}\n"
+        )
+        prog = _parse(code)
+        self.assertEqual(len(prog.statements), 8)
+
+        s_tbl = prog.statements[0]
+        self.assertIsInstance(s_tbl, ast.StructDecl)
+        self.assertEqual([a.name for a in s_tbl.attrs], ["tataletak", "padat", "sejajar"])
+        self.assertEqual(s_tbl.attrs[0].args[0].name, "c")
+        self.assertEqual(s_tbl.attrs[1].args, [])
+        self.assertEqual(s_tbl.attrs[2].args[0].value, 4096)
+
+        s_own = prog.statements[1]
+        self.assertEqual([a.name for a in s_own.attrs], ["milik"])
+
+        u_reg = prog.statements[2]
+        self.assertIsInstance(u_reg, ast.UnionDecl)
+        self.assertEqual([a.name for a in u_reg.attrs], ["tataletak"])
+
+        e_mode = prog.statements[3]
+        self.assertIsInstance(e_mode, ast.EnumDecl)
+        self.assertEqual([a.name for a in e_mode.attrs], ["tataletak"])
+
+        st_hdr = prog.statements[4]
+        self.assertIsInstance(st_hdr, ast.StaticDecl)
+        self.assertTrue(st_hdr.is_const)
+        self.assertEqual([a.name for a in st_hdr.attrs], ["bagian", "sejajar"])
+        self.assertEqual(st_hdr.attrs[0].args[0].value, ".multiboot2")
+        self.assertEqual(st_hdr.attrs[1].args[0].value, 8)
+
+        fn_entry = prog.statements[5]
+        self.assertIsInstance(fn_entry, ast.FnDecl)
+        self.assertTrue(fn_entry.is_export)
+        self.assertEqual(
+            [a.name for a in fn_entry.attrs],
+            ["masuk", "tanpa_prolog", "ekspor", "konvensi", "jika"],
+        )
+        self.assertEqual(fn_entry.attrs[3].args[0].value, "sysv")
+        jika_arg = fn_entry.attrs[4].args[0]
+        self.assertIsInstance(jika_arg, ast.Binary)
+        self.assertEqual(jika_arg.op, "==")
+
+        fn_panic = prog.statements[6]
+        self.assertEqual([a.name for a in fn_panic.attrs], ["panik"])
+
+        fn_irq = prog.statements[7]
+        self.assertEqual([a.name for a in fn_irq.attrs], ["interupsi"])
+        self.assertIsInstance(fn_irq.return_type_expr, ast.TypePrimitive)
+        self.assertEqual(fn_irq.return_type, "kosong")
+
+    # ------------------------------------------------------------ 3. Decls
+    def test_struct_bitfields_union_enum_extern_export_static(self):
+        code = (
+            "struktur EntriHalaman<T> {\n"
+            "    hadir: u64 : 1,\n"
+            "    tulis: u64 : 1,\n"
+            "    alamat: u64 : 40 = 0u64,\n"
+            "    cadangan: T;\n"
+            "}\n"
+            "gabungan Nilai64 {\n"
+            "    angka: u64\n"
+            "    byte: [u8; 8]\n"
+            "}\n"
+            "enum Pesan<T> {\n"
+            "    Kosong,\n"
+            "    Kode = 1,\n"
+            "    Isi(u32, T),\n"
+            "    Paket { x: u16, y: u16 },\n"
+            "}\n"
+            "eksternal \"C\" {\n"
+            "    tugas memset(dst: *u8, val: i32, n: usize): *u8;\n"
+            "    tugas kprintf(fmt: *tetap u8, ...) -> i32\n"
+            "}\n"
+            "ekspor tugas tambah<T>(a: T, b: T) -> T {\n"
+            "    kembalikan a + b\n"
+            "}\n"
+            "statis PENGHITUNG: u64 = 0u64\n"
+            "statis tetap BATAS: usize = 4096usize\n"
+            "statis BUFER: [u8; 64]\n"
+        )
+        prog = _parse(code)
+        self.assertEqual(len(prog.statements), 8)
+
+        # Struct with bitfields, default, generic param
+        st = prog.statements[0]
+        self.assertIsInstance(st, ast.StructDecl)
+        self.assertEqual(st.name, "EntriHalaman")
+        self.assertEqual(st.type_params, ["T"])
+        self.assertEqual(len(st.fields), 4)
+        self.assertEqual(st.fields[0].name, "hadir")
+        self.assertEqual(st.fields[0].bit_width, 1)
+        self.assertEqual(st.fields[2].name, "alamat")
+        self.assertEqual(st.fields[2].bit_width, 40)
+        self.assertEqual(st.fields[2].default_value.value, 0)
+        self.assertEqual(st.fields[3].type_expr.name, "T")
+
+        # Union
+        un = prog.statements[1]
+        self.assertIsInstance(un, ast.UnionDecl)
+        self.assertEqual(un.name, "Nilai64")
+        self.assertEqual([f.name for f in un.fields], ["angka", "byte"])
+
+        # Enum (unit, discriminant, tuple, struct variants)
+        en = prog.statements[2]
+        self.assertIsInstance(en, ast.EnumDecl)
+        self.assertEqual(en.name, "Pesan")
+        self.assertEqual(en.type_params, ["T"])
+        self.assertEqual(len(en.variants), 4)
+        self.assertEqual(en.variants[0].name, "Kosong")
+        self.assertIsNone(en.variants[0].discriminant)
+        self.assertEqual(en.variants[1].name, "Kode")
+        self.assertEqual(en.variants[1].discriminant.value, 1)
+        self.assertEqual(en.variants[2].name, "Isi")
+        self.assertEqual(len(en.variants[2].tuple_types), 2)
+        self.assertEqual(en.variants[3].name, "Paket")
+        self.assertEqual([f.name for f in en.variants[3].struct_fields], ["x", "y"])
+
+        # Extern "C"
+        ex = prog.statements[3]
+        self.assertIsInstance(ex, ast.ExternDecl)
+        self.assertEqual(ex.abi, "C")
+        self.assertEqual(len(ex.decls), 2)
+        fn_ms, fn_kp = ex.decls
+        self.assertIsInstance(fn_ms, ast.ExternFnSig)
+        self.assertEqual(fn_ms.name, "memset")
+        self.assertEqual([p[0] for p in fn_ms.params], ["dst", "val", "n"])
+        self.assertIsInstance(fn_ms.param_types["dst"], ast.TypePointer)
+        self.assertIsInstance(fn_ms.return_type, ast.TypePointer)
+        self.assertFalse(fn_ms.is_variadic)
+
+        self.assertEqual(fn_kp.name, "kprintf")
+        self.assertTrue(fn_kp.is_variadic)
+        self.assertEqual(fn_kp.return_type.name, "i32")
+
+        # Export generic function
+        fn_add = prog.statements[4]
+        self.assertIsInstance(fn_add, ast.FnDecl)
+        self.assertTrue(fn_add.is_export)
+        self.assertEqual(fn_add.name, "tambah")
+        self.assertEqual(fn_add.type_params, ["T"])
+        self.assertEqual(fn_add.param_types, {"a": "T", "b": "T"})
+        self.assertEqual(fn_add.param_type_exprs["a"].name, "T")
+        self.assertEqual(fn_add.return_type, "T")
+        self.assertEqual(fn_add.return_type_expr.name, "T")
+
+        # Statics
+        s1, s2, s3 = prog.statements[5], prog.statements[6], prog.statements[7]
+        self.assertIsInstance(s1, ast.StaticDecl)
+        self.assertFalse(s1.is_const)
+        self.assertEqual(s1.name, "PENGHITUNG")
+        self.assertEqual(s1.value.value, 0)
+
+        self.assertIsInstance(s2, ast.StaticDecl)
+        self.assertTrue(s2.is_const)
+        self.assertEqual(s2.name, "BATAS")
+        self.assertEqual(s2.type_expr.name, "usize")
+
+        self.assertIsInstance(s3, ast.StaticDecl)
+        self.assertIsNone(s3.value)
+        self.assertIsInstance(s3.type_expr, ast.TypeArray)
+
+    # ------------------------------------------------------------ 4. Stmts
+    def test_unsafe_defer_inline_asm_and_compile_assert(self):
+        code = (
+            "bahaya {\n"
+            "    rakitan { \"outb %0, %1\" ; masukan(\"a\"(v), \"Nd\"(p)) ; rusak(\"memory\") }\n"
+            "    rakitan {\n"
+            "        \"inb %1, %0\"\n"
+            "        keluaran(\"=a\"(hasil))\n"
+            "        masukan(\"Nd\"(port))\n"
+            "        rusak(\"memory\", \"cc\")\n"
+            "    }\n"
+            "}\n"
+            "tunda {\n"
+            "    tutup(fd)\n"
+            "}\n"
+            "tunda lepaskan(kunci)\n"
+            "pastikan_kompilasi(ukuran(GerbangIDT) == 16, \"IDT harus 16 byte\")\n"
+            "pastikan_kompilasi(sejajar(TabelHalaman) == 4096)\n"
+        )
+        prog = _parse(code)
+        self.assertEqual(len(prog.statements), 5)
+
+        ub = prog.statements[0]
+        self.assertIsInstance(ub, ast.UnsafeBlock)
+        self.assertEqual(len(ub.body.statements), 2)
+
+        asm1 = ub.body.statements[0]
+        self.assertIsInstance(asm1, ast.InlineAsmStmt)
+        self.assertEqual(asm1.template, "outb %0, %1")
+        self.assertEqual(asm1.outputs, [])
+        self.assertEqual(len(asm1.inputs), 2)
+        self.assertIsInstance(asm1.inputs[0], ast.AsmOperand)
+        self.assertEqual(asm1.inputs[0].constraint, "a")
+        self.assertEqual(asm1.inputs[0].expr.name, "v")
+        self.assertEqual(asm1.inputs[1].constraint, "Nd")
+        self.assertEqual(asm1.inputs[1].expr.name, "p")
+        self.assertEqual(asm1.clobbers, ["memory"])
+        self.assertTrue(asm1.is_volatile)
+
+        asm2 = ub.body.statements[1]
+        self.assertIsInstance(asm2, ast.InlineAsmStmt)
+        self.assertEqual(asm2.template, "inb %1, %0")
+        self.assertEqual(len(asm2.outputs), 1)
+        self.assertEqual(asm2.outputs[0].constraint, "=a")
+        self.assertEqual(asm2.outputs[0].expr.name, "hasil")
+        self.assertEqual(len(asm2.inputs), 1)
+        self.assertEqual(asm2.clobbers, ["memory", "cc"])
+
+        d_blk = prog.statements[1]
+        self.assertIsInstance(d_blk, ast.DeferStmt)
+        self.assertTrue(d_blk.is_block)
+        self.assertIsInstance(d_blk.body, ast.Block)
+
+        d_stmt = prog.statements[2]
+        self.assertIsInstance(d_stmt, ast.DeferStmt)
+        self.assertFalse(d_stmt.is_block)
+        self.assertIsInstance(d_stmt.body, ast.ExprStmt)
+
+        ca1 = prog.statements[3]
+        self.assertIsInstance(ca1, ast.CompileAssertStmt)
+        self.assertIsInstance(ca1.condition, ast.Binary)
+        self.assertEqual(ca1.message, "IDT harus 16 byte")
+
+        ca2 = prog.statements[4]
+        self.assertIsInstance(ca2, ast.CompileAssertStmt)
+        self.assertIsNone(ca2.message)
+
+    # ------------------------------------------------------------ 5. Exprs
+    def test_systems_expressions_and_match_enum_patterns(self):
+        code = (
+            "buat vga = 0xB8000 sebagai *volatil u16\n"
+            "buat sum = a + b sebagai u64\n"
+            "buat cmp = x sebagai u64 < 10\n"
+            "buat tern = flag sebagai logika ? 1 : 2\n"
+            "buat opt_cast = ptr sebagai *u8?\n"
+            "buat addr = &x\n"
+            "buat raw = &x sebagai usize\n"
+            "buat val = *ptr\n"
+            "buat deref_cast = *ptr sebagai u64\n"
+            "*ptr = 42\n"
+            "*ptr += 1\n"
+            "*(0xB8000 sebagai *volatil u16) = 0x0F41u16\n"
+            "buat s2 = pindah s\n"
+            "buat pt = Titik { x: 1, y: 2 }\n"
+            "buat empty = Kosong {}\n"
+            "buat ok = Hasil::Ok(10)\n"
+            "buat unit = Status::Kosong\n"
+            "buat pkt = Pesan::Data { kode: 1, isi: 2 }\n"
+            "buat zeroes = [0u8; 512]\n"
+            "buat s_ab = buf[0..16]\n"
+            "buat s_to = buf[..16]\n"
+            "buat s_from = buf[4..]\n"
+            "buat s_all = buf[..]\n"
+            "buat m = cocokkan res {\n"
+            "    pola Hasil::Ok(v) => v\n"
+            "    pola Hasil::Galat(e) => e\n"
+            "    pola Warna::Merah | Warna::Biru => 1\n"
+            "    pola Paket::Data { x, y } => x + y\n"
+            "    pola Paket::Penuh { x: px, y: py } => px + py\n"
+            "    lainnya => 0\n"
+            "}\n"
+        )
+        prog = _parse(code)
+        by_name = {s.name: s.value for s in prog.statements if isinstance(s, ast.LetDecl)}
+
+        # CastExpr & precedence
+        vga = by_name["vga"]
+        self.assertIsInstance(vga, ast.CastExpr)
+        self.assertEqual(vga.expr.value, 0xB8000)
+        self.assertIsInstance(vga.target_type, ast.TypePointer)
+        self.assertTrue(vga.target_type.is_volatile)
+
+        # a + (b sebagai u64)
+        sm = by_name["sum"]
+        self.assertIsInstance(sm, ast.Binary)
+        self.assertEqual(sm.op, "+")
+        self.assertIsInstance(sm.right, ast.CastExpr)
+
+        # (x sebagai u64) < 10
+        cmp_e = by_name["cmp"]
+        self.assertIsInstance(cmp_e, ast.Binary)
+        self.assertEqual(cmp_e.op, "<")
+        self.assertIsInstance(cmp_e.left, ast.CastExpr)
+
+        # (flag sebagai logika) ? 1 : 2
+        tern = by_name["tern"]
+        self.assertIsInstance(tern, ast.Ternary)
+        self.assertIsInstance(tern.condition, ast.CastExpr)
+        self.assertIsInstance(tern.condition.target_type, ast.TypePrimitive)
+
+        # ptr sebagai *u8?
+        opt_c = by_name["opt_cast"]
+        self.assertIsInstance(opt_c, ast.CastExpr)
+        self.assertIsInstance(opt_c.target_type, ast.TypeOptional)
+
+        # AddrOf, Deref, Cast interaction
+        self.assertIsInstance(by_name["addr"], ast.AddrOfExpr)
+        self.assertIsInstance(by_name["raw"], ast.CastExpr)
+        self.assertIsInstance(by_name["raw"].expr, ast.AddrOfExpr)
+        self.assertIsInstance(by_name["val"], ast.DerefExpr)
+        self.assertIsInstance(by_name["deref_cast"], ast.CastExpr)
+        self.assertIsInstance(by_name["deref_cast"].expr, ast.DerefExpr)
+
+        # Deref assignments
+        deref_assigns = [
+            s.expr for s in prog.statements
+            if isinstance(s, ast.ExprStmt) and isinstance(s.expr, ast.AssignExpr)
+        ]
+        self.assertEqual(len(deref_assigns), 3)
+        self.assertIsInstance(deref_assigns[0].target, ast.DerefExpr)
+        self.assertEqual(deref_assigns[0].op, "=")
+        self.assertEqual(deref_assigns[0].value.value, 42)
+        self.assertEqual(deref_assigns[1].op, "+=")
+        self.assertIsInstance(deref_assigns[2].target.operand, ast.CastExpr)
+
+        # MoveExpr
+        mv = by_name["s2"]
+        self.assertIsInstance(mv, ast.MoveExpr)
+        self.assertEqual(mv.operand.name, "s")
+
+        # StructInitExpr
+        pt = by_name["pt"]
+        self.assertIsInstance(pt, ast.StructInitExpr)
+        self.assertEqual(pt.type_name, "Titik")
+        self.assertEqual([(k, v.value) for k, v in pt.fields], [("x", 1), ("y", 2)])
+
+        emp = by_name["empty"]
+        self.assertIsInstance(emp, ast.StructInitExpr)
+        self.assertEqual(emp.type_name, "Kosong")
+        self.assertEqual(emp.fields, [])
+
+        # EnumVariantExpr
+        ok = by_name["ok"]
+        self.assertIsInstance(ok, ast.EnumVariantExpr)
+        self.assertEqual(ok.enum_name, "Hasil")
+        self.assertEqual(ok.variant, "Ok")
+        self.assertEqual(len(ok.args), 1)
+        self.assertEqual(ok.args[0].value, 10)
+
+        unit = by_name["unit"]
+        self.assertIsInstance(unit, ast.EnumVariantExpr)
+        self.assertEqual(unit.enum_name, "Status")
+        self.assertEqual(unit.variant, "Kosong")
+        self.assertEqual(unit.args, [])
+        self.assertEqual(unit.named_args, [])
+
+        pkt = by_name["pkt"]
+        self.assertIsInstance(pkt, ast.EnumVariantExpr)
+        self.assertEqual(pkt.enum_name, "Pesan")
+        self.assertEqual(pkt.variant, "Data")
+        self.assertEqual([(k, v.value) for k, v in pkt.named_args], [("kode", 1), ("isi", 2)])
+
+        # ArrayRepeatExpr
+        zr = by_name["zeroes"]
+        self.assertIsInstance(zr, ast.ArrayRepeatExpr)
+        self.assertEqual(zr.value.value, 0)
+        self.assertEqual(zr.value.suffix, "u8")
+        self.assertEqual(zr.count.value, 512)
+
+        # SliceExpr variants
+        s_ab = by_name["s_ab"]
+        self.assertIsInstance(s_ab, ast.SliceExpr)
+        self.assertEqual(s_ab.start.value, 0)
+        self.assertEqual(s_ab.end.value, 16)
+
+        s_to = by_name["s_to"]
+        self.assertIsInstance(s_to, ast.SliceExpr)
+        self.assertIsNone(s_to.start)
+        self.assertEqual(s_to.end.value, 16)
+
+        s_from = by_name["s_from"]
+        self.assertIsInstance(s_from, ast.SliceExpr)
+        self.assertEqual(s_from.start.value, 4)
+        self.assertIsNone(s_from.end)
+
+        s_all = by_name["s_all"]
+        self.assertIsInstance(s_all, ast.SliceExpr)
+        self.assertIsNone(s_all.start)
+        self.assertIsNone(s_all.end)
+
+        # Match enum destructuring patterns
+        m = by_name["m"]
+        self.assertIsInstance(m, ast.MatchExpr)
+        self.assertEqual(len(m.arms), 6)
+
+        p_ok = m.arms[0].patterns[0]
+        self.assertEqual(p_ok.kind, "enum")
+        self.assertEqual(p_ok.enum_name, "Hasil")
+        self.assertEqual(p_ok.variant_name, "Ok")
+        self.assertEqual(p_ok.bindings, ["v"])
+
+        p_err = m.arms[1].patterns[0]
+        self.assertEqual(p_err.kind, "enum")
+        self.assertEqual(p_err.enum_name, "Hasil")
+        self.assertEqual(p_err.variant_name, "Galat")
+        self.assertEqual(p_err.bindings, ["e"])
+
+        self.assertEqual(len(m.arms[2].patterns), 2)
+        self.assertEqual(m.arms[2].patterns[0].variant_name, "Merah")
+        self.assertEqual(m.arms[2].patterns[1].variant_name, "Biru")
+
+        p_st = m.arms[3].patterns[0]
+        self.assertEqual(p_st.kind, "enum")
+        self.assertEqual(p_st.enum_name, "Paket")
+        self.assertEqual(p_st.variant_name, "Data")
+        self.assertEqual(p_st.bindings, ["x", "y"])
+
+        p_ren = m.arms[4].patterns[0]
+        self.assertEqual(p_ren.kind, "enum")
+        self.assertEqual(p_ren.bindings, ["px", "py"])
+        self.assertEqual(p_ren.value, {"x": "px", "y": "py"})
+
+    def test_struct_literal_disambiguation_in_control_headers(self):
+        code = (
+            "jika kondisi { cetak(1) }\n"
+            "jika kosong_ok {}\n"
+            "selama jalan {}\n"
+            "cocokkan x { pola 1 => 10, lainnya => 0 }\n"
+            "untuk item dari koleksi {}\n"
+            "tugas cek(a: bulat): bulat syarat a {\n"
+            "    kembalikan a\n"
+            "}\n"
+            "jika (Titik { x: 1, y: 2 }).x == 1 { cetak(2) }\n"
+        )
+        prog = _parse(code)
+        self.assertIsInstance(prog.statements[0], ast.IfStmt)
+        self.assertIsInstance(prog.statements[0].condition, ast.Var)
+        self.assertIsInstance(prog.statements[1], ast.IfStmt)
+        self.assertIsInstance(prog.statements[1].condition, ast.Var)
+        self.assertIsInstance(prog.statements[2], ast.WhileStmt)
+        self.assertIsInstance(prog.statements[2].condition, ast.Var)
+        self.assertIsInstance(prog.statements[3].expr, ast.MatchExpr)
+        self.assertIsInstance(prog.statements[3].expr.subject, ast.Var)
+        self.assertIsInstance(prog.statements[4], ast.ForInStmt)
+        self.assertIsInstance(prog.statements[4].iterable, ast.Var)
+        self.assertIsInstance(prog.statements[5], ast.FnDecl)
+        self.assertIsInstance(prog.statements[5].syarat, ast.Var)
+        # Parenthesized struct literal inside if condition MUST still work
+        self.assertIsInstance(prog.statements[6], ast.IfStmt)
+        self.assertIsInstance(prog.statements[6].condition.left.obj, ast.StructInitExpr)
+
+    # ------------------------------------------------------------ 6. Collisions
+    def test_contextual_keyword_no_collisions_regression(self):
+        code = (
+            "buat app = Layanan.baru()\n"
+            "app.statis(\"/aset\", \"./public\")\n"
+            "buat struktur = 1\n"
+            "buat gabungan = 2\n"
+            "buat enum = 3\n"
+            "buat bahaya = 4\n"
+            "buat tunda = 5\n"
+            "buat rakitan = 6\n"
+            "buat eksternal = 7\n"
+            "buat ekspor = 8\n"
+            "buat statis = 9\n"
+            "buat volatil = 10\n"
+            "buat pindah = 11\n"
+            "buat pastikan_kompilasi = 12\n"
+            "struktur = 100\n"
+            "tunda = 200\n"
+            "statis = 300\n"
+            "pindah = 400\n"
+            "jika bahaya { cetak(struktur + tunda + statis + pindah) }\n"
+            "cetak(tunda(1), statis(2), pindah + 1, pindah & 1)\n"
+        )
+        prog = _parse(code)
+        let_names = [s.name for s in prog.statements if isinstance(s, ast.LetDecl)]
+        self.assertEqual(let_names, [
+            "app", "struktur", "gabungan", "enum", "bahaya", "tunda",
+            "rakitan", "eksternal", "ekspor", "statis", "volatil",
+            "pindah", "pastikan_kompilasi",
+        ])
+        # Verify app.statis(...) parsed as method Call on Dot
+        call_statis = prog.statements[1].expr
+        self.assertIsInstance(call_statis, ast.Call)
+        self.assertIsInstance(call_statis.callee, ast.Dot)
+        self.assertEqual(call_statis.callee.name, "statis")
+
+        # Verify `jika bahaya { ... }` parsed as IfStmt with Var("bahaya")
+        if_stmt = prog.statements[18]
+        self.assertIsInstance(if_stmt, ast.IfStmt)
+        self.assertIsInstance(if_stmt.condition, ast.Var)
+        self.assertEqual(if_stmt.condition.name, "bahaya")
+
+    def test_backwards_compat_typechecker_untouched(self):
+        code = (
+            "kelas Titik2D {\n"
+            "    buat x: bulat = 0\n"
+            "    tugas baru(x: bulat) { ini.x = x }\n"
+            "    tugas ambil(): bulat { kembalikan ini.x }\n"
+            "}\n"
+            "buat t: Titik2D = Titik2D(7)\n"
+            "buat v: bulat = t.ambil()\n"
+            "cetak(v)\n"
+        )
+        prog = _parse(code)
+        diags = check_program(prog, "<compat>", code, strict=True)
+        self.assertEqual(diags, [])
+
+    def test_deep_generics_cast_edge_cases_and_attrs(self):
+        code = (
+            "buat g1: Hasil<Daftar<Opsi<u64>>, u32>\n"
+            "buat g2: Hasil<Opsi<u64>, Opsi<u32>>\n"
+            "buat g3: A<B<C<D<u8>>>>\n"
+            "buat arr_expr: [u8; 4 * 1024]\n"
+            "buat chained = a sebagai usize sebagai *volatil u32\n"
+            "buat fn_cast = ptr sebagai tugas(u64, u64) -> u64\n"
+            "buat arr_ptr = raw sebagai *tetap [u8; 16]\n"
+            "buat sh = x sebagai u64 >> 8\n"
+            "buat mask = x sebagai u64 & 0xFF\n"
+            "jika x sebagai Ukuran < 10 { cetak(1) }\n"
+            "@jika(arsitektur == \"x86_64\")\n"
+            "eksternal \"C\" {\n"
+            "    @konvensi(\"sysv\")\n"
+            "    tugas tulis_serial(b: u8): kosong;\n"
+            "    tugas henti()\n"
+            "}\n"
+            "@bagian(\".rodata\")\n"
+            "tetap VERSI: u32 = 3u32\n"
+            "tunda bahaya { *p = 0 }\n"
+            "rakitan {\n"
+            "    \"cli\"\n"
+            "    \"hlt\"\n"
+            "    tanpa_volatil\n"
+            "}\n"
+            "buat hasil_m = cocokkan kode {\n"
+            "    pola Hasil::Ok(v) jika v > 0 => Titik { x: v, y: 1 }\n"
+            "    pola Hasil::Ok(_) => Titik { x: 0, y: 0 }\n"
+            "    lainnya => Titik { x: -1, y: -1 }\n"
+            "}\n"
+            "struktur adalah 1\n"
+            "tunda jadi 5\n"
+            "jika pindah maka cetak(1)\n"
+        )
+        prog = _parse(code)
+        by_name = {s.name: s for s in prog.statements if isinstance(s, ast.LetDecl)}
+        self.assertEqual(by_name["g1"].type_name, "Hasil<Daftar<Opsi<u64>>, u32>")
+        self.assertEqual(by_name["g2"].type_name, "Hasil<Opsi<u64>, Opsi<u32>>")
+        self.assertEqual(by_name["g3"].type_name, "A<B<C<D<u8>>>>")
+        self.assertEqual(by_name["arr_expr"].type_name, "[u8; 4 * 1024]")
+
+        # Chained casts
+        ch = by_name["chained"].value
+        self.assertIsInstance(ch, ast.CastExpr)
+        self.assertIsInstance(ch.expr, ast.CastExpr)
+        self.assertIsInstance(ch.target_type, ast.TypePointer)
+
+        # Cast to fn ptr & array ptr
+        self.assertIsInstance(by_name["fn_cast"].value.target_type, ast.TypeFn)
+        self.assertIsInstance(by_name["arr_ptr"].value.target_type, ast.TypePointer)
+        self.assertIsInstance(by_name["arr_ptr"].value.target_type.inner, ast.TypeArray)
+
+        # Cast precedence with >> and &
+        self.assertIsInstance(by_name["sh"].value, ast.Binary)
+        self.assertEqual(by_name["sh"].value.op, ">>")
+        self.assertIsInstance(by_name["sh"].value.left, ast.CastExpr)
+        self.assertIsInstance(by_name["mask"].value, ast.Binary)
+        self.assertEqual(by_name["mask"].value.op, "&")
+        self.assertIsInstance(by_name["mask"].value.left, ast.CastExpr)
+
+        # Named type cast followed by `< 10` backtracks cleanly
+        if_named = prog.statements[9]
+        self.assertIsInstance(if_named, ast.IfStmt)
+        self.assertIsInstance(if_named.condition, ast.Binary)
+        self.assertEqual(if_named.condition.op, "<")
+        self.assertIsInstance(if_named.condition.left, ast.CastExpr)
+        self.assertEqual(if_named.condition.left.target_type.name, "Ukuran")
+
+        # Extern attrs & inner fn attrs
+        ext = prog.statements[10]
+        self.assertIsInstance(ext, ast.ExternDecl)
+        self.assertEqual([a.name for a in ext.attrs], ["jika"])
+        self.assertEqual([a.name for a in ext.decls[0].attrs], ["konvensi"])
+        self.assertIsNone(ext.decls[1].return_type)
+
+        # LetDecl attrs
+        self.assertEqual([a.name for a in by_name["VERSI"].attrs], ["bagian"])
+
+        # tunda bahaya { ... }
+        defer_u = prog.statements[12]
+        self.assertIsInstance(defer_u, ast.DeferStmt)
+        self.assertFalse(defer_u.is_block)
+        self.assertIsInstance(defer_u.body, ast.UnsafeBlock)
+
+        # Multiline rakitan + tanpa_volatil
+        asm_ml = prog.statements[13]
+        self.assertIsInstance(asm_ml, ast.InlineAsmStmt)
+        self.assertEqual(asm_ml.template, "cli\nhlt")
+        self.assertFalse(asm_ml.is_volatile)
+
+        # Match arm with guard, wildcard binding, & struct literal body
+        mm = by_name["hasil_m"].value
+        self.assertIsInstance(mm, ast.MatchExpr)
+        self.assertIsNotNone(mm.arms[0].guard)
+        self.assertIsInstance(mm.arms[0].body, ast.StructInitExpr)
+        self.assertEqual(mm.arms[1].patterns[0].bindings, ["_"])
+
+        # Paper-style contextual keywords didn't collide
+        self.assertEqual(by_name["struktur"].value.value, 1)
+        self.assertIsInstance(prog.statements[16].expr, ast.AssignExpr)
+        self.assertEqual(prog.statements[16].expr.target.name, "tunda")
+        self.assertIsInstance(prog.statements[17], ast.IfStmt)
+        self.assertIsInstance(prog.statements[17].condition, ast.Var)
+        self.assertEqual(prog.statements[17].condition.name, "pindah")
+
+    def test_syntax_error_cases(self):
+        bad_snippets = [
+            "struktur S { a: u8 b: u8 }\n",
+            "enum E { A B }\n",
+            "buat p = Titik { x: 1 y: 2 }\n",
+            "@padat\n123\n",
+            "rakitan { \"nop\" ; salah(\"x\") }\n",
+            "pastikan_kompilasi(1 == 1, 123)\n",
+        ]
+        for bad in bad_snippets:
+            with self.subTest(bad=bad.strip()):
+                with self.assertRaises(MohedeError) as ctx:
+                    _parse(bad, "<bad-sys>")
+                self.assertEqual(ctx.exception.kind, "Error Sintaks")
+
+
+if __name__ == "__main__":
+    unittest.main()

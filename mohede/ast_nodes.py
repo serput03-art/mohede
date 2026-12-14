@@ -40,6 +40,8 @@ class LetDecl(Node):
     persistent: bool = False
     line: int = 1
     col: int = 1
+    type_expr: Any = None
+    attrs: List[Any] = field(default_factory=list)
 
 
 @dataclass
@@ -149,6 +151,11 @@ class FnDecl(Node):
     return_type: Optional[str] = None
     line: int = 1
     col: int = 1
+    attrs: List[Any] = field(default_factory=list)
+    type_params: List[str] = field(default_factory=list)
+    is_export: bool = False
+    param_type_exprs: Dict[str, Any] = field(default_factory=dict)
+    return_type_expr: Any = None
 
 
 @dataclass
@@ -219,6 +226,7 @@ class Literal(Node):
     value: Any = None
     line: int = 1
     col: int = 1
+    suffix: Optional[str] = None
 
 
 @dataclass
@@ -316,15 +324,20 @@ class Lambda(Node):
     return_type: Optional[str] = None
     line: int = 1
     col: int = 1
+    param_type_exprs: Dict[str, Any] = field(default_factory=dict)
+    return_type_expr: Any = None
 
 
 @dataclass
 class MatchPattern(Node):
-    """Satu pola pada cabang `cocokkan`: literal, range (a..b), bind, wildcard."""
-    kind: str = "wildcard"   # "literal" | "range" | "bind" | "wildcard"
+    """Satu pola pada cabang `cocokkan`: literal, range (a..b), bind, wildcard, enum."""
+    kind: str = "wildcard"   # "literal" | "range" | "bind" | "wildcard" | "enum"
     value: Any = None
     line: int = 1
     col: int = 1
+    enum_name: Optional[str] = None
+    variant_name: Optional[str] = None
+    bindings: List[Any] = field(default_factory=list)
 
 
 @dataclass
@@ -396,5 +409,329 @@ class ViewDecl(Node):
     name: str = ""
     params: List[Tuple[str, Any]] = field(default_factory=list)
     body: Any = None
+    line: int = 1
+    col: int = 1
+
+
+# --------------------------------------------------- v3.0.0 tipe sistem
+class TypeExpr(Node):
+    """Kelas dasar untuk semua ekspresi tipe Mohede v3.0.0."""
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class TypePrimitive(TypeExpr):
+    name: str = ""
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class TypeNamed(TypeExpr):
+    name: str = ""
+    type_args: List[Any] = field(default_factory=list)
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class TypePointer(TypeExpr):
+    inner: Any = None
+    is_const: bool = False
+    is_volatile: bool = False
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class TypeArray(TypeExpr):
+    elem: Any = None
+    length: Any = None
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class TypeSlice(TypeExpr):
+    elem: Any = None
+    is_const: bool = False
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class TypeOptional(TypeExpr):
+    inner: Any = None
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class TypeFn(TypeExpr):
+    param_types: List[Any] = field(default_factory=list)
+    return_type: Any = None
+    line: int = 1
+    col: int = 1
+
+
+def _const_expr_to_str(expr: Any) -> str:
+    if isinstance(expr, int):
+        return str(expr)
+    if isinstance(expr, Literal):
+        return str(expr.value)
+    if isinstance(expr, Var):
+        return expr.name
+    if isinstance(expr, Unary):
+        return f"{expr.op}{_const_expr_to_str(expr.operand)}"
+    if isinstance(expr, Binary):
+        return f"{_const_expr_to_str(expr.left)} {expr.op} {_const_expr_to_str(expr.right)}"
+    return str(expr)
+
+
+def type_expr_to_str(t: Any) -> str:
+    """Konversi TypeExpr menjadi representasi string kanonik (kompatibel mundur)."""
+    if t is None:
+        return ""
+    if isinstance(t, str):
+        return t
+    if isinstance(t, TypePrimitive):
+        return t.name
+    if isinstance(t, TypeNamed):
+        if t.type_args:
+            args = ", ".join(type_expr_to_str(a) for a in t.type_args)
+            return f"{t.name}<{args}>"
+        return t.name
+    if isinstance(t, TypePointer):
+        quals = []
+        if t.is_const:
+            quals.append("tetap")
+        if t.is_volatile:
+            quals.append("volatil")
+        inner_s = type_expr_to_str(t.inner)
+        if quals:
+            return f"*{' '.join(quals)} {inner_s}"
+        return f"*{inner_s}"
+    if isinstance(t, TypeArray):
+        return f"[{type_expr_to_str(t.elem)}; {_const_expr_to_str(t.length)}]"
+    if isinstance(t, TypeSlice):
+        elem_s = type_expr_to_str(t.elem)
+        return f"&tetap [{elem_s}]" if t.is_const else f"&[{elem_s}]"
+    if isinstance(t, TypeOptional):
+        return f"{type_expr_to_str(t.inner)}?"
+    if isinstance(t, TypeFn):
+        params = ", ".join(type_expr_to_str(p) for p in t.param_types)
+        if t.return_type is not None:
+            return f"tugas({params}): {type_expr_to_str(t.return_type)}"
+        return f"tugas({params})"
+    return str(t)
+
+
+# ----------------------------------------- v3.0.0 deklarasi/pernyataan sistem
+@dataclass
+class Attribute(Node):
+    """Atribut kompilasi `@nama` atau `@nama(arg1, ...)`."""
+    name: str = ""
+    args: List[Any] = field(default_factory=list)
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class StructField(Node):
+    name: str = ""
+    type_expr: Any = None
+    bit_width: Any = None
+    default_value: Any = None
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class StructDecl(Node):
+    name: str = ""
+    type_params: List[str] = field(default_factory=list)
+    fields: List[Any] = field(default_factory=list)
+    attrs: List[Any] = field(default_factory=list)
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class UnionDecl(Node):
+    name: str = ""
+    fields: List[Any] = field(default_factory=list)
+    attrs: List[Any] = field(default_factory=list)
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class EnumVariant(Node):
+    name: str = ""
+    discriminant: Any = None
+    tuple_types: List[Any] = field(default_factory=list)
+    struct_fields: List[Any] = field(default_factory=list)
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class EnumDecl(Node):
+    name: str = ""
+    type_params: List[str] = field(default_factory=list)
+    variants: List[Any] = field(default_factory=list)
+    attrs: List[Any] = field(default_factory=list)
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class ExternFnSig(Node):
+    name: str = ""
+    params: List[Tuple[str, Any]] = field(default_factory=list)
+    param_types: Dict[str, Any] = field(default_factory=dict)
+    return_type: Any = None
+    is_variadic: bool = False
+    attrs: List[Any] = field(default_factory=list)
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class ExternDecl(Node):
+    abi: str = "C"
+    decls: List[Any] = field(default_factory=list)
+    attrs: List[Any] = field(default_factory=list)
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class StaticDecl(Node):
+    name: str = ""
+    type_expr: Any = None
+    value: Any = None
+    is_const: bool = False
+    attrs: List[Any] = field(default_factory=list)
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class UnsafeBlock(Node):
+    """bahaya { ... } — blok operasi mentah (pointer, volatil, rakitan, FFI)."""
+    body: Any = None
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class DeferStmt(Node):
+    """tunda { ... } atau tunda pernyataan — dieksekusi saat keluar scope."""
+    body: Any = None
+    is_block: bool = True
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class AsmOperand(Node):
+    constraint: str = ""
+    expr: Any = None
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class InlineAsmStmt(Node):
+    """rakitan { "template" ; keluaran(...) ; masukan(...) ; rusak(...) }."""
+    template: str = ""
+    outputs: List[Any] = field(default_factory=list)
+    inputs: List[Any] = field(default_factory=list)
+    clobbers: List[str] = field(default_factory=list)
+    is_volatile: bool = True
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class CompileAssertStmt(Node):
+    """pastikan_kompilasi(kondisi [, "pesan"])."""
+    condition: Any = None
+    message: Optional[str] = None
+    line: int = 1
+    col: int = 1
+
+
+# ----------------------------------------------- v3.0.0 ekspresi sistem
+@dataclass
+class CastExpr(Node):
+    """ekspresi sebagai Tipe."""
+    expr: Any = None
+    target_type: Any = None
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class AddrOfExpr(Node):
+    """&ekspresi — alamat memori."""
+    operand: Any = None
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class DerefExpr(Node):
+    """*ekspresi — dereferensi pointer mentah."""
+    operand: Any = None
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class MoveExpr(Node):
+    """pindah ekspresi — pemindahan kepemilikan eksplisit."""
+    operand: Any = None
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class StructInitExpr(Node):
+    """NamaStruktur { bidang: nilai, ... }."""
+    type_name: str = ""
+    fields: List[Tuple[str, Any]] = field(default_factory=list)
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class EnumVariantExpr(Node):
+    """Enum::Varian, Enum::Varian(a, b), atau Enum::Varian { x: 1 }."""
+    enum_name: str = ""
+    variant: str = ""
+    args: List[Any] = field(default_factory=list)
+    named_args: List[Tuple[str, Any]] = field(default_factory=list)
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class ArrayRepeatExpr(Node):
+    """[nilai; jumlah] — inisialisasi array berukuran tetap."""
+    value: Any = None
+    count: Any = None
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class SliceExpr(Node):
+    """target[awal..akhir] — irisan non-owning."""
+    target: Any = None
+    start: Any = None
+    end: Any = None
     line: int = 1
     col: int = 1

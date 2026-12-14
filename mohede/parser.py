@@ -36,6 +36,37 @@ _SIGNED_INT_MIN_MAG = {
     "i64": 0x8000000000000000, "isize": 0x8000000000000000,
 }
 _POSTFIX_START_TYPES = ("LPAREN", "LBRACK", "DOT", "PLUSPLUS", "MINUSMINUS")
+_PRIMITIVE_TYPE_NAMES = frozenset({
+    # Primitif sistem (profil inti)
+    "u8", "u16", "u32", "u64",
+    "i8", "i16", "i32", "i64",
+    "usize", "isize",
+    "f32", "f64",
+    "logika", "kosong", "tak_kembali",
+    # Primitif aplikasi & alias dwibahasa
+    "bulat", "pecahan", "angka", "teks",
+    "daftar", "objek", "semua", "tugas",
+    "int", "integer", "float", "number",
+    "string", "str", "bool", "boolean",
+    "list", "array", "map", "dict",
+    "null", "nil", "any", "fn", "fungsi", "function",
+})
+_GENERIC_CAPABLE_PRIMITIVES = frozenset({
+    "daftar", "objek", "list", "array", "map", "dict",
+})
+_POST_IDENT_WORDS = frozenset({
+    "adalah", "itu", "jadi", "menjadi",
+    "lebih", "kurang", "sama", "tidak", "jikaKosong",
+})
+_CONTEXTUAL_STOP_WORDS = _POST_IDENT_WORDS | frozenset({
+    "maka", "lakukan", "sampai", "hingga",
+    "langkah", "loncat", "selesai", "akhir",
+})
+_TERNARY_THEN_STARTERS = frozenset({
+    "IDENT", "NUMBER", "STRING", "RAW_STRING",
+    "TRUE", "FALSE", "NULL",
+    "LPAREN", "LBRACK", "MINUS", "PLUS", "BANG", "NOT", "TILDE",
+})
 
 
 class Parser:
@@ -47,6 +78,24 @@ class Parser:
         self._in_match_guard = False
         self._paper_depth = 0
         self._stop_on_maka = False
+        self._disallow_struct_literal = False
+        self._pending_gt = 0
+
+    def _parse_expr_no_struct_literal(self):
+        prev = self._disallow_struct_literal
+        self._disallow_struct_literal = True
+        try:
+            return self.parse_expression()
+        finally:
+            self._disallow_struct_literal = prev
+
+    def _parse_expr_allow_struct_literal(self):
+        prev = self._disallow_struct_literal
+        self._disallow_struct_literal = False
+        try:
+            return self.parse_expression()
+        finally:
+            self._disallow_struct_literal = prev
 
     def _is_ident(self, *names, offset=0):
         tok = self.current() if offset == 0 else self.peek(offset)
@@ -176,11 +225,54 @@ class Parser:
     def parse_statement(self):
         tok = self.current()
         t = tok.type
+        if t == "AT":
+            return self.parse_annotated_decl()
         if t == "FN" and self.peek().type == "IDENT":
             return self.parse_fn_decl()
         if t == "ASYNC" and self.peek().type == "FN" and self.peek(2).type == "IDENT":
             self.advance()
             return self.parse_fn_decl(is_async=True)
+        if t == "IDENT" and tok.value == "ekspor" and (
+                (self.peek().type == "FN" and self.peek(2).type == "IDENT")
+                or (self.peek().type == "ASYNC" and self.peek(2).type == "FN"
+                    and self.peek(3).type == "IDENT")):
+            self.advance()  # ekspor
+            is_async = bool(self.match("ASYNC"))
+            return self.parse_fn_decl(is_async=is_async, is_export=True)
+        if t == "IDENT" and tok.value == "struktur" and self.peek().type == "IDENT" \
+                and self.peek().value not in _POST_IDENT_WORDS:
+            return self.parse_struct_decl()
+        if t == "IDENT" and tok.value == "gabungan" and self.peek().type == "IDENT" \
+                and self.peek().value not in _POST_IDENT_WORDS:
+            return self.parse_union_decl()
+        if t == "IDENT" and tok.value == "enum" and self.peek().type == "IDENT" \
+                and self.peek().value not in _POST_IDENT_WORDS:
+            return self.parse_enum_decl()
+        if t == "IDENT" and tok.value == "eksternal" \
+                and self.peek().type in ("STRING", "RAW_STRING", "LBRACE"):
+            return self.parse_extern_decl()
+        if t == "IDENT" and tok.value == "statis" and (
+                self.peek().type == "CONST"
+                or (self.peek().type == "IDENT" and self.peek(2).type == "COLON")):
+            return self.parse_static_decl()
+        if t == "IDENT" and tok.value == "bahaya" and (
+                self.peek().type == "LBRACE"
+                or (self.peek().type == "NEWLINE" and self.peek(2).type == "LBRACE")):
+            return self.parse_unsafe_block()
+        if t == "IDENT" and tok.value == "rakitan" and (
+                self.peek().type == "LBRACE"
+                or (self.peek().type == "NEWLINE" and self.peek(2).type == "LBRACE")):
+            return self.parse_inline_asm()
+        if t == "IDENT" and tok.value == "pastikan_kompilasi" \
+                and self.peek().type == "LPAREN":
+            return self.parse_compile_assert()
+        if t == "IDENT" and tok.value == "tunda" and (
+                self.peek().type == "LBRACE"
+                or (self.peek().type == "NEWLINE" and self.peek(2).type == "LBRACE")
+                or (self.peek().type in ("IF", "WHILE", "FOR", "RETURN", "LET", "CONST"))
+                or (self.peek().type == "IDENT"
+                    and self.peek().value not in _CONTEXTUAL_STOP_WORDS)):
+            return self.parse_defer_stmt()
         if t == "VIEW" and self.peek().type == "IDENT":
             return self.parse_view_decl()
         if t in ("COMPONENT", "MODULE"):
@@ -291,16 +383,21 @@ class Parser:
     def parse_block(self):
         open_tok = self.expect("LBRACE", "Diharapkan '{' untuk memulai blok")
         statements = []
-        self.skip_separators()
-        while not self.check("RBRACE") and not self.at_end():
-            statements.append(self.parse_statement())
+        prev_disallow = self._disallow_struct_literal
+        self._disallow_struct_literal = False
+        try:
             self.skip_separators()
+            while not self.check("RBRACE") and not self.at_end():
+                statements.append(self.parse_statement())
+                self.skip_separators()
+        finally:
+            self._disallow_struct_literal = prev_disallow
         self.expect("RBRACE",
                     "Diharapkan '}' untuk menutup blok yang dibuka di "
                     f"baris {open_tok.line}")
         return ast.Block(statements, open_tok.line, open_tok.col)
 
-    def parse_let_decl(self):
+    def parse_let_decl(self, attrs=None):
         first = self.current()
         is_const = False
         reactive = False
@@ -314,7 +411,8 @@ class Parser:
             elif kind == "KEKAL":
                 persistent = True
         name_tok = self.expect("IDENT", "Diharapkan nama variabel")
-        type_name = self._parse_optional_type()
+        type_expr = self._parse_optional_type_expr()
+        type_name = ast.type_expr_to_str(type_expr) if type_expr is not None else None
         value = None
         if self.match("ASSIGN"):
             self.skip_newlines()
@@ -326,12 +424,14 @@ class Parser:
         return ast.LetDecl(name=name_tok.value, value=value,
                            is_const=is_const, type_name=type_name,
                            reactive=reactive, persistent=persistent,
-                           line=first.line, col=first.col)
+                           line=first.line, col=first.col,
+                           type_expr=type_expr, attrs=list(attrs) if attrs else [])
 
     def parse_paper_simpan(self):
         first = self.advance()  # simpan
         name_tok = self.expect("IDENT", "Diharapkan nama variabel setelah 'simpan'")
-        type_name = self._parse_optional_type()
+        type_expr = self._parse_optional_type_expr()
+        type_name = ast.type_expr_to_str(type_expr) if type_expr is not None else None
         if self.match("ASSIGN") or self._is_ident("adalah", "itu"):
             if self.previous().type != "ASSIGN":
                 self.advance()
@@ -341,7 +441,8 @@ class Parser:
             value = None
         return ast.LetDecl(name=name_tok.value, value=value,
                            is_const=False, type_name=type_name,
-                           line=first.line, col=first.col)
+                           line=first.line, col=first.col,
+                           type_expr=type_expr)
 
     def parse_paper_adalah(self):
         name_tok = self.advance()
@@ -408,11 +509,11 @@ class Parser:
         start = self.parse_expression()
         if self.match("DOTDOT"):
             self.skip_newlines()
-            end = self.parse_expression()
+            end = self._parse_expr_no_struct_literal()
         elif self._is_ident("sampai", "hingga"):
             self.advance()
             self.skip_newlines()
-            end = self.parse_expression()
+            end = self._parse_expr_no_struct_literal()
         else:
             raise self._error(
                 "Diharapkan kata 'sampai' atau '..' pada perulangan rentang "
@@ -421,7 +522,7 @@ class Parser:
         if self._is_ident("langkah", "loncat"):
             self.advance()
             self.skip_newlines()
-            step = self.parse_expression()
+            step = self._parse_expr_no_struct_literal()
         has_maka = False
         if self._is_ident("maka", "lakukan"):
             self.advance()
@@ -454,11 +555,11 @@ class Parser:
         self.skip_newlines()
         if self.match("SYARAT"):
             self.skip_newlines()
-            syarat = self.parse_expression()
+            syarat = self._parse_expr_no_struct_literal()
         self.skip_newlines()
         if self.match("JAMIN"):
             self.skip_newlines()
-            jamin = self.parse_expression()
+            jamin = self._parse_expr_no_struct_literal()
         self.skip_newlines()
         return syarat, jamin
 
@@ -541,64 +642,669 @@ class Parser:
         body = self.parse_block()
         return body, tok
 
-    def _parse_optional_type(self):
-        if not self.match("COLON"):
-            return None
-        self.skip_newlines()
-        # Terima nama tipe standar (termasuk keyword `kosong`/`tugas`) serta `Mod.Kelas`.
+    # ------------------------------------------------------------ v3.0.0 tipe
+    def _consume_type_gt(self):
+        if self._pending_gt > 0:
+            self._pending_gt -= 1
+            return
         tok = self.current()
+        if tok.type == "GT":
+            self.advance()
+            return
+        if tok.type == "SHR":
+            self.advance()
+            self._pending_gt += 1
+            return
+        raise self._error(
+            f"Diharapkan '>' untuk menutup argumen tipe generik; "
+            f"ditemukan {tok.describe()}", tok)
+
+    def _parse_optional_type_params(self):
+        """Parse parameter tipe generik opsional: `<T, U>`."""
+        if not self.check("LT"):
+            return []
+        self.advance()  # <
+        params = []
+        self.skip_newlines()
+        if not self.check("GT", "SHR"):
+            while True:
+                self.skip_newlines()
+                p_tok = self.expect("IDENT", "Diharapkan nama parameter tipe generik")
+                params.append(p_tok.value)
+                self.skip_newlines()
+                if not self.match("COMMA"):
+                    break
+                self.skip_newlines()
+                if self.check("GT", "SHR"):
+                    break
+        self.skip_newlines()
+        self._consume_type_gt()
+        return params
+
+    def _parse_generic_type_args(self):
+        self.expect("LT", "Diharapkan '<' untuk argumen tipe generik")
+        args = []
+        self.skip_newlines()
+        if self._pending_gt == 0 and not self.check("GT", "SHR"):
+            while True:
+                self.skip_newlines()
+                args.append(self._parse_type_expr())
+                if self._pending_gt > 0:
+                    break
+                self.skip_newlines()
+                if not self.match("COMMA"):
+                    break
+                self.skip_newlines()
+                if self.check("GT", "SHR"):
+                    break
+        if self._pending_gt == 0:
+            self.skip_newlines()
+        self._consume_type_gt()
+        return args
+
+    def _parse_base_type(self, in_expr=False):
+        tok = self.current()
+
+        # Pointer mentah: *T, *tetap T, *volatil T, *tetap volatil T
+        if tok.type == "STAR":
+            self.advance()
+            is_const = False
+            is_volatile = False
+            while True:
+                if self.match("CONST"):
+                    is_const = True
+                elif self._is_ident("volatil"):
+                    self.advance()
+                    is_volatile = True
+                else:
+                    break
+            inner = self._parse_base_type(in_expr=in_expr)
+            return ast.TypePointer(inner=inner, is_const=is_const,
+                                   is_volatile=is_volatile,
+                                   line=tok.line, col=tok.col)
+
+        # Irisan non-owning: &[T] atau &tetap [T]
+        if tok.type == "AMP":
+            self.advance()
+            is_const = bool(self.match("CONST"))
+            self.expect("LBRACK", "Diharapkan '[' pada tipe irisan &[T] atau &tetap [T]")
+            self.skip_newlines()
+            elem = self._parse_type_expr()
+            self.skip_newlines()
+            self.expect("RBRACK", "Diharapkan ']' untuk menutup tipe irisan &[T]")
+            return ast.TypeSlice(elem=elem, is_const=is_const,
+                                 line=tok.line, col=tok.col)
+
+        # Array berukuran tetap: [T; N]
+        if tok.type == "LBRACK":
+            self.advance()
+            self.skip_newlines()
+            elem = self._parse_type_expr()
+            self.skip_newlines()
+            self.expect("SEMI", "Diharapkan ';' pada tipe array tetap [T; N]")
+            self.skip_newlines()
+            length = self._parse_expr_allow_struct_literal()
+            self.skip_newlines()
+            self.expect("RBRACK", "Diharapkan ']' untuk menutup tipe array [T; N]")
+            return ast.TypeArray(elem=elem, length=length,
+                                 line=tok.line, col=tok.col)
+
+        # Tipe berkurung: (T)
+        if tok.type == "LPAREN":
+            self.advance()
+            self.skip_newlines()
+            inner = self._parse_type_expr()
+            self.skip_newlines()
+            self.expect("RPAREN", "Diharapkan ')' untuk menutup tipe")
+            return inner
+
+        # Pointer fungsi: tugas(u64, u64): u64 atau tugas(u64, u64) -> u64
+        if tok.type == "FN" and self.peek().type == "LPAREN":
+            self.advance()  # tugas / fn
+            self.advance()  # (
+            param_types = []
+            self.skip_newlines()
+            if not self.check("RPAREN"):
+                while True:
+                    self.skip_newlines()
+                    # Izinkan opsional label `nama: Tipe` selain `Tipe` polos
+                    if self.check("IDENT") and self.peek().type == "COLON":
+                        self.advance()
+                        self.advance()
+                        self.skip_newlines()
+                    param_types.append(self._parse_type_expr())
+                    self.skip_newlines()
+                    if not self.match("COMMA"):
+                        break
+                    self.skip_newlines()
+                    if self.check("RPAREN"):
+                        break
+            self.skip_newlines()
+            self.expect("RPAREN", "Diharapkan ')' pada tipe fungsi")
+            ret_type = None
+            if self._pending_gt == 0 and self.match("COLON", "THIN_ARROW"):
+                self.skip_newlines()
+                ret_type = self._parse_type_expr(in_expr=in_expr)
+            return ast.TypeFn(param_types=param_types, return_type=ret_type,
+                              line=tok.line, col=tok.col)
+
+        # Primitif atau nama tipe (termasuk `kosong`/`tugas` dan `Mod.Kelas`)
         if tok.type in ("IDENT", "NULL", "FN"):
             self.advance()
             parts = [str(tok.value)]
         else:
-            type_tok = self.expect("IDENT", "Diharapkan nama tipe setelah ':'")
+            type_tok = self.expect("IDENT", "Diharapkan nama tipe")
             parts = [type_tok.value]
-        while self.match("DOT"):
+        while self._pending_gt == 0 and self.match("DOT"):
             seg = self.expect("IDENT", "Diharapkan nama tipe setelah '.'")
             parts.append(seg.value)
-        while self.match("LBRACK"):
-            self.expect("RBRACK", "Diharapkan ']' pada anotasi tipe")
-        return ".".join(parts)
+        full_name = ".".join(parts)
 
-    def parse_params_typed(self):
+        type_args = []
+        is_plain_prim = (
+            len(parts) == 1
+            and full_name in _PRIMITIVE_TYPE_NAMES
+            and full_name not in _GENERIC_CAPABLE_PRIMITIVES
+        )
+        if not is_plain_prim and self._pending_gt == 0 and self.check("LT"):
+            if in_expr:
+                save_pos, save_gt = self.pos, self._pending_gt
+                try:
+                    type_args = self._parse_generic_type_args()
+                except MohedeError:
+                    self.pos, self._pending_gt = save_pos, save_gt
+                    type_args = []
+            else:
+                type_args = self._parse_generic_type_args()
+
+        # Kompatibilitas mundur anotasi lama `T[]`
+        while self._pending_gt == 0 and self.check("LBRACK") and self.peek().type == "RBRACK":
+            self.advance()
+            self.advance()
+
+        if type_args or "." in full_name or full_name not in _PRIMITIVE_TYPE_NAMES:
+            return ast.TypeNamed(name=full_name, type_args=type_args,
+                                 line=tok.line, col=tok.col)
+        return ast.TypePrimitive(name=full_name, line=tok.line, col=tok.col)
+
+    def _parse_type_expr(self, in_expr=False):
+        t = self._parse_base_type(in_expr=in_expr)
+        while self._pending_gt == 0 and self.check("QUESTION"):
+            if in_expr and self.peek().type in _TERNARY_THEN_STARTERS:
+                break
+            q_tok = self.advance()
+            t = ast.TypeOptional(inner=t, line=q_tok.line, col=q_tok.col)
+        return t
+
+    def _parse_optional_type_expr(self, allow_thin_arrow=False):
+        if self.match("COLON") or (allow_thin_arrow and self.match("THIN_ARROW")):
+            self.skip_newlines()
+            return self._parse_type_expr()
+        return None
+
+    def _parse_optional_type(self):
+        te = self._parse_optional_type_expr()
+        return ast.type_expr_to_str(te) if te is not None else None
+
+    # ------------------------------------------------- v3.0.0 atribut & sistem
+    def _parse_attribute(self):
+        at_tok = self.expect("AT", "Diharapkan '@'")
+        cur = self.current()
+        if cur.type == "IDENT" or cur.type in _KEYWORD_TOKEN_TYPES:
+            name_tok = self.advance()
+        else:
+            raise self._error(
+                f"Diharapkan nama atribut setelah '@'; ditemukan {cur.describe()}", cur)
+        args = []
+        if self.match("LPAREN"):
+            self.skip_newlines()
+            if not self.check("RPAREN"):
+                while True:
+                    self.skip_newlines()
+                    args.append(self._parse_expr_allow_struct_literal())
+                    self.skip_newlines()
+                    if not self.match("COMMA"):
+                        break
+                    self.skip_newlines()
+                    if self.check("RPAREN"):
+                        break
+            self.skip_newlines()
+            self.expect("RPAREN", f"Diharapkan ')' untuk menutup argumen '@{name_tok.value}'")
+        return ast.Attribute(name=str(name_tok.value), args=args,
+                             line=at_tok.line, col=at_tok.col)
+
+    def parse_annotated_decl(self):
+        attrs = []
+        while self.check("AT"):
+            attrs.append(self._parse_attribute())
+            self.skip_newlines()
+        cur = self.current()
+        t = cur.type
+        if t == "IDENT" and cur.value == "struktur":
+            return self.parse_struct_decl(attrs=attrs)
+        if t == "IDENT" and cur.value == "gabungan":
+            return self.parse_union_decl(attrs=attrs)
+        if t == "IDENT" and cur.value == "enum":
+            return self.parse_enum_decl(attrs=attrs)
+        if t == "IDENT" and cur.value == "statis":
+            return self.parse_static_decl(attrs=attrs)
+        if t == "IDENT" and cur.value == "eksternal":
+            return self.parse_extern_decl(attrs=attrs)
+        if t == "IDENT" and cur.value == "ekspor":
+            self.advance()
+            is_async = bool(self.match("ASYNC"))
+            if not self.check("FN"):
+                raise self._error(
+                    "Diharapkan 'tugas' setelah 'ekspor'", self.current())
+            return self.parse_fn_decl(is_async=is_async, attrs=attrs, is_export=True)
+        if t == "FN":
+            return self.parse_fn_decl(attrs=attrs)
+        if t == "ASYNC" and self.peek().type == "FN":
+            self.advance()
+            return self.parse_fn_decl(is_async=True, attrs=attrs)
+        if t == "IZIN":
+            caps, izin_tok = self._parse_izin_caps()
+            is_async = bool(self.match("ASYNC"))
+            if not self.check("FN"):
+                raise self._error(
+                    "Diharapkan 'tugas' setelah izin(...) dengan atribut", izin_tok)
+            return self.parse_fn_decl(izin=caps, is_async=is_async, attrs=attrs)
+        if t in ("LET", "CONST", "REAKTIF", "KEKAL"):
+            return self.parse_let_decl(attrs=attrs)
+        raise self._error(
+            f"Atribut '@{attrs[-1].name}' hanya berlaku pada struktur, gabungan, "
+            f"enum, statis, eksternal, tugas, atau buat/tetap; ditemukan {cur.describe()}",
+            cur)
+
+    def _parse_struct_fields(self, label="struktur"):
+        open_tok = self.expect("LBRACE", f"Diharapkan '{{' untuk memulai isi {label}")
+        fields = []
+        while self.match("NEWLINE", "SEMI", "COMMA"):
+            pass
+        while not self.check("RBRACE") and not self.at_end():
+            ftok = self.current()
+            if ftok.type == "IDENT" or ftok.type in _KEYWORD_TOKEN_TYPES:
+                self.advance()
+            else:
+                raise self._error(
+                    f"Diharapkan nama bidang di dalam {label}; ditemukan {ftok.describe()}",
+                    ftok)
+            self.expect("COLON", f"Diharapkan ':' setelah nama bidang '{ftok.value}'")
+            self.skip_newlines()
+            type_expr = self._parse_type_expr()
+            bit_width = None
+            if self.match("COLON"):
+                self.skip_newlines()
+                if self.check("NUMBER") and type(self.current().value) is int \
+                        and self.peek().type in ("COMMA", "SEMI", "NEWLINE", "RBRACE", "ASSIGN", "EOF"):
+                    nt = self.advance()
+                    self._validate_non_negated_int_token(nt)
+                    bit_width = nt.value
+                else:
+                    bit_width = self._parse_expr_allow_struct_literal()
+            default_value = None
+            if self.match("ASSIGN"):
+                self.skip_newlines()
+                default_value = self._parse_expr_allow_struct_literal()
+            fields.append(ast.StructField(
+                name=str(ftok.value), type_expr=type_expr,
+                bit_width=bit_width, default_value=default_value,
+                line=ftok.line, col=ftok.col))
+            if self.check("RBRACE"):
+                break
+            if not self.match("NEWLINE", "SEMI", "COMMA"):
+                raise self._error(
+                    f"Diharapkan ',', ';', baris baru, atau '}}' setelah bidang '{ftok.value}'; "
+                    f"ditemukan {self.current().describe()}", self.current())
+            while self.match("NEWLINE", "SEMI", "COMMA"):
+                pass
+        self.expect(
+            "RBRACE",
+            f"Diharapkan '}}' untuk menutup {label} yang dibuka di baris {open_tok.line}")
+        return fields
+
+    def parse_struct_decl(self, attrs=None):
+        tok = self.advance()  # struktur
+        name_tok = self.expect("IDENT", "Diharapkan nama struktur setelah 'struktur'")
+        type_params = self._parse_optional_type_params()
+        self.skip_newlines()
+        fields = self._parse_struct_fields(f"struktur {name_tok.value}")
+        return ast.StructDecl(
+            name=name_tok.value, type_params=type_params, fields=fields,
+            attrs=list(attrs) if attrs else [], line=tok.line, col=tok.col)
+
+    def parse_union_decl(self, attrs=None):
+        tok = self.advance()  # gabungan
+        name_tok = self.expect("IDENT", "Diharapkan nama gabungan setelah 'gabungan'")
+        self.skip_newlines()
+        fields = self._parse_struct_fields(f"gabungan {name_tok.value}")
+        return ast.UnionDecl(
+            name=name_tok.value, fields=fields,
+            attrs=list(attrs) if attrs else [], line=tok.line, col=tok.col)
+
+    def parse_enum_decl(self, attrs=None):
+        tok = self.advance()  # enum
+        name_tok = self.expect("IDENT", "Diharapkan nama enum setelah 'enum'")
+        type_params = self._parse_optional_type_params()
+        self.skip_newlines()
+        open_tok = self.expect("LBRACE", f"Diharapkan '{{' untuk memulai enum {name_tok.value}")
+        variants = []
+        while self.match("NEWLINE", "SEMI", "COMMA"):
+            pass
+        while not self.check("RBRACE") and not self.at_end():
+            vtok = self.current()
+            if vtok.type == "IDENT" or vtok.type in _KEYWORD_TOKEN_TYPES:
+                self.advance()
+            else:
+                raise self._error(
+                    f"Diharapkan nama varian enum; ditemukan {vtok.describe()}", vtok)
+            discriminant = None
+            tuple_types = []
+            struct_fields = []
+            if self.match("LPAREN"):
+                self.skip_newlines()
+                if not self.check("RPAREN"):
+                    while True:
+                        self.skip_newlines()
+                        tuple_types.append(self._parse_type_expr())
+                        self.skip_newlines()
+                        if not self.match("COMMA"):
+                            break
+                        self.skip_newlines()
+                        if self.check("RPAREN"):
+                            break
+                self.skip_newlines()
+                self.expect("RPAREN", f"Diharapkan ')' pada varian '{vtok.value}'")
+            elif self.check("LBRACE"):
+                struct_fields = self._parse_struct_fields(f"varian {vtok.value}")
+            elif self.match("ASSIGN"):
+                self.skip_newlines()
+                discriminant = self._parse_expr_allow_struct_literal()
+            variants.append(ast.EnumVariant(
+                name=str(vtok.value), discriminant=discriminant,
+                tuple_types=tuple_types, struct_fields=struct_fields,
+                line=vtok.line, col=vtok.col))
+            if self.check("RBRACE"):
+                break
+            if not self.match("NEWLINE", "SEMI", "COMMA"):
+                raise self._error(
+                    f"Diharapkan ',', ';', baris baru, atau '}}' setelah varian '{vtok.value}'; "
+                    f"ditemukan {self.current().describe()}", self.current())
+            while self.match("NEWLINE", "SEMI", "COMMA"):
+                pass
+        self.expect(
+            "RBRACE",
+            f"Diharapkan '}}' untuk menutup enum yang dibuka di baris {open_tok.line}")
+        return ast.EnumDecl(
+            name=name_tok.value, type_params=type_params, variants=variants,
+            attrs=list(attrs) if attrs else [], line=tok.line, col=tok.col)
+
+    def parse_extern_decl(self, attrs=None):
+        tok = self.advance()  # eksternal
+        abi = "C"
+        if self.check("STRING", "RAW_STRING"):
+            abi_tok = self.advance()
+            abi = abi_tok.value if abi_tok.type == "RAW_STRING" else unescape_string(abi_tok.value)
+        self.skip_newlines()
+        open_tok = self.expect("LBRACE", "Diharapkan '{' untuk memulai blok 'eksternal'")
+        decls = []
+        self.skip_separators()
+        while not self.check("RBRACE") and not self.at_end():
+            fn_attrs = []
+            while self.check("AT"):
+                fn_attrs.append(self._parse_attribute())
+                self.skip_newlines()
+            fn_tok = self.expect("FN", "Diharapkan deklarasi 'tugas' di dalam blok 'eksternal'")
+            name_tok = self.expect("IDENT", "Diharapkan nama fungsi eksternal")
+            self.expect("LPAREN", "Diharapkan '(' setelah nama fungsi eksternal")
+            params = []
+            param_types = {}
+            is_variadic = False
+            self.skip_newlines()
+            if not self.check("RPAREN"):
+                while True:
+                    self.skip_newlines()
+                    if self.match("SPREAD"):
+                        is_variadic = True
+                        self.skip_newlines()
+                        break
+                    p_tok = self.expect("IDENT", "Diharapkan nama parameter fungsi eksternal")
+                    self.expect("COLON", f"Diharapkan ':' dan tipe untuk parameter '{p_tok.value}'")
+                    self.skip_newlines()
+                    ptype = self._parse_type_expr()
+                    params.append((p_tok.value, None))
+                    param_types[p_tok.value] = ptype
+                    self.skip_newlines()
+                    if not self.match("COMMA"):
+                        break
+                    self.skip_newlines()
+                    if self.check("RPAREN"):
+                        break
+            self.skip_newlines()
+            self.expect("RPAREN", "Diharapkan ')' setelah parameter fungsi eksternal")
+            ret_type = self._parse_optional_type_expr(allow_thin_arrow=True)
+            decls.append(ast.ExternFnSig(
+                name=name_tok.value, params=params, param_types=param_types,
+                return_type=ret_type, is_variadic=is_variadic,
+                attrs=fn_attrs, line=fn_tok.line, col=fn_tok.col))
+            while self.match("SEMI", "NEWLINE", "COMMA"):
+                pass
+        self.expect(
+            "RBRACE",
+            f"Diharapkan '}}' untuk menutup blok eksternal di baris {open_tok.line}")
+        return ast.ExternDecl(
+            abi=abi, decls=decls,
+            attrs=list(attrs) if attrs else [], line=tok.line, col=tok.col)
+
+    def parse_static_decl(self, attrs=None):
+        tok = self.advance()  # statis
+        is_const = bool(self.match("CONST"))
+        name_tok = self.expect("IDENT", "Diharapkan nama variabel statis")
+        type_expr = self._parse_optional_type_expr()
+        value = None
+        if self.match("ASSIGN"):
+            self.skip_newlines()
+            value = self.parse_expression()
+        return ast.StaticDecl(
+            name=name_tok.value, type_expr=type_expr, value=value,
+            is_const=is_const, attrs=list(attrs) if attrs else [],
+            line=tok.line, col=tok.col)
+
+    def parse_unsafe_block(self):
+        tok = self.advance()  # bahaya
+        self.skip_newlines()
+        body = self.parse_block()
+        return ast.UnsafeBlock(body=body, line=tok.line, col=tok.col)
+
+    def parse_defer_stmt(self):
+        tok = self.advance()  # tunda
+        if self.check("LBRACE") or (self.check("NEWLINE") and self.peek().type == "LBRACE"):
+            self.skip_newlines()
+            body = self.parse_block()
+            return ast.DeferStmt(body=body, is_block=True, line=tok.line, col=tok.col)
+        stmt = self.parse_statement()
+        return ast.DeferStmt(body=stmt, is_block=False, line=tok.line, col=tok.col)
+
+    def _parse_asm_operands(self, clause_name):
+        self.expect("LPAREN", f"Diharapkan '(' setelah '{clause_name}' pada rakitan")
+        ops = []
+        self.skip_newlines()
+        if not self.check("RPAREN"):
+            while True:
+                self.skip_newlines()
+                ctok = self.current()
+                if ctok.type not in ("STRING", "RAW_STRING"):
+                    raise self._error(
+                        f"Diharapkan string kendala register pada '{clause_name}'; "
+                        f"ditemukan {ctok.describe()}", ctok)
+                self.advance()
+                constraint = ctok.value if ctok.type == "RAW_STRING" else unescape_string(ctok.value)
+                self.expect("LPAREN", f"Diharapkan '(' untuk ekspresi operan '{clause_name}'")
+                self.skip_newlines()
+                expr = self._parse_expr_allow_struct_literal()
+                self.skip_newlines()
+                self.expect("RPAREN", f"Diharapkan ')' untuk menutup operan '{clause_name}'")
+                ops.append(ast.AsmOperand(constraint=constraint, expr=expr,
+                                          line=ctok.line, col=ctok.col))
+                self.skip_newlines()
+                if not self.match("COMMA"):
+                    break
+                self.skip_newlines()
+                if self.check("RPAREN"):
+                    break
+        self.skip_newlines()
+        self.expect("RPAREN", f"Diharapkan ')' untuk menutup '{clause_name}'")
+        return ops
+
+    def parse_inline_asm(self):
+        tok = self.advance()  # rakitan
+        self.skip_newlines()
+        open_tok = self.expect("LBRACE", "Diharapkan '{' setelah 'rakitan'")
+        self.skip_separators()
+        tpl_parts = []
+        while self.check("STRING", "RAW_STRING"):
+            st = self.advance()
+            tpl_parts.append(st.value if st.type == "RAW_STRING" else unescape_string(st.value))
+            if self.check("NEWLINE"):
+                self.skip_newlines()
+            else:
+                break
+        if not tpl_parts:
+            raise self._error(
+                "Diharapkan string instruksi assembly di dalam blok 'rakitan'",
+                self.current())
+        template = "\n".join(tpl_parts)
+        outputs = []
+        inputs = []
+        clobbers = []
+        is_volatile = True
+        self.skip_separators()
+        while not self.check("RBRACE") and not self.at_end():
+            cur = self.current()
+            if cur.type == "IDENT" and cur.value == "keluaran":
+                self.advance()
+                outputs.extend(self._parse_asm_operands("keluaran"))
+            elif cur.type == "IDENT" and cur.value == "masukan":
+                self.advance()
+                inputs.extend(self._parse_asm_operands("masukan"))
+            elif cur.type == "IDENT" and cur.value == "rusak":
+                self.advance()
+                self.expect("LPAREN", "Diharapkan '(' setelah 'rusak' pada rakitan")
+                self.skip_newlines()
+                if not self.check("RPAREN"):
+                    while True:
+                        self.skip_newlines()
+                        ctok = self.current()
+                        if ctok.type not in ("STRING", "RAW_STRING"):
+                            raise self._error(
+                                f"Diharapkan string clobber pada 'rusak'; "
+                                f"ditemukan {ctok.describe()}", ctok)
+                        self.advance()
+                        clobbers.append(
+                            ctok.value if ctok.type == "RAW_STRING"
+                            else unescape_string(ctok.value))
+                        self.skip_newlines()
+                        if not self.match("COMMA"):
+                            break
+                        self.skip_newlines()
+                        if self.check("RPAREN"):
+                            break
+                self.skip_newlines()
+                self.expect("RPAREN", "Diharapkan ')' setelah daftar 'rusak'")
+            elif cur.type == "IDENT" and cur.value == "volatil":
+                self.advance()
+                is_volatile = True
+            elif cur.type == "IDENT" and cur.value in ("tanpa_volatil", "murni"):
+                self.advance()
+                is_volatile = False
+            else:
+                raise self._error(
+                    f"Klausa rakitan tidak dikenal: {cur.describe()} "
+                    "(gunakan 'keluaran', 'masukan', atau 'rusak')", cur)
+            self.skip_separators()
+        self.expect(
+            "RBRACE",
+            f"Diharapkan '}}' untuk menutup blok 'rakitan' di baris {open_tok.line}")
+        return ast.InlineAsmStmt(
+            template=template, outputs=outputs, inputs=inputs,
+            clobbers=clobbers, is_volatile=is_volatile,
+            line=tok.line, col=tok.col)
+
+    def parse_compile_assert(self):
+        tok = self.advance()  # pastikan_kompilasi
+        self.expect("LPAREN", "Diharapkan '(' setelah 'pastikan_kompilasi'")
+        self.skip_newlines()
+        condition = self._parse_expr_allow_struct_literal()
+        self.skip_newlines()
+        message = None
+        if self.match("COMMA"):
+            self.skip_newlines()
+            if not self.check("RPAREN"):
+                mtok = self.current()
+                if mtok.type not in ("STRING", "RAW_STRING"):
+                    raise self._error(
+                        f"Pesan 'pastikan_kompilasi' harus berupa string; "
+                        f"ditemukan {mtok.describe()}", mtok)
+                self.advance()
+                message = mtok.value if mtok.type == "RAW_STRING" else unescape_string(mtok.value)
+        self.skip_newlines()
+        self.expect("RPAREN", "Diharapkan ')' untuk menutup 'pastikan_kompilasi'")
+        return ast.CompileAssertStmt(
+            condition=condition, message=message, line=tok.line, col=tok.col)
+
+    def _parse_params_typed_rich(self):
         self.expect("LPAREN", "Diharapkan '(' sebelum daftar parameter")
         params = []
         param_types = {}
+        param_type_exprs = {}
         self.skip_newlines()
         if not self.check("RPAREN"):
             while True:
                 self.skip_newlines()
                 name_tok = self.expect(
                     "IDENT", "Diharapkan nama parameter")
-                ptype = self._parse_optional_type()
-                if ptype is not None:
-                    param_types[name_tok.value] = ptype
+                ptype_expr = self._parse_optional_type_expr()
+                if ptype_expr is not None:
+                    param_type_exprs[name_tok.value] = ptype_expr
+                    param_types[name_tok.value] = ast.type_expr_to_str(ptype_expr)
                 default = None
                 if self.match("ASSIGN"):
                     self.skip_newlines()
-                    default = self.parse_expression()
+                    default = self._parse_expr_allow_struct_literal()
                 params.append((name_tok.value, default))
                 self.skip_newlines()
                 if not self.match("COMMA"):
                     break
+                self.skip_newlines()
+                if self.check("RPAREN"):
+                    break
         self.skip_newlines()
         self.expect("RPAREN", "Diharapkan ')' setelah daftar parameter")
+        return params, param_types, param_type_exprs
+
+    def parse_params_typed(self):
+        params, param_types, _exprs = self._parse_params_typed_rich()
         return params, param_types
 
     def parse_params(self):
         params, _param_types = self.parse_params_typed()
         return params
 
-    def parse_fn_decl(self, izin=None, is_async=False):
+    def parse_fn_decl(self, izin=None, is_async=False, attrs=None, is_export=False):
         tok = self.advance()  # FN
         name_tok = self.expect("IDENT", "Diharapkan nama tugas setelah 'tugas'")
+        type_params = self._parse_optional_type_params()
         if self.check("LPAREN"):
-            params, param_types = self.parse_params_typed()
+            params, param_types, param_type_exprs = self._parse_params_typed_rich()
         else:
-            params, param_types = [], {}
+            params, param_types, param_type_exprs = [], {}, {}
         save_after_head = self.pos
         self.skip_newlines()
-        return_type = self._parse_optional_type()
+        return_type_expr = self._parse_optional_type_expr(allow_thin_arrow=True)
+        return_type = (
+            ast.type_expr_to_str(return_type_expr)
+            if return_type_expr is not None else None
+        )
         syarat, jamin = self._parse_contracts()
         if self.match("ARROW"):
             body, is_block = self.parse_lambda_body(tok)
@@ -609,14 +1315,20 @@ class Parser:
         elif self.check("LBRACE"):
             body = self.parse_block()
         else:
-            if return_type is None and syarat is None and jamin is None:
+            if return_type_expr is None and syarat is None and jamin is None:
                 self.pos = save_after_head
             body = self._parse_paper_block(tok, f"tugas {name_tok.value}")
+        attrs_list = list(attrs) if attrs else []
+        effective_export = is_export or any(a.name == "ekspor" for a in attrs_list)
         return ast.FnDecl(name=name_tok.value, params=params, body=body,
                           syarat=syarat, jamin=jamin, izin=izin,
                           is_async=is_async, param_types=param_types,
                           return_type=return_type,
-                          line=tok.line, col=tok.col)
+                          line=tok.line, col=tok.col,
+                          attrs=attrs_list, type_params=type_params,
+                          is_export=effective_export,
+                          param_type_exprs=param_type_exprs,
+                          return_type_expr=return_type_expr)
 
     def parse_view_decl(self):
         tok = self.advance()  # VIEW (tampilan)
@@ -723,7 +1435,7 @@ class Parser:
         prev_stop = self._stop_on_maka
         self._stop_on_maka = True
         try:
-            condition = self.parse_expression()
+            condition = self._parse_expr_no_struct_literal()
         finally:
             self._stop_on_maka = prev_stop
         has_maka = False
@@ -800,7 +1512,7 @@ class Parser:
         prev_stop = self._stop_on_maka
         self._stop_on_maka = True
         try:
-            condition = self.parse_expression()
+            condition = self._parse_expr_no_struct_literal()
         finally:
             self._stop_on_maka = prev_stop
         has_maka = False
@@ -878,7 +1590,7 @@ class Parser:
             self.expect("IN", "Diharapkan 'dari' pada untuk-setiap "
                               "(contoh: untuk setiap item dari keranjang)")
             self.skip_newlines()
-            iterable = self.parse_expression()
+            iterable = self._parse_expr_no_struct_literal()
             has_maka = False
             if self._is_ident("maka", "lakukan"):
                 self.advance()
@@ -946,18 +1658,18 @@ class Parser:
         self.expect("IN", "Diharapkan 'dari' atau 'in' pada perulangan 'untuk' "
                           "(contoh: untuk x dari koleksi)")
         self.skip_newlines()
-        first_expr = self.parse_expression()
+        first_expr = self._parse_expr_no_struct_literal()
         # Cek apakah ini rentang `untuk i dari 1 sampai 5` atau `untuk i dari 1..5`
         if self.match("DOTDOT") or self._is_ident("sampai", "hingga"):
             if self.previous().type != "DOTDOT":
                 self.advance()
             self.skip_newlines()
-            end_expr = self.parse_expression()
+            end_expr = self._parse_expr_no_struct_literal()
             step_expr = None
             if self._is_ident("langkah", "loncat"):
                 self.advance()
                 self.skip_newlines()
-                step_expr = self.parse_expression()
+                step_expr = self._parse_expr_no_struct_literal()
             has_maka = False
             if self._is_ident("maka", "lakukan"):
                 self.advance()
@@ -1002,10 +1714,10 @@ class Parser:
         expr = self.parse_ternary()
         if self.current().type in _ASSIGN_OPS:
             op_tok = self.advance()
-            if not isinstance(expr, (ast.Var, ast.Index, ast.Dot)):
+            if not isinstance(expr, (ast.Var, ast.Index, ast.Dot, ast.DerefExpr)):
                 raise self._error(
                     "Target penugasan tidak valid (hanya variabel, "
-                    "indeks, atau anggota objek)", op_tok)
+                    "indeks, anggota objek, atau dereferensi pointer)", op_tok)
             self.skip_newlines()
             value = self.parse_assignment()
             return ast.AssignExpr(expr, _ASSIGN_OPS[op_tok.type], value,
@@ -1165,8 +1877,17 @@ class Parser:
 
     def parse_factor(self):
         return self._binary_level(
-            self.parse_power,
+            self.parse_cast,
             {"STAR": "*", "SLASH": "/", "PERCENT": "%", "WRAP_STAR": "*%"})
+
+    def parse_cast(self):
+        expr = self.parse_power()
+        while self.match("AS"):
+            as_tok = self.previous()
+            self.skip_newlines()
+            target_type = self._parse_type_expr(in_expr=True)
+            expr = ast.CastExpr(expr, target_type, as_tok.line, as_tok.col)
+        return expr
 
     def parse_power(self):
         left = self.parse_unary()
@@ -1208,6 +1929,18 @@ class Parser:
             tok = self.advance()
             self.skip_newlines()
             return ast.Unary("~", self.parse_unary(), tok.line, tok.col)
+        if self.check("AMP"):
+            tok = self.advance()
+            self.skip_newlines()
+            return ast.AddrOfExpr(self.parse_unary(), tok.line, tok.col)
+        if self.check("STAR"):
+            tok = self.advance()
+            self.skip_newlines()
+            return ast.DerefExpr(self.parse_unary(), tok.line, tok.col)
+        if self._is_ident("pindah") and self.peek().type == "IDENT" \
+                and self.peek().value not in _CONTEXTUAL_STOP_WORDS:
+            tok = self.advance()
+            return ast.MoveExpr(self.parse_unary(), tok.line, tok.col)
         if self.check("MINUS", "PLUS"):
             tok = self.advance()
             self.skip_newlines()
@@ -1220,11 +1953,11 @@ class Parser:
                 if nt.value == 9223372036854775808 \
                         and suf in (None, "i64", "isize"):
                     self.advance()
-                    return ast.Literal(-9223372036854775808, tok.line, tok.col)
+                    return ast.Literal(-9223372036854775808, tok.line, tok.col, suffix=suf)
                 if suf in ("i8", "i16", "i32") \
                         and nt.value == _SIGNED_INT_MIN_MAG[suf]:
                     self.advance()
-                    return ast.Literal(-nt.value, tok.line, tok.col)
+                    return ast.Literal(-nt.value, tok.line, tok.col, suffix=suf)
             return ast.Unary(op, self.parse_unary(), tok.line, tok.col)
         if self.check("PLUSPLUS", "MINUSMINUS"):
             tok = self.advance()
@@ -1244,9 +1977,12 @@ class Parser:
                 if not self.check("RPAREN"):
                     while True:
                         self.skip_newlines()
-                        args.append(self.parse_expression())
+                        args.append(self._parse_expr_allow_struct_literal())
                         self.skip_newlines()
                         if not self.match("COMMA"):
+                            break
+                        self.skip_newlines()
+                        if self.check("RPAREN"):
                             break
                 self.skip_newlines()
                 self.expect("RPAREN", "Diharapkan ')' setelah argumen")
@@ -1254,10 +1990,28 @@ class Parser:
             elif tok.type == "LBRACK":
                 self.advance()
                 self.skip_newlines()
-                index = self.parse_expression()
-                self.skip_newlines()
-                self.expect("RBRACK", "Diharapkan ']' setelah indeks")
-                expr = ast.Index(expr, index, tok.line, tok.col)
+                if self.match("DOTDOT"):
+                    self.skip_newlines()
+                    end = None
+                    if not self.check("RBRACK"):
+                        end = self._parse_expr_allow_struct_literal()
+                    self.skip_newlines()
+                    self.expect("RBRACK", "Diharapkan ']' setelah irisan")
+                    expr = ast.SliceExpr(expr, None, end, tok.line, tok.col)
+                else:
+                    index = self._parse_expr_allow_struct_literal()
+                    self.skip_newlines()
+                    if self.match("DOTDOT"):
+                        self.skip_newlines()
+                        end = None
+                        if not self.check("RBRACK"):
+                            end = self._parse_expr_allow_struct_literal()
+                        self.skip_newlines()
+                        self.expect("RBRACK", "Diharapkan ']' setelah irisan")
+                        expr = ast.SliceExpr(expr, index, end, tok.line, tok.col)
+                    else:
+                        self.expect("RBRACK", "Diharapkan ']' setelah indeks")
+                        expr = ast.Index(expr, index, tok.line, tok.col)
             elif tok.type == "DOT":
                 self.advance()
                 # Nama anggota boleh berupa kata kunci (mis. Layanan.buat)
@@ -1310,9 +2064,13 @@ class Parser:
         name = None
         if self.check("IDENT"):
             name = self.advance().value
-        params, param_types = self.parse_params_typed()
+        params, param_types, param_type_exprs = self._parse_params_typed_rich()
         self.skip_newlines()
-        return_type = self._parse_optional_type()
+        return_type_expr = self._parse_optional_type_expr(allow_thin_arrow=True)
+        return_type = (
+            ast.type_expr_to_str(return_type_expr)
+            if return_type_expr is not None else None
+        )
         syarat, jamin = self._parse_contracts()
         if self.match("ARROW"):
             body, is_block = self.parse_lambda_body(tok)
@@ -1323,23 +2081,28 @@ class Parser:
                           syarat=syarat, jamin=jamin, izin=izin,
                           is_async=is_async, param_types=param_types,
                           return_type=return_type,
-                          line=tok.line, col=tok.col)
+                          line=tok.line, col=tok.col,
+                          param_type_exprs=param_type_exprs,
+                          return_type_expr=return_type_expr)
 
     def _parse_match_literal_atom(self):
         tok = self.current()
         if tok.type == "MINUS" and self.peek().type == "NUMBER":
             self.advance()
             num_tok = self.advance()
-            return ast.Literal(-num_tok.value, tok.line, tok.col)
+            return ast.Literal(-num_tok.value, tok.line, tok.col,
+                               suffix=getattr(num_tok, "suffix", None))
         if tok.type == "PLUS" and self.peek().type == "NUMBER":
             self.advance()
             num_tok = self.advance()
             self._validate_non_negated_int_token(num_tok)
-            return ast.Literal(+num_tok.value, tok.line, tok.col)
+            return ast.Literal(+num_tok.value, tok.line, tok.col,
+                               suffix=getattr(num_tok, "suffix", None))
         if tok.type == "NUMBER":
             self._validate_non_negated_int_token(tok)
             self.advance()
-            return ast.Literal(tok.value, tok.line, tok.col)
+            return ast.Literal(tok.value, tok.line, tok.col,
+                               suffix=getattr(tok, "suffix", None))
         if tok.type == "STRING":
             self.advance()
             return self._string_node(tok)
@@ -1374,6 +2137,65 @@ class Parser:
                                         tok.line, tok.col)
             return ast.MatchPattern("literal", lit, tok.line, tok.col)
         if tok.type == "IDENT":
+            if self.peek().type == "COLONCOLON":
+                enum_name = self.advance().value
+                self.advance()  # ::
+                vtok = self.current()
+                if vtok.type == "IDENT" or vtok.type in _KEYWORD_TOKEN_TYPES:
+                    self.advance()
+                else:
+                    raise self._error(
+                        f"Diharapkan nama varian enum setelah '::'; ditemukan {vtok.describe()}",
+                        vtok)
+                while self.match("COLONCOLON"):
+                    enum_name = f"{enum_name}::{vtok.value}"
+                    vtok = self.expect("IDENT", "Diharapkan nama varian enum setelah '::'")
+                bindings = []
+                shape = None
+                if self.match("LPAREN"):
+                    shape = "tuple"
+                    self.skip_newlines()
+                    if not self.check("RPAREN"):
+                        while True:
+                            self.skip_newlines()
+                            btok = self.expect("IDENT", "Diharapkan nama pengikatan pola enum")
+                            bindings.append(btok.value)
+                            self.skip_newlines()
+                            if not self.match("COMMA"):
+                                break
+                            self.skip_newlines()
+                            if self.check("RPAREN"):
+                                break
+                    self.skip_newlines()
+                    self.expect("RPAREN", "Diharapkan ')' pada pola destrukturisasi enum")
+                elif self.match("LBRACE"):
+                    field_map = {}
+                    self.skip_newlines()
+                    if not self.check("RBRACE"):
+                        while True:
+                            self.skip_newlines()
+                            ftok = self.expect("IDENT", "Diharapkan nama bidang pola enum")
+                            if self.match("COLON"):
+                                self.skip_newlines()
+                                btok = self.expect("IDENT", "Diharapkan nama pengikatan setelah ':'")
+                                bname = btok.value
+                            else:
+                                bname = ftok.value
+                            field_map[ftok.value] = bname
+                            bindings.append(bname)
+                            self.skip_newlines()
+                            if not self.match("COMMA"):
+                                break
+                            self.skip_newlines()
+                            if self.check("RBRACE"):
+                                break
+                    self.skip_newlines()
+                    self.expect("RBRACE", "Diharapkan '}' pada pola destrukturisasi enum")
+                    shape = field_map
+                return ast.MatchPattern(
+                    "enum", shape, tok.line, tok.col,
+                    enum_name=enum_name, variant_name=str(vtok.value),
+                    bindings=bindings)
             self.advance()
             return ast.MatchPattern("bind", tok.value, tok.line, tok.col)
         raise self._error(
@@ -1383,7 +2205,7 @@ class Parser:
     def parse_match(self):
         tok = self.advance()  # MATCH (`cocokkan`)
         self.skip_newlines()
-        subject = self.parse_expression()
+        subject = self._parse_expr_no_struct_literal()
         save_m = self.pos
         self.skip_newlines()
         is_paper_match = not self.check("LBRACE")
@@ -1459,13 +2281,76 @@ class Parser:
         return ast.MatchExpr(subject=subject, arms=arms,
                              line=tok.line, col=tok.col)
 
+    def _looks_like_struct_init_brace(self, brace_pos=None):
+        """True hanya jika token di brace_pos adalah `{` diikuti `}` atau `IDENT/KW :`."""
+        idx = (self.pos + 1) if brace_pos is None else brace_pos
+        n = len(self.tokens)
+        if idx >= n or self.tokens[idx].type != "LBRACE":
+            return False
+        j = idx + 1
+        while j < n and self.tokens[j].type == "NEWLINE":
+            j += 1
+        if j >= n:
+            return False
+        if self.tokens[j].type == "RBRACE":
+            return True
+        if self.tokens[j].type == "IDENT" or self.tokens[j].type in _KEYWORD_TOKEN_TYPES:
+            k = j + 1
+            while k < n and self.tokens[k].type == "NEWLINE":
+                k += 1
+            if k < n and self.tokens[k].type == "COLON":
+                return True
+        return False
+
+    def _parse_struct_init_fields(self, label="struktur"):
+        open_tok = self.expect("LBRACE", f"Diharapkan '{{' untuk literal {label}")
+        fields = []
+        self.skip_newlines()
+        if not self.check("RBRACE"):
+            while True:
+                self.skip_newlines()
+                if self.check("RBRACE"):
+                    break
+                ftok = self.current()
+                if ftok.type == "IDENT" or ftok.type in _KEYWORD_TOKEN_TYPES:
+                    self.advance()
+                else:
+                    raise self._error(
+                        f"Diharapkan nama bidang pada literal {label}; ditemukan {ftok.describe()}",
+                        ftok)
+                self.skip_newlines()
+                if self.match("COLON"):
+                    self.skip_newlines()
+                    val = self._parse_expr_allow_struct_literal()
+                else:
+                    val = ast.Var(str(ftok.value), ftok.line, ftok.col)
+                fields.append((str(ftok.value), val))
+                had_nl = self.check("NEWLINE")
+                self.skip_newlines()
+                if self.match("COMMA"):
+                    self.skip_newlines()
+                    if self.check("RBRACE"):
+                        break
+                    continue
+                if self.check("RBRACE"):
+                    break
+                if had_nl:
+                    continue
+                raise self._error(
+                    f"Diharapkan ',' atau '}}' setelah bidang '{ftok.value}' pada literal {label}; "
+                    f"ditemukan {self.current().describe()}", self.current())
+        self.skip_newlines()
+        self.expect("RBRACE", f"Diharapkan '}}' untuk menutup literal {label} di baris {open_tok.line}")
+        return fields
+
     def parse_primary(self):
         tok = self.current()
 
         if tok.type == "NUMBER":
             self._validate_non_negated_int_token(tok)
             self.advance()
-            return ast.Literal(tok.value, tok.line, tok.col)
+            return ast.Literal(tok.value, tok.line, tok.col,
+                               suffix=getattr(tok, "suffix", None))
         if tok.type == "STRING":
             self.advance()
             return self._string_node(tok)
@@ -1518,6 +2403,54 @@ class Parser:
                 return ast.Lambda(params=[(tok.value, None)], body=body,
                                   body_is_block=is_block, name=None,
                                   line=tok.line, col=tok.col)
+            # Varian enum: Enum::Varian, Enum::Varian(a, b), Enum::Varian { x: 1 }
+            if self.peek().type == "COLONCOLON":
+                enum_name = self.advance().value
+                self.advance()  # ::
+                vtok = self.current()
+                if vtok.type == "IDENT" or vtok.type in _KEYWORD_TOKEN_TYPES:
+                    self.advance()
+                else:
+                    raise self._error(
+                        f"Diharapkan nama varian setelah '::'; ditemukan {vtok.describe()}",
+                        vtok)
+                while self.match("COLONCOLON"):
+                    enum_name = f"{enum_name}::{vtok.value}"
+                    vtok = self.expect("IDENT", "Diharapkan nama varian setelah '::'")
+                args = []
+                named_args = []
+                if self.match("LPAREN"):
+                    self.skip_newlines()
+                    if not self.check("RPAREN"):
+                        while True:
+                            self.skip_newlines()
+                            args.append(self._parse_expr_allow_struct_literal())
+                            self.skip_newlines()
+                            if not self.match("COMMA"):
+                                break
+                            self.skip_newlines()
+                            if self.check("RPAREN"):
+                                break
+                    self.skip_newlines()
+                    self.expect("RPAREN", "Diharapkan ')' setelah argumen varian enum")
+                elif not self._disallow_struct_literal \
+                        and self._looks_like_struct_init_brace(brace_pos=self.pos):
+                    named_args = self._parse_struct_init_fields(f"{enum_name}::{vtok.value}")
+                return ast.EnumVariantExpr(
+                    enum_name=enum_name, variant=str(vtok.value),
+                    args=args, named_args=named_args,
+                    line=tok.line, col=tok.col)
+            # Blok bahaya dalam posisi ekspresi (bukan di header if/while/cocokkan)
+            if tok.value == "bahaya" and not self._disallow_struct_literal \
+                    and self.peek().type == "LBRACE":
+                return self.parse_unsafe_block()
+            # Literal struktur: NamaStruktur { x: 1, y: 2 } atau Kosong {}
+            if not self._disallow_struct_literal and self._looks_like_struct_init_brace():
+                type_name = self.advance().value
+                fields = self._parse_struct_init_fields(type_name)
+                return ast.StructInitExpr(
+                    type_name=type_name, fields=fields,
+                    line=tok.line, col=tok.col)
             self.advance()
             return ast.Var(tok.value, tok.line, tok.col)
 
@@ -1531,7 +2464,7 @@ class Parser:
                 self.pos = save
             self.advance()
             self.skip_newlines()
-            expr = self.parse_expression()
+            expr = self._parse_expr_allow_struct_literal()
             self.skip_newlines()
             self.expect("RPAREN", "Diharapkan ')' untuk menutup ekspresi")
             return expr
@@ -1586,20 +2519,37 @@ class Parser:
         elements = []
         self.skip_newlines()
         if not self.check("RBRACK"):
-            while True:
+            if self.match("SPREAD"):
+                sp = self.previous()
                 self.skip_newlines()
-                if self.match("SPREAD"):
-                    sp = self.previous()
+                elements.append(ast.Spread(
+                    self._parse_expr_allow_struct_literal(), sp.line, sp.col))
+            else:
+                first_expr = self._parse_expr_allow_struct_literal()
+                self.skip_newlines()
+                if self.match("SEMI"):
                     self.skip_newlines()
-                    elements.append(ast.Spread(self.parse_expression(), sp.line, sp.col))
-                else:
-                    elements.append(self.parse_expression())
-                self.skip_newlines()
-                if not self.match("COMMA"):
-                    break
+                    count_expr = self._parse_expr_allow_struct_literal()
+                    self.skip_newlines()
+                    self.expect(
+                        "RBRACK",
+                        "Diharapkan ']' untuk menutup array pengulangan [nilai; jumlah]")
+                    return ast.ArrayRepeatExpr(
+                        first_expr, count_expr, open_tok.line, open_tok.col)
+                elements.append(first_expr)
+            self.skip_newlines()
+            while self.match("COMMA"):
                 self.skip_newlines()
                 if self.check("RBRACK"):  # trailing comma
                     break
+                if self.match("SPREAD"):
+                    sp = self.previous()
+                    self.skip_newlines()
+                    elements.append(ast.Spread(
+                        self._parse_expr_allow_struct_literal(), sp.line, sp.col))
+                else:
+                    elements.append(self._parse_expr_allow_struct_literal())
+                self.skip_newlines()
         self.skip_newlines()
         self.expect("RBRACK", "Diharapkan ']' untuk menutup list")
         return ast.ListLiteral(elements, open_tok.line, open_tok.col)
@@ -1607,72 +2557,77 @@ class Parser:
     def _map_literal(self):
         open_tok = self.advance()  # {
         pairs = []
-        self.skip_newlines()
-        if not self.check("RBRACE"):
-            while True:
-                self.skip_newlines()
-                key_tok = self.current()
-                if key_tok.type == "SPREAD":
-                    self.advance()
+        prev_disallow = self._disallow_struct_literal
+        self._disallow_struct_literal = False
+        try:
+            self.skip_newlines()
+            if not self.check("RBRACE"):
+                while True:
                     self.skip_newlines()
-                    spread_expr = self.parse_expression()
-                    pairs.append((None, ast.Spread(spread_expr, key_tok.line, key_tok.col)))
+                    key_tok = self.current()
+                    if key_tok.type == "SPREAD":
+                        self.advance()
+                        self.skip_newlines()
+                        spread_expr = self.parse_expression()
+                        pairs.append((None, ast.Spread(spread_expr, key_tok.line, key_tok.col)))
+                        self.skip_newlines()
+                        if not self.match("COMMA"):
+                            break
+                        self.skip_newlines()
+                        if self.check("RBRACE"):
+                            break
+                        continue
+                    if key_tok.type == "STRING":
+                        if "${" in key_tok.value:
+                            raise self._error(
+                                "Kunci map tidak boleh memakai interpolasi",
+                                key_tok)
+                        key = unescape_string(self.advance().value)
+                        self.skip_newlines()
+                        self.expect("COLON", "Diharapkan ':' setelah kunci map")
+                        self.skip_newlines()
+                        value = self.parse_expression()
+                    elif key_tok.type == "IDENT":
+                        self.advance()
+                        key = key_tok.value
+                        self.skip_newlines()
+                        if self.check("COMMA", "RBRACE"):
+                            # shorthand: { nama } == { nama: nama }
+                            value = ast.Var(key, key_tok.line, key_tok.col)
+                        else:
+                            self.expect("COLON",
+                                        "Diharapkan ':' setelah kunci map")
+                            self.skip_newlines()
+                            value = self.parse_expression()
+                    elif key_tok.type == "NUMBER":
+                        self._validate_non_negated_int_token(key_tok)
+                        self.advance()
+                        key = key_tok.value
+                        self.expect("COLON", "Diharapkan ':' setelah kunci map")
+                        self.skip_newlines()
+                        value = self.parse_expression()
+                    elif key_tok.type in _KEYWORD_TOKEN_TYPES:
+                        self.advance()
+                        key = key_tok.value
+                        self.expect("COLON", "Diharapkan ':' setelah kunci map")
+                        self.skip_newlines()
+                        value = self.parse_expression()
+                    else:
+                        raise self._error(
+                            f"Kunci map tidak valid: {key_tok.describe()}",
+                            key_tok)
+                    pairs.append((ast.Literal(key, key_tok.line, key_tok.col),
+                                  value))
                     self.skip_newlines()
                     if not self.match("COMMA"):
                         break
                     self.skip_newlines()
                     if self.check("RBRACE"):
                         break
-                    continue
-                if key_tok.type == "STRING":
-                    if "${" in key_tok.value:
-                        raise self._error(
-                            "Kunci map tidak boleh memakai interpolasi",
-                            key_tok)
-                    key = unescape_string(self.advance().value)
-                    self.skip_newlines()
-                    self.expect("COLON", "Diharapkan ':' setelah kunci map")
-                    self.skip_newlines()
-                    value = self.parse_expression()
-                elif key_tok.type == "IDENT":
-                    self.advance()
-                    key = key_tok.value
-                    self.skip_newlines()
-                    if self.check("COMMA", "RBRACE"):
-                        # shorthand: { nama } == { nama: nama }
-                        value = ast.Var(key, key_tok.line, key_tok.col)
-                    else:
-                        self.expect("COLON",
-                                    "Diharapkan ':' setelah kunci map")
-                        self.skip_newlines()
-                        value = self.parse_expression()
-                elif key_tok.type == "NUMBER":
-                    self._validate_non_negated_int_token(key_tok)
-                    self.advance()
-                    key = key_tok.value
-                    self.expect("COLON", "Diharapkan ':' setelah kunci map")
-                    self.skip_newlines()
-                    value = self.parse_expression()
-                elif key_tok.type in _KEYWORD_TOKEN_TYPES:
-                    self.advance()
-                    key = key_tok.value
-                    self.expect("COLON", "Diharapkan ':' setelah kunci map")
-                    self.skip_newlines()
-                    value = self.parse_expression()
-                else:
-                    raise self._error(
-                        f"Kunci map tidak valid: {key_tok.describe()}",
-                        key_tok)
-                pairs.append((ast.Literal(key, key_tok.line, key_tok.col),
-                              value))
-                self.skip_newlines()
-                if not self.match("COMMA"):
-                    break
-                self.skip_newlines()
-                if self.check("RBRACE"):
-                    break
-        self.skip_newlines()
-        self.expect("RBRACE", "Diharapkan '}' untuk menutup map")
+            self.skip_newlines()
+            self.expect("RBRACE", "Diharapkan '}' untuk menutup map")
+        finally:
+            self._disallow_struct_literal = prev_disallow
         return ast.MapLiteral(pairs, open_tok.line, open_tok.col)
 
     # ------------------------------------------------------------ string
