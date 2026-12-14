@@ -1103,6 +1103,165 @@ class TestV30SystemsFrontend(unittest.TestCase):
             self.assertIsInstance(if_t.condition.then_expr, then_cls)
             self.assertEqual(len(if_t.then_block.statements), 1)
 
+    def test_speculative_question_ternary_disambiguation(self):
+        # 1. Ternary with complex map expressions inside `jika` headers
+        if_ternary_cases = [
+            (
+                "jika flag sebagai logika ? { a: 1 } == { a: 1 } : salah { cetak(1) }\n",
+                ast.Binary, "==", ast.Literal,
+            ),
+            (
+                "jika flag sebagai logika ? { a: 1 } ?? {} : { a: 2 } { cetak(1) }\n",
+                ast.Binary, "??", ast.MapLiteral,
+            ),
+            (
+                "jika flag sebagai logika ? { a, b } : m { cetak(1) }\n",
+                ast.MapLiteral, None, ast.Var,
+            ),
+            (
+                "jika flag sebagai logika ? { a: 1 } ==\n m : salah { cetak(1) }\n",
+                ast.Binary, "==", ast.Literal,
+            ),
+        ]
+        for snippet, then_cls, expected_op, else_cls in if_ternary_cases:
+            with self.subTest(snippet=snippet):
+                prog = _parse(snippet)
+                self.assertEqual(len(prog.statements), 1)
+                if_s = prog.statements[0]
+                self.assertIsInstance(if_s, ast.IfStmt)
+                self.assertIsInstance(if_s.condition, ast.Ternary)
+                self.assertIsInstance(if_s.condition.condition, ast.CastExpr)
+                self.assertIsInstance(if_s.condition.condition.target_type, ast.TypePrimitive)
+                self.assertEqual(if_s.condition.condition.target_type.name, "logika")
+                self.assertIsInstance(if_s.condition.then_expr, then_cls)
+                if expected_op is not None:
+                    self.assertEqual(if_s.condition.then_expr.op, expected_op)
+                self.assertIsInstance(if_s.condition.else_expr, else_cls)
+                self.assertEqual(len(if_s.then_block.statements), 1)
+
+        # 2. Optional cast `T? { ... }` followed by next-line ternary expressions
+        opt_if_nextline_cases = [
+            ("jika x sebagai u64? {}\n*p = cond ? 1 : 2\n", 0, ast.AssignExpr),
+            ("jika x sebagai u64? { x }\n*p = cond ? 1 : 2\n", 1, ast.AssignExpr),
+            ("jika x sebagai u64? {}\n(cond) ? 1 : 2\n", 0, ast.Ternary),
+            ("jika x sebagai u64? {}\n[1, 2][0] ? 1 : 2\n", 0, ast.Ternary),
+            ("jika x sebagai u64? {}\n-a ? 1 : 2\n", 0, ast.Ternary),
+        ]
+        for snippet, body_len, second_expr_cls in opt_if_nextline_cases:
+            with self.subTest(snippet=snippet):
+                prog = _parse(snippet)
+                self.assertEqual(len(prog.statements), 2)
+                if_s = prog.statements[0]
+                self.assertIsInstance(if_s, ast.IfStmt)
+                self.assertIsInstance(if_s.condition, ast.CastExpr)
+                self.assertIsInstance(if_s.condition.target_type, ast.TypeOptional)
+                self.assertEqual(if_s.condition.target_type.inner.name, "u64")
+                self.assertEqual(len(if_s.then_block.statements), body_len)
+                self.assertIsInstance(prog.statements[1], ast.ExprStmt)
+                self.assertIsInstance(prog.statements[1].expr, second_expr_cls)
+
+        # 3. Optional cast followed by binary operators whose tokens also start unary exprs
+        binop_cases = [
+            ("buat y = x sebagai u64? * 2\n", "*", True),
+            ("buat y = x sebagai u64? & 1\n", "&", True),
+            ("buat y = x sebagai u64? ** 2\n", "**", True),
+            ("buat y = x sebagai u64 ** 2\n", "**", False),
+        ]
+        for snippet, op, expect_opt in binop_cases:
+            with self.subTest(snippet=snippet):
+                prog = _parse(snippet)
+                self.assertEqual(len(prog.statements), 1)
+                val = prog.statements[0].value
+                self.assertIsInstance(val, ast.Binary)
+                self.assertEqual(val.op, op)
+                self.assertIsInstance(val.left, ast.CastExpr)
+                if expect_opt:
+                    self.assertIsInstance(val.left.target_type, ast.TypeOptional)
+                    self.assertEqual(val.left.target_type.inner.name, "u64")
+                else:
+                    self.assertIsInstance(val.left.target_type, ast.TypePrimitive)
+                    self.assertEqual(val.left.target_type.name, "u64")
+
+        # 4. Nested ternaries & empty match inside outer ternary / `jika`
+        nested_code = (
+            "buat nt_mul = cond ? x sebagai u64? * 2 : 3\n"
+            "buat nt_and = cond ? x sebagai u64? & 1 : 3\n"
+            "buat nt_pow = cond ? x sebagai u64? ** 2 : 3\n"
+            "buat nt_inner = cond ? x sebagai u64 ? *p : 0 : 3\n"
+            "buat nt_deep = c1 ? x sebagai u64 ? y sebagai u64? * 2 : 3 : 4\n"
+            "buat empty_m_tern = cond ? cocokkan v sebagai u64? {} : 2\n"
+            "jika cond ? cocokkan v sebagai u64? {} : 2 { cetak(1) }\n"
+            "buat cm_tern_subj = cond ? cocokkan v sebagai u64 ? {} : { a: 1 } { pola _ => 1 } : 2\n"
+            "buat dbl_q_deref = x sebagai u64? ? *p : 0\n"
+            "buat cast_add_tern = a sebagai u64? + b sebagai u64 ? 1 : 2\n"
+        )
+        prog = _parse(nested_code)
+        self.assertEqual(len(prog.statements), 10)
+        by_name = {s.name: s.value for s in prog.statements if isinstance(s, ast.LetDecl)}
+
+        for key, op in [("nt_mul", "*"), ("nt_and", "&"), ("nt_pow", "**")]:
+            tn = by_name[key]
+            self.assertIsInstance(tn, ast.Ternary, key)
+            self.assertIsInstance(tn.then_expr, ast.Binary, key)
+            self.assertEqual(tn.then_expr.op, op, key)
+            self.assertIsInstance(tn.then_expr.left, ast.CastExpr, key)
+            self.assertIsInstance(tn.then_expr.left.target_type, ast.TypeOptional, key)
+            self.assertEqual(tn.else_expr.value, 3, key)
+
+        nt_inner = by_name["nt_inner"]
+        self.assertIsInstance(nt_inner, ast.Ternary)
+        self.assertIsInstance(nt_inner.then_expr, ast.Ternary)
+        self.assertIsInstance(nt_inner.then_expr.condition, ast.CastExpr)
+        self.assertIsInstance(nt_inner.then_expr.condition.target_type, ast.TypePrimitive)
+        self.assertIsInstance(nt_inner.then_expr.then_expr, ast.DerefExpr)
+        self.assertEqual(nt_inner.else_expr.value, 3)
+
+        nt_deep = by_name["nt_deep"]
+        self.assertIsInstance(nt_deep, ast.Ternary)
+        self.assertIsInstance(nt_deep.then_expr, ast.Ternary)
+        self.assertIsInstance(nt_deep.then_expr.then_expr, ast.Binary)
+        self.assertEqual(nt_deep.then_expr.then_expr.op, "*")
+        self.assertIsInstance(nt_deep.then_expr.then_expr.left.target_type, ast.TypeOptional)
+        self.assertEqual(nt_deep.then_expr.else_expr.value, 3)
+        self.assertEqual(nt_deep.else_expr.value, 4)
+
+        empty_m = by_name["empty_m_tern"]
+        self.assertIsInstance(empty_m, ast.Ternary)
+        self.assertIsInstance(empty_m.then_expr, ast.MatchExpr)
+        self.assertIsInstance(empty_m.then_expr.subject, ast.CastExpr)
+        self.assertIsInstance(empty_m.then_expr.subject.target_type, ast.TypeOptional)
+        self.assertEqual(empty_m.then_expr.arms, [])
+        self.assertEqual(empty_m.else_expr.value, 2)
+
+        if_empty_m = prog.statements[6]
+        self.assertIsInstance(if_empty_m, ast.IfStmt)
+        self.assertIsInstance(if_empty_m.condition, ast.Ternary)
+        self.assertIsInstance(if_empty_m.condition.then_expr, ast.MatchExpr)
+        self.assertEqual(if_empty_m.condition.then_expr.arms, [])
+        self.assertEqual(len(if_empty_m.then_block.statements), 1)
+
+        cm_ts = by_name["cm_tern_subj"]
+        self.assertIsInstance(cm_ts, ast.Ternary)
+        self.assertIsInstance(cm_ts.then_expr, ast.MatchExpr)
+        self.assertIsInstance(cm_ts.then_expr.subject, ast.Ternary)
+        self.assertIsInstance(cm_ts.then_expr.subject.condition, ast.CastExpr)
+        self.assertIsInstance(cm_ts.then_expr.subject.condition.target_type, ast.TypePrimitive)
+        self.assertEqual(len(cm_ts.then_expr.arms), 1)
+        self.assertEqual(cm_ts.else_expr.value, 2)
+
+        dbl_q = by_name["dbl_q_deref"]
+        self.assertIsInstance(dbl_q, ast.Ternary)
+        self.assertIsInstance(dbl_q.condition, ast.CastExpr)
+        self.assertIsInstance(dbl_q.condition.target_type, ast.TypeOptional)
+        self.assertIsInstance(dbl_q.then_expr, ast.DerefExpr)
+
+        cat = by_name["cast_add_tern"]
+        self.assertIsInstance(cat, ast.Ternary)
+        self.assertIsInstance(cat.condition, ast.Binary)
+        self.assertEqual(cat.condition.op, "+")
+        self.assertIsInstance(cat.condition.left.target_type, ast.TypeOptional)
+        self.assertIsInstance(cat.condition.right.target_type, ast.TypePrimitive)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -62,14 +62,6 @@ _CONTEXTUAL_STOP_WORDS = _POST_IDENT_WORDS | frozenset({
     "maka", "lakukan", "sampai", "hingga",
     "langkah", "loncat", "selesai", "akhir",
 })
-_TERNARY_THEN_STARTERS = frozenset({
-    "IDENT", "NUMBER", "STRING", "RAW_STRING",
-    "TRUE", "FALSE", "NULL",
-    "LPAREN", "LBRACK",
-    "MINUS", "PLUS", "BANG", "NOT", "TILDE",
-    "STAR", "AMP", "POWER", "PLUSPLUS", "MINUSMINUS",
-    "MATCH", "FN", "ASYNC", "AWAIT", "JALANKAN",
-})
 
 
 class Parser:
@@ -79,26 +71,41 @@ class Parser:
         self.source = source
         self.pos = 0
         self._in_match_guard = False
+        self._in_match_subject = False
         self._paper_depth = 0
         self._stop_on_maka = False
         self._disallow_struct_literal = False
         self._pending_gt = 0
+        self._ternary_then_depth = 0
+        self._ternary_q_cache = {}
 
-    def _parse_expr_no_struct_literal(self):
+    def _parse_expr_no_struct_literal(self, in_match_subject=False):
         prev = self._disallow_struct_literal
+        prev_td = self._ternary_then_depth
+        prev_ms = self._in_match_subject
         self._disallow_struct_literal = True
+        self._ternary_then_depth = 0
+        self._in_match_subject = in_match_subject
         try:
             return self.parse_expression()
         finally:
             self._disallow_struct_literal = prev
+            self._ternary_then_depth = prev_td
+            self._in_match_subject = prev_ms
 
     def _parse_expr_allow_struct_literal(self):
         prev = self._disallow_struct_literal
+        prev_td = self._ternary_then_depth
+        prev_ms = self._in_match_subject
         self._disallow_struct_literal = False
+        self._ternary_then_depth = 0
+        self._in_match_subject = False
         try:
             return self.parse_expression()
         finally:
             self._disallow_struct_literal = prev
+            self._ternary_then_depth = prev_td
+            self._in_match_subject = prev_ms
 
     def _is_ident(self, *names, offset=0):
         tok = self.current() if offset == 0 else self.peek(offset)
@@ -389,7 +396,11 @@ class Parser:
         open_tok = self.expect("LBRACE", "Diharapkan '{' untuk memulai blok")
         statements = []
         prev_disallow = self._disallow_struct_literal
+        prev_td = self._ternary_then_depth
+        prev_ms = self._in_match_subject
         self._disallow_struct_literal = False
+        self._ternary_then_depth = 0
+        self._in_match_subject = False
         try:
             self.skip_separators()
             while not self.check("RBRACE") and not self.at_end():
@@ -397,6 +408,8 @@ class Parser:
                 self.skip_separators()
         finally:
             self._disallow_struct_literal = prev_disallow
+            self._ternary_then_depth = prev_td
+            self._in_match_subject = prev_ms
         self.expect("RBRACE",
                     "Diharapkan '}' untuk menutup blok yang dibuka di "
                     f"baris {open_tok.line}")
@@ -852,97 +865,90 @@ class Parser:
                                  line=tok.line, col=tok.col)
         return ast.TypePrimitive(name=full_name, line=tok.line, col=tok.col)
 
-    def _lbrace_looks_like_ternary_then(self, lbrace_pos):
-        """True jika `{ ... }` setelah `?` pada `sebagai` adalah map literal cabang ternary."""
-        n = len(self.tokens)
-        if lbrace_pos >= n or self.tokens[lbrace_pos].type != "LBRACE":
+    def _question_starts_ternary(self):
+        """Periksa secara eksak apakah '?' saat ini memulai ekspresi ternary `? then : else`."""
+        if not self.check("QUESTION"):
             return False
-        # Di luar header kontrol/cocokkan, `{` setelah `?` pada ekspresi selalu map literal ternary.
-        if not self._disallow_struct_literal:
+        cache_key = (
+            self.pos,
+            self._disallow_struct_literal,
+            self._in_match_guard,
+            self._in_match_subject,
+            self._stop_on_maka,
+            self._ternary_then_depth,
+            self._paper_depth > 0,
+        )
+        cached = self._ternary_q_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        saved_pos = self.pos
+        saved_disallow = self._disallow_struct_literal
+        saved_in_match = self._in_match_guard
+        saved_in_match_subject = self._in_match_subject
+        saved_paper = self._paper_depth
+        saved_stop_maka = self._stop_on_maka
+        saved_pending_gt = self._pending_gt
+        saved_ternary_depth = self._ternary_then_depth
+        result = False
+        try:
+            self.advance()  # lewati '?'
+            self.skip_newlines()
+            # Jika '?' lain langsung menyusul (mis. `x sebagai u64? ? 1 : 2`),
+            # maka '?' saat ini adalah TypeOptional dan '?' berikutnya adalah ternary.
+            if self.check("QUESTION"):
+                return False
+            self._ternary_then_depth = saved_ternary_depth + 1
+            self.parse_ternary()
+            self._ternary_then_depth = saved_ternary_depth
+            self.skip_newlines()
+            if not self.check("COLON"):
+                return False
+            self.advance()  # lewati ':'
+            self.skip_newlines()
+            self.parse_ternary()
+            # Jika berada di dalam cabang `then` ternary luar, pastikan setiap ':' penutup
+            # milik ternary luar tetap tersedia setelah `else` ternary dalam ini.
+            for rem in range(saved_ternary_depth - 1, -1, -1):
+                self.skip_newlines()
+                if not self.check("COLON"):
+                    return False
+                self.advance()
+                self.skip_newlines()
+                self._ternary_then_depth = rem
+                self.parse_ternary()
+            # Jika berada langsung pada subjek `cocokkan`, pastikan setelah ternary
+            # masih diikuti pembuka badan `cocokkan` yang valid (`{` atau gaya kertas).
+            if saved_in_match_subject:
+                self.skip_newlines()
+                if self.check("LBRACE"):
+                    self.advance()
+                    self.skip_separators()
+                    if not (self.check("RBRACE") or self._is_ident("pola", "lainnya")):
+                        return False
+                else:
+                    self.skip_separators()
+                    if not self._is_ident("pola", "lainnya", "selesai", "akhir"):
+                        return False
+            result = True
             return True
-        # Di dalam header kontrol/cocokkan (`jika`/`saat`/`cocokkan`), pastikan `{` menyerupai map literal.
-        inner = lbrace_pos + 1
-        while inner < n and self.tokens[inner].type == "NEWLINE":
-            inner += 1
-        if inner >= n:
+        except MohedeError:
             return False
-        ft = self.tokens[inner].type
-        is_map_like = False
-        if ft in ("RBRACE", "SPREAD"):
-            is_map_like = True
-        elif ft in ("STRING", "RAW_STRING", "NUMBER", "IDENT") or ft in _KEYWORD_TOKEN_TYPES:
-            k = inner + 1
-            while k < n and self.tokens[k].type == "NEWLINE":
-                k += 1
-            if k < n and (self.tokens[k].type == "COLON"
-                          or (ft == "IDENT" and self.tokens[k].type == "RBRACE")):
-                is_map_like = True
-        if not is_map_like:
-            return False
-        # Lewati `{ ... }` seimbang menuju token tepat setelah `}`.
-        depth = 0
-        j = lbrace_pos
-        while j < n:
-            tt = self.tokens[j].type
-            if tt == "LBRACE":
-                depth += 1
-            elif tt == "RBRACE":
-                depth -= 1
-                if depth == 0:
-                    j += 1
-                    break
-            j += 1
-        else:
-            return False
-        # Pindai lanjutan ekspresi pada kedalaman 0 (mis. `.a`, `["a"]`, `== m`) untuk menemukan `:`.
-        cont_ops = (
-            "COLON", "DOT", "LBRACK", "LPAREN",
-            "EQ", "NE", "LT", "LE", "GT", "GE",
-            "PLUS", "MINUS", "STAR", "SLASH", "PERCENT",
-            "WRAP_PLUS", "WRAP_MINUS", "WRAP_STAR", "POWER",
-            "AND", "OR", "COALESCE", "AMP", "PIPE", "CARET", "SHL", "SHR",
-        )
-        stop_types = (
-            "EOF", "SEMI", "RPAREN", "RBRACK", "RBRACE",
-            "LET", "CONST", "IF", "ELSE", "WHILE", "FOR", "REPEAT",
-            "FN", "RETURN", "BREAK", "CONTINUE", "TRY", "CATCH",
-        )
-        nested = 0
-        while j < n:
-            tt = self.tokens[j].type
-            if nested == 0:
-                if tt == "COLON":
-                    return True
-                if tt == "NEWLINE":
-                    k = j + 1
-                    while k < n and self.tokens[k].type == "NEWLINE":
-                        k += 1
-                    if k < n and self.tokens[k].type in cont_ops:
-                        j = k
-                        continue
-                    return False
-                if tt in stop_types:
-                    return False
-                if tt == "LBRACE":
-                    return False
-            if tt in ("LPAREN", "LBRACK", "LBRACE"):
-                nested += 1
-            elif tt in ("RPAREN", "RBRACK", "RBRACE"):
-                nested -= 1
-                if nested < 0:
-                    return False
-            j += 1
-        return False
+        finally:
+            self.pos = saved_pos
+            self._disallow_struct_literal = saved_disallow
+            self._in_match_guard = saved_in_match
+            self._in_match_subject = saved_in_match_subject
+            self._paper_depth = saved_paper
+            self._stop_on_maka = saved_stop_maka
+            self._pending_gt = saved_pending_gt
+            self._ternary_then_depth = saved_ternary_depth
+            self._ternary_q_cache[cache_key] = result
 
     def _parse_type_expr(self, in_expr=False):
         t = self._parse_base_type(in_expr=in_expr)
         while self._pending_gt == 0 and self.check("QUESTION"):
-            if in_expr:
-                nxt = self.peek()
-                if nxt.type in _TERNARY_THEN_STARTERS:
-                    break
-                if nxt.type == "LBRACE" and self._lbrace_looks_like_ternary_then(self.pos + 1):
-                    break
+            if in_expr and self._question_starts_ternary():
+                break
             q_tok = self.advance()
             t = ast.TypeOptional(inner=t, line=q_tok.line, col=q_tok.col)
         return t
@@ -1840,7 +1846,11 @@ class Parser:
         if self.match("QUESTION"):
             q_tok = self.previous()
             self.skip_newlines()
-            then_expr = self.parse_ternary()
+            self._ternary_then_depth += 1
+            try:
+                then_expr = self.parse_ternary()
+            finally:
+                self._ternary_then_depth -= 1
             self.skip_newlines()
             self.expect("COLON", "Diharapkan ':' pada ekspresi ternary "
                                  "(kondisi ? benar : salah)")
@@ -1988,26 +1998,26 @@ class Parser:
 
     def parse_factor(self):
         return self._binary_level(
-            self.parse_cast,
+            self.parse_power,
             {"STAR": "*", "SLASH": "/", "PERCENT": "%", "WRAP_STAR": "*%"})
 
-    def parse_cast(self):
-        expr = self.parse_power()
-        while self.match("AS"):
-            as_tok = self.previous()
-            self.skip_newlines()
-            target_type = self._parse_type_expr(in_expr=True)
-            expr = ast.CastExpr(expr, target_type, as_tok.line, as_tok.col)
-        return expr
-
     def parse_power(self):
-        left = self.parse_unary()
+        left = self.parse_cast()
         if self.match("POWER"):
             op_tok = self.previous()
             self.skip_newlines()
             right = self.parse_power()
             return ast.Binary("**", left, right, op_tok.line, op_tok.col)
         return left
+
+    def parse_cast(self):
+        expr = self.parse_unary()
+        while self.match("AS"):
+            as_tok = self.previous()
+            self.skip_newlines()
+            target_type = self._parse_type_expr(in_expr=True)
+            expr = ast.CastExpr(expr, target_type, as_tok.line, as_tok.col)
+        return expr
 
     def _validate_non_negated_int_token(self, tok):
         if type(tok.value) is not int:
@@ -2322,7 +2332,7 @@ class Parser:
     def parse_match(self):
         tok = self.advance()  # MATCH (`cocokkan`)
         self.skip_newlines()
-        subject = self._parse_expr_no_struct_literal()
+        subject = self._parse_expr_no_struct_literal(in_match_subject=True)
         save_m = self.pos
         self.skip_newlines()
         is_paper_match = not self.check("LBRACE")
@@ -2333,7 +2343,11 @@ class Parser:
             open_tok = self.expect("LBRACE", "Diharapkan '{' setelah ekspresi 'cocokkan'")
         arms = []
         prev_disallow = self._disallow_struct_literal
+        prev_td = self._ternary_then_depth
+        prev_ms = self._in_match_subject
         self._disallow_struct_literal = False
+        self._ternary_then_depth = 0
+        self._in_match_subject = False
         try:
             self.skip_separators()
             while not self.at_end():
@@ -2389,6 +2403,8 @@ class Parser:
                     pass
         finally:
             self._disallow_struct_literal = prev_disallow
+            self._ternary_then_depth = prev_td
+            self._in_match_subject = prev_ms
         if is_paper_match:
             if self._is_ident("selesai", "akhir"):
                 self.advance()
@@ -2615,7 +2631,7 @@ class Parser:
                     default = None
                     if self.match("ASSIGN"):
                         self.skip_newlines()
-                        default = self.parse_expression()
+                        default = self._parse_expr_allow_struct_literal()
                     params.append((name_tok.value, default))
                     self.skip_newlines()
                     if not self.match("COMMA"):
@@ -2680,7 +2696,11 @@ class Parser:
         open_tok = self.advance()  # {
         pairs = []
         prev_disallow = self._disallow_struct_literal
+        prev_td = self._ternary_then_depth
+        prev_ms = self._in_match_subject
         self._disallow_struct_literal = False
+        self._ternary_then_depth = 0
+        self._in_match_subject = False
         try:
             self.skip_newlines()
             if not self.check("RBRACE"):
@@ -2750,6 +2770,8 @@ class Parser:
             self.expect("RBRACE", "Diharapkan '}' untuk menutup map")
         finally:
             self._disallow_struct_literal = prev_disallow
+            self._ternary_then_depth = prev_td
+            self._in_match_subject = prev_ms
         return ast.MapLiteral(pairs, open_tok.line, open_tok.col)
 
     # ------------------------------------------------------------ string
