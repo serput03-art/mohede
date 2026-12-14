@@ -1378,6 +1378,202 @@ class TestV30SystemsFrontend(unittest.TestCase):
         self.assertIsInstance(r["r4"].then_expr.subject.then_expr, ast.Ternary)
         self.assertIsInstance(r["r4"].then_expr.subject.then_expr.condition.target_type, ast.TypePrimitive)
 
+    def test_audit_fixes_generics_perf_fn_cast_multiline_shorthand_ast(self):
+        import time
+
+        # 1. Stray `>>` in generic type params/args must fail (no `_pending_gt` leak)
+        for bad in (
+            "buat x: A<u8>>\n",
+            "struktur S<T>> { a: u8 }\n",
+            "buat x: Hasil<u64, u32>>\n",
+            "buat x = a sebagai A<u8>>> 1\n",
+        ):
+            with self.subTest(bad_generic=bad.strip()):
+                with self.assertRaises(MohedeError) as ctx:
+                    _parse(bad, "<bad-gen>")
+                self.assertEqual(ctx.exception.kind, "Error Sintaks")
+
+        p_shift = _parse(
+            "buat s1 = a sebagai A<u8> >> 1\n"
+            "buat s2 = a sebagai A<B<u8>> >> 1\n"
+        )
+        self.assertEqual(len(p_shift.statements), 2)
+        self.assertIsInstance(p_shift.statements[0].value, ast.Binary)
+        self.assertEqual(p_shift.statements[0].value.op, ">>")
+        self.assertEqual(p_shift.statements[0].value.left.target_type.name, "A")
+        self.assertIsInstance(p_shift.statements[1].value, ast.Binary)
+        self.assertEqual(p_shift.statements[1].value.op, ">>")
+        self.assertEqual(
+            ast.type_expr_to_str(p_shift.statements[1].value.left.target_type),
+            "A<B<u8>>",
+        )
+
+        # 2. 60x chained optional casts must not blow up O(N^3) or hit RecursionError
+        chain60 = " + ".join(["a sebagai u64?"] * 60)
+        t0 = time.perf_counter()
+        p60 = _parse(f"buat x = {chain60}\n")
+        dt = time.perf_counter() - t0
+        self.assertEqual(len(p60.statements), 1)
+        self.assertIsInstance(p60.statements[0].value, ast.Binary)
+        self.assertLess(dt, 0.5, f"60x optional-cast chain too slow: {dt:.3f}s")
+
+        p60_tern = _parse(f"buat x = {chain60} + flag ? 1 : 2\n")
+        self.assertEqual(len(p60_tern.statements), 1)
+        self.assertIsInstance(p60_tern.statements[0].value, ast.Ternary)
+
+        p60_next = _parse(f"buat x = {chain60}\nbuat y = flag ? 1 : 2\n")
+        self.assertEqual(len(p60_next.statements), 2)
+        self.assertIsInstance(p60_next.statements[0].value, ast.Binary)
+        self.assertIsInstance(p60_next.statements[1].value, ast.Ternary)
+
+        # 3. `TypeFn` must not steal ternary `:` inside ternary `then` branch
+        p_fn = _parse(
+            "buat r1 = cond ? ptr sebagai tugas(u64) : alt\n"
+            "buat r2 = cond ? ptr sebagai tugas(u64): u64 : alt\n"
+            "buat r3 = cond ? ptr sebagai tugas(u64) -> u64 : alt\n"
+            "buat r4 = cond ? ptr sebagai tugas(u64) : alt ? 1 : 2\n"
+            "buat r5 = ptr sebagai tugas(u64): u64\n"
+        )
+        fn_map = {s.name: s.value for s in p_fn.statements}
+        self.assertIsInstance(fn_map["r1"], ast.Ternary)
+        self.assertIsInstance(fn_map["r1"].then_expr, ast.CastExpr)
+        self.assertIsInstance(fn_map["r1"].then_expr.target_type, ast.TypeFn)
+        self.assertIsNone(fn_map["r1"].then_expr.target_type.return_type)
+        self.assertEqual(fn_map["r1"].else_expr.name, "alt")
+
+        self.assertIsInstance(fn_map["r2"].then_expr.target_type.return_type, ast.TypePrimitive)
+        self.assertEqual(fn_map["r2"].then_expr.target_type.return_type.name, "u64")
+        self.assertEqual(fn_map["r2"].else_expr.name, "alt")
+
+        self.assertEqual(fn_map["r3"].then_expr.target_type.return_type.name, "u64")
+        self.assertEqual(fn_map["r3"].else_expr.name, "alt")
+
+        self.assertIsNone(fn_map["r4"].then_expr.target_type.return_type)
+        self.assertIsInstance(fn_map["r4"].else_expr, ast.Ternary)
+
+        self.assertIsInstance(fn_map["r5"], ast.CastExpr)
+        self.assertEqual(fn_map["r5"].target_type.return_type.name, "u64")
+
+        # 4. Speculative generic cast backtracking in call/list args vs valid generic cast
+        p_gen_expr = _parse(
+            "cek(a sebagai Ukuran < b, c > d)\n"
+            "buat arr = [a sebagai Ukuran < b, c > d]\n"
+            "cek(a sebagai Hasil<u64, u32>, d)\n"
+            "jika a sebagai Opsi<u64> { cetak(1) }\n"
+        )
+        self.assertEqual(len(p_gen_expr.statements), 4)
+        call1 = p_gen_expr.statements[0].expr
+        self.assertIsInstance(call1, ast.Call)
+        self.assertEqual(len(call1.args), 2)
+        self.assertIsInstance(call1.args[0], ast.Binary)
+        self.assertEqual(call1.args[0].op, "<")
+        self.assertEqual(call1.args[0].left.target_type.name, "Ukuran")
+        self.assertEqual(call1.args[0].left.target_type.type_args, [])
+        self.assertIsInstance(call1.args[1], ast.Binary)
+        self.assertEqual(call1.args[1].op, ">")
+
+        arr_lit = p_gen_expr.statements[1].value
+        self.assertIsInstance(arr_lit, ast.ListLiteral)
+        self.assertEqual(len(arr_lit.elements), 2)
+        self.assertEqual(arr_lit.elements[0].op, "<")
+        self.assertEqual(arr_lit.elements[1].op, ">")
+
+        call2 = p_gen_expr.statements[2].expr
+        self.assertEqual(len(call2.args), 2)
+        self.assertEqual(ast.type_expr_to_str(call2.args[0].target_type), "Hasil<u64, u32>")
+
+        if_gen = p_gen_expr.statements[3]
+        self.assertIsInstance(if_gen, ast.IfStmt)
+        self.assertEqual(ast.type_expr_to_str(if_gen.condition.target_type), "Opsi<u64>")
+
+        # 5. Multiline ternary after cast
+        p_ml = _parse(
+            "buat x = flag sebagai logika ?\n"
+            "    1 :\n"
+            "    2\n"
+            "jika flag sebagai logika ?\n"
+            "    { a: 1 } :\n"
+            "    { a: 2 }\n"
+            "{ cetak(1) }\n"
+        )
+        self.assertEqual(len(p_ml.statements), 2)
+        self.assertIsInstance(p_ml.statements[0].value, ast.Ternary)
+        self.assertEqual(p_ml.statements[0].value.then_expr.value, 1)
+        self.assertEqual(p_ml.statements[0].value.else_expr.value, 2)
+        self.assertIsInstance(p_ml.statements[1], ast.IfStmt)
+        self.assertIsInstance(p_ml.statements[1].condition, ast.Ternary)
+
+        # 6. Struct literal shorthand & rejecting hard-keyword shorthand
+        p_sh = _parse(
+            "buat p = Titik { x, y }\n"
+            "buat p1 = Titik { x }\n"
+            "buat p2 = Titik { x: 1, y }\n"
+            "buat p3 = Pesan::Data { x, y }\n"
+        )
+        sh = {s.name: s.value for s in p_sh.statements}
+        self.assertIsInstance(sh["p"], ast.StructInitExpr)
+        self.assertEqual([(k, v.name) for k, v in sh["p"].fields], [("x", "x"), ("y", "y")])
+        self.assertIsInstance(sh["p1"], ast.StructInitExpr)
+        self.assertEqual([(k, v.name) for k, v in sh["p1"].fields], [("x", "x")])
+        self.assertIsInstance(sh["p2"], ast.StructInitExpr)
+        self.assertEqual(sh["p2"].fields[1][1].name, "y")
+        self.assertIsInstance(sh["p3"], ast.EnumVariantExpr)
+        self.assertEqual([(k, v.name) for k, v in sh["p3"].named_args], [("x", "x"), ("y", "y")])
+
+        with self.assertRaises(MohedeError) as ctx_kw:
+            _parse("buat bad = Titik { x: 1, jika }\n", "<bad-kw>")
+        self.assertEqual(ctx_kw.exception.kind, "Error Sintaks")
+
+        # 7. Keyword field/variant names in `cocokkan` patterns & multi-`::` paths
+        p_kw_enum = _parse(
+            "buat ev = Mod::Status::kosong\n"
+            "buat m = cocokkan p {\n"
+            "    pola Pesan::Data { dari: s } => s\n"
+            "    pola Mod::Status::kosong => 0\n"
+            "    lainnya => 1\n"
+            "}\n"
+        )
+        ev = p_kw_enum.statements[0].value
+        self.assertIsInstance(ev, ast.EnumVariantExpr)
+        self.assertEqual(ev.enum_name, "Mod::Status")
+        self.assertEqual(ev.variant, "kosong")
+
+        mm = p_kw_enum.statements[1].value
+        pat0 = mm.arms[0].patterns[0]
+        self.assertEqual(pat0.kind, "enum")
+        self.assertEqual(pat0.value, {"dari": "s"})
+        self.assertEqual(pat0.bindings, ["s"])
+        pat1 = mm.arms[1].patterns[0]
+        self.assertEqual(pat1.enum_name, "Mod::Status")
+        self.assertEqual(pat1.variant_name, "kosong")
+
+        with self.assertRaises(MohedeError) as ctx_pat:
+            _parse("buat bad = cocokkan p { pola Pesan::Data { dari } => 0 }\n", "<bad-pat>")
+        self.assertEqual(ctx_pat.exception.kind, "Error Sintaks")
+
+        # 8. Canonical `type_expr_to_str` parenthesization & `_const_expr_to_str`
+        p_ast = _parse(
+            "buat p_opt: *(u8?)\n"
+            "buat opt_p: *u8?\n"
+            "buat opt_fn: (tugas(u64): u64)?\n"
+            "buat fn_opt: tugas(u64): u64?\n"
+            "buat p_fn: *(tugas(u64): u64)\n"
+            "buat buf1: [u8; ukuran(Header)]\n"
+            "buat buf2: [u8; Mod.UKURAN * 2]\n"
+            "buat buf3: [u8; Batas::Maks]\n"
+        )
+        td = {s.name: s for s in p_ast.statements}
+        self.assertEqual(td["p_opt"].type_name, "*(u8?)")
+        self.assertEqual(td["opt_p"].type_name, "*u8?")
+        self.assertNotEqual(td["p_opt"].type_name, td["opt_p"].type_name)
+        self.assertEqual(td["opt_fn"].type_name, "(tugas(u64): u64)?")
+        self.assertEqual(td["fn_opt"].type_name, "tugas(u64): u64?")
+        self.assertNotEqual(td["opt_fn"].type_name, td["fn_opt"].type_name)
+        self.assertEqual(td["p_fn"].type_name, "*(tugas(u64): u64)")
+        self.assertEqual(td["buf1"].type_name, "[u8; ukuran(Header)]")
+        self.assertEqual(td["buf2"].type_name, "[u8; Mod.UKURAN * 2]")
+        self.assertEqual(td["buf3"].type_name, "[u8; Batas::Maks]")
+
 
 if __name__ == "__main__":
     unittest.main()

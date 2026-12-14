@@ -62,6 +62,38 @@ _CONTEXTUAL_STOP_WORDS = _POST_IDENT_WORDS | frozenset({
     "maka", "lakukan", "sampai", "hingga",
     "langkah", "loncat", "selesai", "akhir",
 })
+_POST_CAST_FOLLOW_TOKS = frozenset({
+    "QUESTION", "AS", "COLON", "COMMA", "SEMI", "NEWLINE", "EOF",
+    "RPAREN", "RBRACK", "RBRACE", "DOTDOT", "ARROW", "ELSE",
+    "POWER", "STAR", "SLASH", "PERCENT", "WRAP_STAR",
+    "PLUS", "MINUS", "WRAP_PLUS", "WRAP_MINUS",
+    "SHL", "SHR", "AMP", "CARET", "PIPE",
+    "LT", "LE", "GT", "GE", "IN", "EQ", "NE",
+    "AND", "OR", "COALESCE",
+})
+_TERNARY_PRESCAN_STOP_TOKS = frozenset({
+    "EOF", "LET", "CONST", "WHILE", "FOR", "REPEAT",
+    "TRY", "CATCH", "RETURN", "BREAK", "CONTINUE",
+    "IMPORT", "COMPONENT", "MODULE", "VIEW",
+    "GUNAKAN", "PAKET", "COMPILEBLOCK",
+})
+_TERNARY_CONT_AFTER_NL_TOKS = frozenset({
+    "QUESTION", "COLON", "AS", "AND", "OR", "COALESCE",
+    "EQ", "NE", "LT", "LE", "GT", "GE", "IN",
+    "PIPE", "CARET", "AMP", "SHL", "SHR",
+    "PLUS", "MINUS", "WRAP_PLUS", "WRAP_MINUS",
+    "STAR", "SLASH", "PERCENT", "WRAP_STAR", "POWER",
+    "BANG", "NOT", "TILDE", "AWAIT", "ARROW", "THIN_ARROW",
+})
+_CAST_RESET_TOKS = frozenset({
+    "PLUS", "MINUS", "SLASH", "PERCENT",
+    "WRAP_PLUS", "WRAP_MINUS", "WRAP_STAR",
+    "EQ", "NE", "LE", "GE", "IN", "AND", "OR", "COALESCE",
+    "PIPE", "CARET", "SHL", "ARROW", "COMMA", "MATCH", "IF", "ELSE",
+    "ASSIGN", "PLUS_ASSIGN", "MINUS_ASSIGN", "STAR_ASSIGN", "SLASH_ASSIGN",
+    "PERCENT_ASSIGN", "AMP_ASSIGN", "PIPE_ASSIGN", "CARET_ASSIGN",
+    "SHL_ASSIGN", "SHR_ASSIGN",
+})
 
 
 class Parser:
@@ -75,32 +107,46 @@ class Parser:
         self._stop_on_maka = False
         self._disallow_struct_literal = False
         self._pending_gt = 0
+        self._generic_depth = 0
+        self._in_struct_init_value = False
         self._spec_frames = ()
         self._ternary_q_cache = {}
 
     def _parse_expr_no_struct_literal(self, push_match=False):
         prev = self._disallow_struct_literal
         prev_frames = self._spec_frames
+        prev_gd = self._generic_depth
+        prev_siv = self._in_struct_init_value
         self._disallow_struct_literal = True
         self._spec_frames = (
             prev_frames + (("match", prev),) if push_match else ()
         )
+        self._generic_depth = 0
+        self._in_struct_init_value = False
         try:
             return self.parse_expression()
         finally:
             self._disallow_struct_literal = prev
             self._spec_frames = prev_frames
+            self._generic_depth = prev_gd
+            self._in_struct_init_value = prev_siv
 
-    def _parse_expr_allow_struct_literal(self):
+    def _parse_expr_allow_struct_literal(self, in_struct_init_value=False):
         prev = self._disallow_struct_literal
         prev_frames = self._spec_frames
+        prev_gd = self._generic_depth
+        prev_siv = self._in_struct_init_value
         self._disallow_struct_literal = False
         self._spec_frames = ()
+        self._generic_depth = 0
+        self._in_struct_init_value = in_struct_init_value
         try:
             return self.parse_expression()
         finally:
             self._disallow_struct_literal = prev
             self._spec_frames = prev_frames
+            self._generic_depth = prev_gd
+            self._in_struct_init_value = prev_siv
 
     def _is_ident(self, *names, offset=0):
         tok = self.current() if offset == 0 else self.peek(offset)
@@ -392,8 +438,12 @@ class Parser:
         statements = []
         prev_disallow = self._disallow_struct_literal
         prev_frames = self._spec_frames
+        prev_gd = self._generic_depth
+        prev_siv = self._in_struct_init_value
         self._disallow_struct_literal = False
         self._spec_frames = ()
+        self._generic_depth = 0
+        self._in_struct_init_value = False
         try:
             self.skip_separators()
             while not self.check("RBRACE") and not self.at_end():
@@ -402,6 +452,8 @@ class Parser:
         finally:
             self._disallow_struct_literal = prev_disallow
             self._spec_frames = prev_frames
+            self._generic_depth = prev_gd
+            self._in_struct_init_value = prev_siv
         self.expect("RBRACE",
                     "Diharapkan '}' untuk menutup blok yang dibuka di "
                     f"baris {open_tok.line}")
@@ -661,7 +713,7 @@ class Parser:
         if tok.type == "GT":
             self.advance()
             return
-        if tok.type == "SHR":
+        if tok.type == "SHR" and self._generic_depth >= 2:
             self.advance()
             self._pending_gt += 1
             return
@@ -676,7 +728,7 @@ class Parser:
         self.advance()  # <
         params = []
         self.skip_newlines()
-        if not self.check("GT", "SHR"):
+        if not self.check("GT"):
             while True:
                 self.skip_newlines()
                 p_tok = self.expect("IDENT", "Diharapkan nama parameter tipe generik")
@@ -685,32 +737,36 @@ class Parser:
                 if not self.match("COMMA"):
                     break
                 self.skip_newlines()
-                if self.check("GT", "SHR"):
+                if self.check("GT"):
                     break
         self.skip_newlines()
-        self._consume_type_gt()
+        self.expect("GT", "Diharapkan '>' untuk menutup parameter tipe generik")
         return params
 
     def _parse_generic_type_args(self):
         self.expect("LT", "Diharapkan '<' untuk argumen tipe generik")
-        args = []
-        self.skip_newlines()
-        if self._pending_gt == 0 and not self.check("GT", "SHR"):
-            while True:
-                self.skip_newlines()
-                args.append(self._parse_type_expr())
-                if self._pending_gt > 0:
-                    break
-                self.skip_newlines()
-                if not self.match("COMMA"):
-                    break
-                self.skip_newlines()
-                if self.check("GT", "SHR"):
-                    break
-        if self._pending_gt == 0:
+        self._generic_depth += 1
+        try:
+            args = []
             self.skip_newlines()
-        self._consume_type_gt()
-        return args
+            if self._pending_gt == 0 and not self.check("GT", "SHR"):
+                while True:
+                    self.skip_newlines()
+                    args.append(self._parse_type_expr())
+                    if self._pending_gt > 0:
+                        break
+                    self.skip_newlines()
+                    if not self.match("COMMA"):
+                        break
+                    self.skip_newlines()
+                    if self.check("GT", "SHR"):
+                        break
+            if self._pending_gt == 0:
+                self.skip_newlines()
+            self._consume_type_gt()
+            return args
+        finally:
+            self._generic_depth -= 1
 
     def _parse_base_type(self, in_expr=False):
         tok = self.current()
@@ -812,9 +868,18 @@ class Parser:
             self.skip_newlines()
             self.expect("RPAREN", "Diharapkan ')' pada tipe fungsi")
             ret_type = None
-            if self._pending_gt == 0 and self.match("COLON", "THIN_ARROW"):
-                self.skip_newlines()
-                ret_type = self._parse_type_expr(in_expr=in_expr)
+            if self._pending_gt == 0:
+                if self.match("THIN_ARROW"):
+                    self.skip_newlines()
+                    ret_type = self._parse_type_expr(in_expr=in_expr)
+                elif self.check("COLON"):
+                    take_colon = True
+                    if in_expr and any(f == "ternary" for f in self._spec_frames):
+                        take_colon = self._colon_starts_fn_return_type()
+                    if take_colon:
+                        self.advance()
+                        self.skip_newlines()
+                        ret_type = self._parse_type_expr(in_expr=in_expr)
             return ast.TypeFn(param_types=param_types, return_type=ret_type,
                               line=tok.line, col=tok.col)
 
@@ -838,11 +903,20 @@ class Parser:
         )
         if not is_plain_prim and self._pending_gt == 0 and self.check("LT"):
             if in_expr:
-                save_pos, save_gt = self.pos, self._pending_gt
+                save_pos = self.pos
+                save_gt = self._pending_gt
+                save_depth = self._generic_depth
                 try:
                     type_args = self._parse_generic_type_args()
+                    if self._pending_gt != 0 or not self._can_follow_cast_expr():
+                        self.pos = save_pos
+                        self._pending_gt = save_gt
+                        self._generic_depth = save_depth
+                        type_args = []
                 except MohedeError:
-                    self.pos, self._pending_gt = save_pos, save_gt
+                    self.pos = save_pos
+                    self._pending_gt = save_gt
+                    self._generic_depth = save_depth
                     type_args = []
             else:
                 type_args = self._parse_generic_type_args()
@@ -856,6 +930,144 @@ class Parser:
             return ast.TypeNamed(name=full_name, type_args=type_args,
                                  line=tok.line, col=tok.col)
         return ast.TypePrimitive(name=full_name, line=tok.line, col=tok.col)
+
+    def _can_follow_cast_expr(self):
+        tok = self.current()
+        if tok.type in _POST_CAST_FOLLOW_TOKS:
+            return True
+        if tok.type == "LBRACE" and self._disallow_struct_literal:
+            return True
+        if tok.type == "IDENT" and tok.value in _CONTEXTUAL_STOP_WORDS:
+            return True
+        return False
+
+    def _save_spec_state(self):
+        return (
+            self.pos,
+            self._disallow_struct_literal,
+            self._in_match_guard,
+            self._paper_depth,
+            self._stop_on_maka,
+            self._pending_gt,
+            self._generic_depth,
+            self._spec_frames,
+            self._in_struct_init_value,
+        )
+
+    def _restore_spec_state(self, state):
+        (
+            self.pos,
+            self._disallow_struct_literal,
+            self._in_match_guard,
+            self._paper_depth,
+            self._stop_on_maka,
+            self._pending_gt,
+            self._generic_depth,
+            self._spec_frames,
+            self._in_struct_init_value,
+        ) = state
+
+    def _has_enough_ternary_colons(self, start_pos, needed, in_match=False):
+        """Pra-pindai linier cepat: cek apakah cukup token ':' tersedia pada kedalaman 0."""
+        n = len(self.tokens)
+        depth = 0
+        colons = 0
+        mandatory_q = 0
+        seen_as = False
+        seen_match = in_match
+        prev_tt = None
+        prev_val = None
+        i = start_pos
+        while i < n:
+            tok = self.tokens[i]
+            tt = tok.type
+            if tt in ("LPAREN", "LBRACK", "LBRACE"):
+                depth += 1
+            elif tt in ("RPAREN", "RBRACK", "RBRACE"):
+                if depth == 0:
+                    break
+                depth -= 1
+            elif depth == 0:
+                if tt == "AS":
+                    seen_as = True
+                elif tt in _CAST_RESET_TOKS:
+                    seen_as = False
+                elif tt == "QUESTION":
+                    if not seen_as:
+                        mandatory_q += 1
+                elif tt == "COLON":
+                    if prev_tt != "RPAREN":
+                        seen_as = False
+                    if mandatory_q > 0:
+                        mandatory_q -= 1
+                    else:
+                        colons += 1
+                        if colons >= needed:
+                            return True
+                elif tt == "MATCH":
+                    seen_match = True
+                elif tt == "SEMI" and not seen_match:
+                    break
+                elif tt in _TERNARY_PRESCAN_STOP_TOKS:
+                    break
+                elif tt == "NEWLINE":
+                    if not seen_match:
+                        k = i + 1
+                        while k < n and self.tokens[k].type == "NEWLINE":
+                            k += 1
+                        if k >= n:
+                            break
+                        nxt_tt = self.tokens[k].type
+                        if nxt_tt != "COLON" and prev_tt not in _TERNARY_CONT_AFTER_NL_TOKS \
+                                and not (prev_tt == "IDENT" and prev_val in ("jikaKosong", "dengan", "dari")):
+                            break
+                    i += 1
+                    continue
+            if tt != "NEWLINE":
+                prev_tt = tt
+                prev_val = tok.value
+            i += 1
+        return False
+
+    def _unwind_spec_frames(self, frames):
+        """Lepas seluruh bingkai pengapit (ternary/cocokkan luar) dari dalam ke luar."""
+        for idx in range(len(frames) - 1, -1, -1):
+            frame = frames[idx]
+            outer = frames[:idx]
+            if frame == "ternary":
+                self.skip_newlines()
+                if not self.check("COLON"):
+                    return False
+                self.advance()
+                self.skip_newlines()
+                self._spec_frames = outer
+                self.parse_ternary()
+            elif isinstance(frame, tuple) and frame[0] == "match":
+                self._spec_frames = ()
+                self._parse_match_body(self.current())
+                self._disallow_struct_literal = frame[1]
+                if outer:
+                    self._consume_expr_tail_after_primary(outer)
+        return True
+
+    def _colon_starts_fn_return_type(self):
+        """Di dalam cabang `then` ternary, cek apakah ':' setelah `tugas(...)` adalah tipe kembali."""
+        saved_frames = self._spec_frames
+        required_colons = 1 + sum(1 for f in saved_frames if f == "ternary")
+        in_match = any(isinstance(f, tuple) and f[0] == "match" for f in saved_frames)
+        if not self._has_enough_ternary_colons(self.pos, required_colons, in_match=in_match):
+            return False
+        saved = self._save_spec_state()
+        try:
+            self.advance()  # ':'
+            self.skip_newlines()
+            self._parse_type_expr(in_expr=True)
+            self._consume_expr_tail_after_primary(saved_frames)
+            return self._unwind_spec_frames(saved_frames)
+        except MohedeError:
+            return False
+        finally:
+            self._restore_spec_state(saved)
 
     def _consume_expr_tail_after_primary(self, outer_frames):
         """Konsumsi lanjutan postfix/cast/biner/ternary setelah ekspresi primer (mis. cocokkan)."""
@@ -917,28 +1129,32 @@ class Parser:
             self._in_match_guard,
             self._stop_on_maka,
             self._spec_frames,
+            self._in_struct_init_value,
             self._paper_depth > 0,
         )
         cached = self._ternary_q_cache.get(cache_key)
         if cached is not None:
             return cached
-        saved_pos = self.pos
-        saved_disallow = self._disallow_struct_literal
-        saved_in_match = self._in_match_guard
-        saved_paper = self._paper_depth
-        saved_stop_maka = self._stop_on_maka
-        saved_pending_gt = self._pending_gt
+        saved = self._save_spec_state()
         saved_frames = self._spec_frames
         result = False
         try:
             self.advance()  # lewati '?'
-            # Baris baru langsung setelah `sebagai T?` mengakhiri tipe opsional
-            # (mis. bidang struktur dipisah baris baru: `a: x sebagai u64?\n b: 2`).
+            in_match = any(isinstance(f, tuple) and f[0] == "match" for f in saved_frames)
             if self.check("NEWLINE"):
-                return False
+                # Di dalam nilai bidang struktur/varian dipisah baris baru,
+                # baris baru tepat setelah `sebagai T?` mengakhiri tipe opsional.
+                if self._in_struct_init_value:
+                    return False
+                self.skip_newlines()
+                if in_match and self._is_ident("pola", "lainnya", "selesai", "akhir"):
+                    return False
             # Jika '?' lain langsung menyusul (mis. `x sebagai u64? ? 1 : 2`),
             # maka '?' saat ini adalah TypeOptional dan '?' berikutnya adalah ternary.
             if self.check("QUESTION"):
+                return False
+            required_colons = 1 + sum(1 for f in saved_frames if f == "ternary")
+            if not self._has_enough_ternary_colons(self.pos, required_colons, in_match=in_match):
                 return False
             self._spec_frames = saved_frames + ("ternary",)
             self.parse_ternary()
@@ -949,37 +1165,14 @@ class Parser:
             self.advance()  # lewati ':'
             self.skip_newlines()
             self.parse_ternary()
-            # Lepas seluruh bingkai pengapit (ternary/cocokkan luar) dari dalam ke luar
-            # untuk memastikan seluruh badan `cocokkan` & penutup ':' luar masih terpenuhi.
-            for idx in range(len(saved_frames) - 1, -1, -1):
-                frame = saved_frames[idx]
-                outer = saved_frames[:idx]
-                if frame == "ternary":
-                    self.skip_newlines()
-                    if not self.check("COLON"):
-                        return False
-                    self.advance()
-                    self.skip_newlines()
-                    self._spec_frames = outer
-                    self.parse_ternary()
-                elif isinstance(frame, tuple) and frame[0] == "match":
-                    self._spec_frames = ()
-                    self._parse_match_body(self.current())
-                    self._disallow_struct_literal = frame[1]
-                    if outer:
-                        self._consume_expr_tail_after_primary(outer)
+            if not self._unwind_spec_frames(saved_frames):
+                return False
             result = True
             return True
         except MohedeError:
             return False
         finally:
-            self.pos = saved_pos
-            self._disallow_struct_literal = saved_disallow
-            self._in_match_guard = saved_in_match
-            self._paper_depth = saved_paper
-            self._stop_on_maka = saved_stop_maka
-            self._pending_gt = saved_pending_gt
-            self._spec_frames = saved_frames
+            self._restore_spec_state(saved)
             self._ternary_q_cache[cache_key] = result
 
     def _parse_type_expr(self, in_expr=False):
@@ -2317,7 +2510,13 @@ class Parser:
                         vtok)
                 while self.match("COLONCOLON"):
                     enum_name = f"{enum_name}::{vtok.value}"
-                    vtok = self.expect("IDENT", "Diharapkan nama varian enum setelah '::'")
+                    vtok = self.current()
+                    if vtok.type == "IDENT" or vtok.type in _KEYWORD_TOKEN_TYPES:
+                        self.advance()
+                    else:
+                        raise self._error(
+                            f"Diharapkan nama varian enum setelah '::'; ditemukan {vtok.describe()}",
+                            vtok)
                 bindings = []
                 shape = None
                 if self.match("LPAREN"):
@@ -2342,14 +2541,26 @@ class Parser:
                     if not self.check("RBRACE"):
                         while True:
                             self.skip_newlines()
-                            ftok = self.expect("IDENT", "Diharapkan nama bidang pola enum")
+                            ftok = self.current()
+                            is_kw_field = ftok.type in _KEYWORD_TOKEN_TYPES
+                            if ftok.type == "IDENT" or is_kw_field:
+                                self.advance()
+                            else:
+                                raise self._error(
+                                    f"Diharapkan nama bidang pola enum; ditemukan {ftok.describe()}",
+                                    ftok)
                             if self.match("COLON"):
                                 self.skip_newlines()
                                 btok = self.expect("IDENT", "Diharapkan nama pengikatan setelah ':'")
                                 bname = btok.value
+                            elif is_kw_field:
+                                raise self._error(
+                                    f"Diharapkan ':' dan nama pengikatan setelah bidang kata kunci "
+                                    f"'{ftok.value}' pada pola enum",
+                                    self.current())
                             else:
                                 bname = ftok.value
-                            field_map[ftok.value] = bname
+                            field_map[str(ftok.value)] = bname
                             bindings.append(bname)
                             self.skip_newlines()
                             if not self.match("COMMA"):
@@ -2390,8 +2601,12 @@ class Parser:
         arms = []
         prev_disallow = self._disallow_struct_literal
         prev_frames = self._spec_frames
+        prev_gd = self._generic_depth
+        prev_siv = self._in_struct_init_value
         self._disallow_struct_literal = False
         self._spec_frames = ()
+        self._generic_depth = 0
+        self._in_struct_init_value = False
         try:
             self.skip_separators()
             while not self.at_end():
@@ -2448,6 +2663,8 @@ class Parser:
         finally:
             self._disallow_struct_literal = prev_disallow
             self._spec_frames = prev_frames
+            self._generic_depth = prev_gd
+            self._in_struct_init_value = prev_siv
         if is_paper_match:
             if self._is_ident("selesai", "akhir"):
                 self.advance()
@@ -2462,7 +2679,7 @@ class Parser:
         return arms
 
     def _looks_like_struct_init_brace(self, brace_pos=None):
-        """True hanya jika token di brace_pos adalah `{` diikuti `}` atau `IDENT/KW :`."""
+        """True jika token di brace_pos adalah `{` diikuti `}`, `IDENT/KW :`, atau shorthand `IDENT ,/}`."""
         idx = (self.pos + 1) if brace_pos is None else brace_pos
         n = len(self.tokens)
         if idx >= n or self.tokens[idx].type != "LBRACE":
@@ -2472,14 +2689,20 @@ class Parser:
             j += 1
         if j >= n:
             return False
-        if self.tokens[j].type == "RBRACE":
+        ft = self.tokens[j]
+        if ft.type == "RBRACE":
             return True
-        if self.tokens[j].type == "IDENT" or self.tokens[j].type in _KEYWORD_TOKEN_TYPES:
+        if ft.type == "IDENT" or ft.type in _KEYWORD_TOKEN_TYPES:
             k = j + 1
             while k < n and self.tokens[k].type == "NEWLINE":
                 k += 1
-            if k < n and self.tokens[k].type == "COLON":
-                return True
+            if k < n:
+                kt = self.tokens[k].type
+                if kt == "COLON":
+                    return True
+                if ft.type == "IDENT" and ft.value not in ("pola", "lainnya") \
+                        and kt in ("COMMA", "RBRACE"):
+                    return True
         return False
 
     def _parse_struct_init_fields(self, label="struktur"):
@@ -2492,7 +2715,8 @@ class Parser:
                 if self.check("RBRACE"):
                     break
                 ftok = self.current()
-                if ftok.type == "IDENT" or ftok.type in _KEYWORD_TOKEN_TYPES:
+                is_kw_field = ftok.type in _KEYWORD_TOKEN_TYPES
+                if ftok.type == "IDENT" or is_kw_field:
                     self.advance()
                 else:
                     raise self._error(
@@ -2501,7 +2725,12 @@ class Parser:
                 self.skip_newlines()
                 if self.match("COLON"):
                     self.skip_newlines()
-                    val = self._parse_expr_allow_struct_literal()
+                    val = self._parse_expr_allow_struct_literal(in_struct_init_value=True)
+                elif is_kw_field:
+                    raise self._error(
+                        f"Diharapkan ':' setelah nama bidang kata kunci '{ftok.value}' "
+                        f"pada literal {label}",
+                        self.current())
                 else:
                     val = ast.Var(str(ftok.value), ftok.line, ftok.col)
                 fields.append((str(ftok.value), val))
@@ -2596,7 +2825,13 @@ class Parser:
                         vtok)
                 while self.match("COLONCOLON"):
                     enum_name = f"{enum_name}::{vtok.value}"
-                    vtok = self.expect("IDENT", "Diharapkan nama varian setelah '::'")
+                    vtok = self.current()
+                    if vtok.type == "IDENT" or vtok.type in _KEYWORD_TOKEN_TYPES:
+                        self.advance()
+                    else:
+                        raise self._error(
+                            f"Diharapkan nama varian setelah '::'; ditemukan {vtok.describe()}",
+                            vtok)
                 args = []
                 named_args = []
                 if self.match("LPAREN"):
@@ -2739,8 +2974,12 @@ class Parser:
         pairs = []
         prev_disallow = self._disallow_struct_literal
         prev_frames = self._spec_frames
+        prev_gd = self._generic_depth
+        prev_siv = self._in_struct_init_value
         self._disallow_struct_literal = False
         self._spec_frames = ()
+        self._generic_depth = 0
+        self._in_struct_init_value = False
         try:
             self.skip_newlines()
             if not self.check("RBRACE"):
@@ -2811,6 +3050,8 @@ class Parser:
         finally:
             self._disallow_struct_literal = prev_disallow
             self._spec_frames = prev_frames
+            self._generic_depth = prev_gd
+            self._in_struct_init_value = prev_siv
         return ast.MapLiteral(pairs, open_tok.line, open_tok.col)
 
     # ------------------------------------------------------------ string

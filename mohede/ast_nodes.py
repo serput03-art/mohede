@@ -330,7 +330,18 @@ class Lambda(Node):
 
 @dataclass
 class MatchPattern(Node):
-    """Satu pola pada cabang `cocokkan`: literal, range (a..b), bind, wildcard, enum."""
+    """Satu pola pada cabang `cocokkan`: literal, range (a..b), bind, wildcard, enum.
+
+    Kontrak bidang untuk `kind == "enum"`:
+      - `enum_name`: jalur enum (mis. `"Hasil"` atau `"Mod::Status"`).
+      - `variant_name`: nama varian enum (mis. `"Ok"`, `"Data"`, `"kosong"`).
+      - `bindings`: daftar nama variabel pengikatan sesuai urutan penulisan.
+      - `value`: bentuk destrukturisasi varian:
+          * `None` untuk varian unit (`Status::Kosong`),
+          * `"tuple"` untuk varian tuple (`Hasil::Ok(v)`),
+          * `Dict[str, str]` `{nama_bidang: nama_ikatan}` untuk varian struktur
+            (`Paket::Data { x, y: py }`).
+    """
     kind: str = "wildcard"   # "literal" | "range" | "bind" | "wildcard" | "enum"
     value: Any = None
     line: int = 1
@@ -476,7 +487,7 @@ class TypeFn(TypeExpr):
 
 
 def _const_expr_to_str(expr: Any) -> str:
-    if isinstance(expr, int):
+    if isinstance(expr, int) and not isinstance(expr, bool):
         return str(expr)
     if isinstance(expr, Literal):
         return str(expr.value)
@@ -486,6 +497,22 @@ def _const_expr_to_str(expr: Any) -> str:
         return f"{expr.op}{_const_expr_to_str(expr.operand)}"
     if isinstance(expr, Binary):
         return f"{_const_expr_to_str(expr.left)} {expr.op} {_const_expr_to_str(expr.right)}"
+    if isinstance(expr, Dot):
+        return f"{_const_expr_to_str(expr.obj)}.{expr.name}"
+    if isinstance(expr, Call):
+        args = ", ".join(_const_expr_to_str(a) for a in expr.args)
+        return f"{_const_expr_to_str(expr.callee)}({args})"
+    if isinstance(expr, EnumVariantExpr):
+        base = f"{expr.enum_name}::{expr.variant}"
+        if expr.args:
+            args = ", ".join(_const_expr_to_str(a) for a in expr.args)
+            return f"{base}({args})"
+        if expr.named_args:
+            fields = ", ".join(
+                f"{k}: {_const_expr_to_str(v)}" for k, v in expr.named_args
+            )
+            return f"{base} {{ {fields} }}"
+        return base
     return str(expr)
 
 
@@ -509,6 +536,8 @@ def type_expr_to_str(t: Any) -> str:
         if t.is_volatile:
             quals.append("volatil")
         inner_s = type_expr_to_str(t.inner)
+        if isinstance(t.inner, (TypeOptional, TypeFn)):
+            inner_s = f"({inner_s})"
         if quals:
             return f"*{' '.join(quals)} {inner_s}"
         return f"*{inner_s}"
@@ -518,7 +547,10 @@ def type_expr_to_str(t: Any) -> str:
         elem_s = type_expr_to_str(t.elem)
         return f"&tetap [{elem_s}]" if t.is_const else f"&[{elem_s}]"
     if isinstance(t, TypeOptional):
-        return f"{type_expr_to_str(t.inner)}?"
+        inner_s = type_expr_to_str(t.inner)
+        if isinstance(t.inner, TypeFn):
+            return f"({inner_s})?"
+        return f"{inner_s}?"
     if isinstance(t, TypeFn):
         params = ", ".join(type_expr_to_str(p) for p in t.param_types)
         if t.return_type is not None:
@@ -539,6 +571,15 @@ class Attribute(Node):
 
 @dataclass
 class StructField(Node):
+    """Satu bidang pada `struktur`, `gabungan`, atau varian struktur `enum`.
+
+    Kontrak bidang:
+      - `type_expr`: node `TypeExpr` untuk tipe bidang.
+      - `bit_width`: `None` jika bukan bitfield; `int` jika lebar ditulis sebagai
+        literal bulat sederhana (mis. `hadir: u64 : 1`), atau node ekspresi `Node`
+        jika lebar adalah ekspresi konstan majemuk (mis. `lebar: u64 : 2 + 2`).
+      - `default_value`: ekspresi nilai baku opsional (`Optional[Node]`).
+    """
     name: str = ""
     type_expr: Any = None
     bit_width: Any = None
@@ -588,6 +629,15 @@ class EnumDecl(Node):
 
 @dataclass
 class ExternFnSig(Node):
+    """Tanda tangan fungsi di dalam blok `eksternal "ABI" { ... }`.
+
+    Kontrak bidang:
+      - `params`: daftar pasangan `(nama_param, default_expr)` (tanpa tipe).
+      - `param_types`: peta `{nama_param: TypeExpr}` (berisi node `TypeExpr`,
+        bukan string seperti `FnDecl.param_types`).
+      - `return_type`: `Optional[TypeExpr]` (node `TypeExpr` atau `None`).
+      - `is_variadic`: `True` jika diakhiri `...`.
+    """
     name: str = ""
     params: List[Tuple[str, Any]] = field(default_factory=list)
     param_types: Dict[str, Any] = field(default_factory=dict)
