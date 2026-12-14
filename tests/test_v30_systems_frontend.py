@@ -880,6 +880,125 @@ class TestV30SystemsFrontend(unittest.TestCase):
                     _parse(bad, "<bad-sys>")
                 self.assertEqual(ctx.exception.kind, "Error Sintaks")
 
+    def test_review_edge_cases_nested_ptrs_statis_ternary_match_and_layanan_statis(self):
+        code = (
+            # 1. Nested pointer types & nested derefs splitting POWER (`**`)
+            "buat pp_t: **u8\n"
+            "buat pp_const: **tetap u8\n"
+            "buat ppp_t: ***u8\n"
+            "buat cast_pp = raw sebagai **u8\n"
+            "buat d2 = **pp\n"
+            "buat d3 = ***ppp\n"
+            "**pp = 42\n"
+            "buat pow_v = 2 ** 3\n"
+            # 2. Unannotated mutable `statis X = 0` + literal `Layanan.statis(...)`
+            "statis X = 0\n"
+            "Layanan.statis(\"/aset\", \"./public\")\n"
+            "statis = 300\n"
+            "statis(2)\n"
+            "statis adalah 1\n"
+            # 3. Ternary with unary/map/match starters after `sebagai` cast
+            "buat t_deref = flag sebagai logika ? *p : 0\n"
+            "buat t_deref2 = flag sebagai logika ? **pp : 0\n"
+            "buat t_addr = flag sebagai logika ? &a : &b\n"
+            "buat t_map = flag sebagai logika ? { a: 1 } : { a: 2 }\n"
+            "buat t_match = flag sebagai logika ? cocokkan x { pola 1 => 1, lainnya => 2 } : 0\n"
+            # 4. `cocokkan` with struct literals inside `jika` condition
+            "jika cocokkan res { pola Hasil::Ok(v) => Titik { x: v, y: 1 }, lainnya => Titik { x: 0, y: 0 } }.x == 1 { cetak(1) }\n"
+        )
+        prog = _parse(code)
+        by_let = {s.name: s for s in prog.statements if isinstance(s, ast.LetDecl)}
+
+        # 1. Nested pointers & derefs
+        pp_t = by_let["pp_t"].type_expr
+        self.assertIsInstance(pp_t, ast.TypePointer)
+        self.assertIsInstance(pp_t.inner, ast.TypePointer)
+        self.assertEqual(pp_t.inner.inner.name, "u8")
+        self.assertEqual(by_let["pp_t"].type_name, "**u8")
+
+        pp_const = by_let["pp_const"].type_expr
+        self.assertIsInstance(pp_const, ast.TypePointer)
+        self.assertFalse(pp_const.is_const)
+        self.assertIsInstance(pp_const.inner, ast.TypePointer)
+        self.assertTrue(pp_const.inner.is_const)
+        self.assertEqual(by_let["pp_const"].type_name, "**tetap u8")
+
+        ppp_t = by_let["ppp_t"].type_expr
+        self.assertIsInstance(ppp_t.inner.inner, ast.TypePointer)
+        self.assertEqual(by_let["ppp_t"].type_name, "***u8")
+
+        cast_pp = by_let["cast_pp"].value
+        self.assertIsInstance(cast_pp, ast.CastExpr)
+        self.assertIsInstance(cast_pp.target_type, ast.TypePointer)
+        self.assertIsInstance(cast_pp.target_type.inner, ast.TypePointer)
+
+        d2 = by_let["d2"].value
+        self.assertIsInstance(d2, ast.DerefExpr)
+        self.assertIsInstance(d2.operand, ast.DerefExpr)
+        self.assertEqual(d2.operand.operand.name, "pp")
+
+        d3 = by_let["d3"].value
+        self.assertIsInstance(d3, ast.DerefExpr)
+        self.assertIsInstance(d3.operand, ast.DerefExpr)
+        self.assertIsInstance(d3.operand.operand, ast.DerefExpr)
+        self.assertEqual(d3.operand.operand.operand.name, "ppp")
+
+        assign_d2 = prog.statements[6].expr
+        self.assertIsInstance(assign_d2, ast.AssignExpr)
+        self.assertIsInstance(assign_d2.target, ast.DerefExpr)
+        self.assertIsInstance(assign_d2.target.operand, ast.DerefExpr)
+        self.assertEqual(assign_d2.value.value, 42)
+
+        pow_v = by_let["pow_v"].value
+        self.assertIsInstance(pow_v, ast.Binary)
+        self.assertEqual(pow_v.op, "**")
+
+        # 2. Unannotated mutable `statis X = 0` & zero collisions
+        st_x = prog.statements[8]
+        self.assertIsInstance(st_x, ast.StaticDecl)
+        self.assertEqual(st_x.name, "X")
+        self.assertIsNone(st_x.type_expr)
+        self.assertFalse(st_x.is_const)
+        self.assertEqual(st_x.value.value, 0)
+
+        layanan_call = prog.statements[9].expr
+        self.assertIsInstance(layanan_call, ast.Call)
+        self.assertIsInstance(layanan_call.callee, ast.Dot)
+        self.assertEqual(layanan_call.callee.obj.name, "Layanan")
+        self.assertEqual(layanan_call.callee.name, "statis")
+
+        self.assertIsInstance(prog.statements[10].expr, ast.AssignExpr)
+        self.assertEqual(prog.statements[10].expr.target.name, "statis")
+        self.assertIsInstance(prog.statements[11].expr, ast.Call)
+        self.assertEqual(prog.statements[11].expr.callee.name, "statis")
+        self.assertIsInstance(prog.statements[12], ast.LetDecl)
+        self.assertEqual(prog.statements[12].name, "statis")
+
+        # 3. Ternaries after `sebagai` casts
+        for key, then_cls in [
+            ("t_deref", ast.DerefExpr),
+            ("t_deref2", ast.DerefExpr),
+            ("t_addr", ast.AddrOfExpr),
+            ("t_map", ast.MapLiteral),
+            ("t_match", ast.MatchExpr),
+        ]:
+            tn = by_let[key].value
+            self.assertIsInstance(tn, ast.Ternary, key)
+            self.assertIsInstance(tn.condition, ast.CastExpr, key)
+            self.assertIsInstance(tn.condition.target_type, ast.TypePrimitive, key)
+            self.assertIsInstance(tn.then_expr, then_cls, key)
+
+        # 4. Match with StructInitExpr inside `jika` condition
+        if_match = prog.statements[-1]
+        self.assertIsInstance(if_match, ast.IfStmt)
+        self.assertIsInstance(if_match.condition, ast.Binary)
+        self.assertEqual(if_match.condition.op, "==")
+        self.assertIsInstance(if_match.condition.left, ast.Dot)
+        match_in_cond = if_match.condition.left.obj
+        self.assertIsInstance(match_in_cond, ast.MatchExpr)
+        self.assertIsInstance(match_in_cond.arms[0].body, ast.StructInitExpr)
+        self.assertIsInstance(match_in_cond.arms[1].body, ast.StructInitExpr)
+
 
 if __name__ == "__main__":
     unittest.main()

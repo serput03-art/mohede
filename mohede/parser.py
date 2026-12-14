@@ -65,7 +65,10 @@ _CONTEXTUAL_STOP_WORDS = _POST_IDENT_WORDS | frozenset({
 _TERNARY_THEN_STARTERS = frozenset({
     "IDENT", "NUMBER", "STRING", "RAW_STRING",
     "TRUE", "FALSE", "NULL",
-    "LPAREN", "LBRACK", "MINUS", "PLUS", "BANG", "NOT", "TILDE",
+    "LPAREN", "LBRACK", "LBRACE",
+    "MINUS", "PLUS", "BANG", "NOT", "TILDE",
+    "STAR", "AMP", "POWER", "PLUSPLUS", "MINUSMINUS",
+    "MATCH", "FN", "ASYNC", "AWAIT", "JALANKAN",
 })
 
 
@@ -253,7 +256,9 @@ class Parser:
             return self.parse_extern_decl()
         if t == "IDENT" and tok.value == "statis" and (
                 self.peek().type == "CONST"
-                or (self.peek().type == "IDENT" and self.peek(2).type == "COLON")):
+                or (self.peek().type == "IDENT"
+                    and self.peek().value not in _POST_IDENT_WORDS
+                    and self.peek(2).type in ("COLON", "ASSIGN"))):
             return self.parse_static_decl()
         if t == "IDENT" and tok.value == "bahaya" and (
                 self.peek().type == "LBRACE"
@@ -705,7 +710,7 @@ class Parser:
     def _parse_base_type(self, in_expr=False):
         tok = self.current()
 
-        # Pointer mentah: *T, *tetap T, *volatil T, *tetap volatil T
+        # Pointer mentah: *T, **T, *tetap T, *volatil T, *tetap volatil T
         if tok.type == "STAR":
             self.advance()
             is_const = False
@@ -721,6 +726,26 @@ class Parser:
             inner = self._parse_base_type(in_expr=in_expr)
             return ast.TypePointer(inner=inner, is_const=is_const,
                                    is_volatile=is_volatile,
+                                   line=tok.line, col=tok.col)
+
+        if tok.type == "POWER":
+            self.advance()
+            is_const = False
+            is_volatile = False
+            while True:
+                if self.match("CONST"):
+                    is_const = True
+                elif self._is_ident("volatil"):
+                    self.advance()
+                    is_volatile = True
+                else:
+                    break
+            inner = self._parse_base_type(in_expr=in_expr)
+            inner_ptr = ast.TypePointer(inner=inner, is_const=is_const,
+                                        is_volatile=is_volatile,
+                                        line=tok.line, col=tok.col + 1)
+            return ast.TypePointer(inner=inner_ptr, is_const=False,
+                                   is_volatile=False,
                                    line=tok.line, col=tok.col)
 
         # Irisan non-owning: &[T] atau &tetap [T]
@@ -1937,6 +1962,12 @@ class Parser:
             tok = self.advance()
             self.skip_newlines()
             return ast.DerefExpr(self.parse_unary(), tok.line, tok.col)
+        if self.check("POWER"):
+            tok = self.advance()
+            self.skip_newlines()
+            return ast.DerefExpr(
+                ast.DerefExpr(self.parse_unary(), tok.line, tok.col + 1),
+                tok.line, tok.col)
         if self._is_ident("pindah") and self.peek().type == "IDENT" \
                 and self.peek().value not in _CONTEXTUAL_STOP_WORDS:
             tok = self.advance()
@@ -2215,58 +2246,63 @@ class Parser:
         else:
             open_tok = self.expect("LBRACE", "Diharapkan '{' setelah ekspresi 'cocokkan'")
         arms = []
-        self.skip_separators()
-        while not self.at_end():
-            if not is_paper_match and self.check("RBRACE"):
-                break
-            if is_paper_match and self._is_paper_closer(("selesai", "akhir")):
-                break
-            arm_tok = self.current()
-            is_default = False
-            patterns = []
-            if arm_tok.type == "IDENT" and arm_tok.value == "lainnya":
-                self.advance()
-                is_default = True
-                patterns.append(ast.MatchPattern(
-                    "wildcard", None, arm_tok.line, arm_tok.col))
-            elif arm_tok.type == "IDENT" and arm_tok.value == "pola":
-                self.advance()
-                self.skip_newlines()
-                pat = self._parse_match_pattern()
-                patterns.append(pat)
-                while self.match("PIPE"):
-                    self.skip_newlines()
-                    patterns.append(self._parse_match_pattern())
-                if len(patterns) == 1 and patterns[0].kind == "wildcard":
-                    is_default = True
-            else:
-                raise self._error(
-                    f"Di dalam 'cocokkan' diharapkan 'pola' atau 'lainnya'; "
-                    f"ditemukan {arm_tok.describe()}", arm_tok)
-            guard = None
-            if self.match("IF"):
-                self.skip_newlines()
-                prev_guard = self._in_match_guard
-                self._in_match_guard = True
-                try:
-                    guard = self.parse_expression()
-                finally:
-                    self._in_match_guard = prev_guard
-                if is_default:
-                    is_default = False
-            self.skip_newlines()
-            if self.match("ARROW") or self._is_ident("maka"):
-                if self.previous().type != "ARROW":
+        prev_disallow = self._disallow_struct_literal
+        self._disallow_struct_literal = False
+        try:
+            self.skip_separators()
+            while not self.at_end():
+                if not is_paper_match and self.check("RBRACE"):
+                    break
+                if is_paper_match and self._is_paper_closer(("selesai", "akhir")):
+                    break
+                arm_tok = self.current()
+                is_default = False
+                patterns = []
+                if arm_tok.type == "IDENT" and arm_tok.value == "lainnya":
                     self.advance()
-            else:
-                self.expect("ARROW", "Diharapkan '=>' atau 'maka' setelah pola pada 'cocokkan'")
-            body, is_block = self.parse_lambda_body(arm_tok)
-            arms.append(ast.MatchArm(
-                patterns=patterns, guard=guard, body=body,
-                body_is_block=is_block, is_default=is_default,
-                line=arm_tok.line, col=arm_tok.col))
-            while self.match("COMMA", "SEMI", "NEWLINE"):
-                pass
+                    is_default = True
+                    patterns.append(ast.MatchPattern(
+                        "wildcard", None, arm_tok.line, arm_tok.col))
+                elif arm_tok.type == "IDENT" and arm_tok.value == "pola":
+                    self.advance()
+                    self.skip_newlines()
+                    pat = self._parse_match_pattern()
+                    patterns.append(pat)
+                    while self.match("PIPE"):
+                        self.skip_newlines()
+                        patterns.append(self._parse_match_pattern())
+                    if len(patterns) == 1 and patterns[0].kind == "wildcard":
+                        is_default = True
+                else:
+                    raise self._error(
+                        f"Di dalam 'cocokkan' diharapkan 'pola' atau 'lainnya'; "
+                        f"ditemukan {arm_tok.describe()}", arm_tok)
+                guard = None
+                if self.match("IF"):
+                    self.skip_newlines()
+                    prev_guard = self._in_match_guard
+                    self._in_match_guard = True
+                    try:
+                        guard = self.parse_expression()
+                    finally:
+                        self._in_match_guard = prev_guard
+                    if is_default:
+                        is_default = False
+                self.skip_newlines()
+                if self.match("ARROW") or self._is_ident("maka"):
+                    if self.previous().type != "ARROW":
+                        self.advance()
+                else:
+                    self.expect("ARROW", "Diharapkan '=>' atau 'maka' setelah pola pada 'cocokkan'")
+                body, is_block = self.parse_lambda_body(arm_tok)
+                arms.append(ast.MatchArm(
+                    patterns=patterns, guard=guard, body=body,
+                    body_is_block=is_block, is_default=is_default,
+                    line=arm_tok.line, col=arm_tok.col))
+                while self.match("COMMA", "SEMI", "NEWLINE"):
+                    pass
+        finally:
+            self._disallow_struct_literal = prev_disallow
         if is_paper_match:
             if self._is_ident("selesai", "akhir"):
                 self.advance()
