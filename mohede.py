@@ -339,7 +339,69 @@ def _run_native_program(program, source_path=None):
 
 
 
+def _build_profil_inti(args):
+    from mohede.inti_compiler import compile_inti_source
+    source = _read_source(args.file)
+    fmt = getattr(args, "format", None) or "objek"
+    target = getattr(args, "target", None) or "x86_64-bebas"
+    if getattr(args, "cepat", False):
+        safety_mode = "cepat"
+    elif getattr(args, "kecil", False):
+        safety_mode = "kecil"
+    else:
+        safety_mode = "aman"
+    ext_map = {
+        "objek": ".o",
+        "pustaka": ".a",
+        "biner": ".bin",
+        "eksekusi": ".exe" if os.name == "nt" else "",
+        "cpp": ".cpp",
+    }
+    if getattr(args, "output", None):
+        out_path = Path(args.output)
+    else:
+        out_path = Path(args.file).with_suffix(ext_map.get(fmt, ".o"))
+    ld_script = Path(args.skrip_tautan) if getattr(args, "skrip_tautan", None) else None
+    emit_ir = bool(getattr(args, "dump_ir", False))
+    stack_rep = bool(getattr(args, "laporan_stack", False))
+
+    res = compile_inti_source(
+        source=source,
+        filename=str(args.file),
+        output_path=out_path,
+        fmt=fmt,
+        target=target,
+        safety_mode=safety_mode,
+        linker_script=ld_script,
+        emit_ir=emit_ir,
+        stack_report=stack_rep,
+    )
+    if not res.ok:
+        if res.diagnostics:
+            for d in res.diagnostics:
+                print(d.format(str(args.file), source), file=sys.stderr)
+        if res.compiler_stderr:
+            if getattr(args, "debug_cpp", False) or not res.diagnostics:
+                print(res.compiler_stderr, file=sys.stderr)
+            else:
+                print(f"Gagal kompilasi inti: {_summarize_cpp_error(res.compiler_stderr)}",
+                      file=sys.stderr)
+        return 1
+    if emit_ir and res.ir_dump:
+        print(res.ir_dump)
+    if stack_rep and res.stack_report:
+        print(res.stack_report)
+    print(
+        f"Berhasil (profil inti): {res.output_path} "
+        f"[format={fmt}, target={target}, mode={safety_mode}, "
+        f"{res.size_bytes} byte, {res.compile_seconds:.2f}s]"
+    )
+    return 0
+
+
 def cmd_build(args):
+    if getattr(args, "profil", "aplikasi") == "inti":
+        return _build_profil_inti(args)
     source = _read_source(args.file)
     program = _parse(source, str(args.file))
     exe_path = Path(args.output) if getattr(args, "output", None) \
@@ -424,6 +486,27 @@ def cmd_run(args):
 def cmd_check(args):
     source = _read_source(args.file)
     program = _parse(source, str(args.file))
+    if getattr(args, "profil", "aplikasi") == "inti":
+        from mohede.inti_checker import check_inti_program
+        from mohede.inti_compiler import _target_to_arch
+        from mohede.ir import format_ir, format_stack_report
+        target = getattr(args, "target", None) or "x86_64-bebas"
+        diags, ir_mod = check_inti_program(
+            program, filename=str(args.file), source=source,
+            target_arch=_target_to_arch(target),
+        )
+        if diags:
+            for d in diags:
+                print(d.format(str(args.file), source), file=sys.stderr)
+            if any(d.severity == 1 for d in diags) or ir_mod is None:
+                return 1
+        if ir_mod is not None:
+            if getattr(args, "dump_ir", False):
+                print(format_ir(ir_mod))
+            if getattr(args, "laporan_stack", False):
+                print(format_stack_report(ir_mod))
+        print(f"OK: {args.file} valid (profil inti: analisis statis E001-E012 + IR lulus)")
+        return 0
     if getattr(args, "ketat", False):
         from mohede.typechecker import check_program
         diags = check_program(
@@ -903,6 +986,9 @@ def _bench_fib_ketat_source(fib_n):
 
 
 def cmd_bench(args):
+    if getattr(args, "sistem", False):
+        from mohede.inti_compiler import run_systems_benchmark
+        return run_systems_benchmark(cepat=getattr(args, "cepat", False))
     if getattr(args, "lintas", False):
         from mohede.lintas import ukur
         return ukur(args.cepat)
@@ -2006,11 +2092,30 @@ def build_parser():
 
 
     p_build = sub.add_parser(
-        "build", help="kompilasi file .mhd menjadi .exe native mandiri")
+        "build", help="kompilasi file .mhd menjadi .exe native mandiri atau objek bare-metal (--profil inti)")
 
     p_build.add_argument("file", help="file .mhd yang dikompilasi")
     p_build.add_argument("-o", "--output", default=None,
-                         help="path output .exe (default: <file>.exe)")
+                         help="path output (default: <file>.exe untuk aplikasi, .o/.a/.bin/.cpp untuk inti)")
+    p_build.add_argument("--profil", choices=["aplikasi", "inti"], default="aplikasi",
+                         help="profil kompilasi: 'aplikasi' (default) atau 'inti' (freestanding bare-metal)")
+    p_build.add_argument("--format", choices=["objek", "pustaka", "biner", "eksekusi", "cpp"],
+                         default="objek",
+                         help="format keluaran untuk --profil inti (default: objek)")
+    p_build.add_argument("--target", default="x86_64-bebas",
+                         help="target arsitektur untuk --profil inti (default: x86_64-bebas)")
+    p_build.add_argument("--aman", action="store_true",
+                         help="mode keamanan --profil inti: cek luapan & batas (-O2 -DMHD_AMAN=1, default)")
+    p_build.add_argument("--cepat", action="store_true",
+                         help="mode kecepatan --profil inti: nol overhead cek (-O3 -DMHD_AMAN=0)")
+    p_build.add_argument("--kecil", action="store_true",
+                         help="mode ukuran kecil --profil inti (-Os -DMHD_AMAN=0)")
+    p_build.add_argument("--skrip-tautan", dest="skrip_tautan", default=None,
+                         help="skrip linker GNU ld (.ld) untuk --format biner")
+    p_build.add_argument("--dump-ir", action="store_true", dest="dump_ir",
+                         help="cetak Typed Systems IR (--profil inti)")
+    p_build.add_argument("--laporan-stack", action="store_true", dest="laporan_stack",
+                         help="cetak estimasi ukuran bingkai stack per fungsi (--profil inti)")
     p_build.add_argument("--debug-cpp", action="store_true", dest="debug_cpp",
                          help="tampilkan log compiler C++ penuh saat kompilasi gagal")
     p_build.set_defaults(func=cmd_build)
@@ -2036,14 +2141,24 @@ def build_parser():
                          help="jumlah iterasi kecil (untuk pengujian)")
     p_bench.add_argument("--lintas", action="store_true",
                          help="ukur beban LCG identik pada Mohede, Python, C++, Rust, Go dan C#")
+    p_bench.add_argument("--sistem", action="store_true",
+                         help="benchmark sistem OS (PTE bitfield + bump ring + FNV-1a): Mohede profil inti vs C vs C++ vs Rust")
     p_bench.set_defaults(func=cmd_bench)
     p_check = sub.add_parser(
-        "check", help="periksa sintaks (dan tipe dengan --ketat) file .mhd")
+        "check", help="periksa sintaks, tipe ketat (--ketat), atau profil sistem (--profil inti)")
 
     p_check.add_argument("file")
     p_check.add_argument("--ketat", "--strict", action="store_true",
                          dest="ketat",
                          help="aktifkan static type checker sebelum jalan")
+    p_check.add_argument("--profil", choices=["aplikasi", "inti"], default="aplikasi",
+                         help="profil pemeriksaan: 'aplikasi' (default) atau 'inti' (E001-E012)")
+    p_check.add_argument("--target", default="x86_64-bebas",
+                         help="target arsitektur untuk --profil inti (default: x86_64-bebas)")
+    p_check.add_argument("--dump-ir", action="store_true", dest="dump_ir",
+                         help="cetak Typed Systems IR (--profil inti)")
+    p_check.add_argument("--laporan-stack", action="store_true", dest="laporan_stack",
+                         help="cetak laporan stack (--profil inti)")
     p_check.set_defaults(func=cmd_check)
     p_dev = sub.add_parser(
         "dev", help="jalankan server web .mhd dengan hot-reload otomatis")

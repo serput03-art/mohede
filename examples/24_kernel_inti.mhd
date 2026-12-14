@@ -1,0 +1,213 @@
+// Contoh 24 — Subsistem Kernel Bare-Metal x86-64 (100% Mohede v3.0.0 profil inti)
+//
+// Kompilasi menjadi objek freestanding murni (0 simbol tak terpecahkan, 0 SSE/XMM):
+//   python mohede.py build examples/24_kernel_inti.mhd --profil inti --format objek -o kernel_inti.o
+// Kompilasi menjadi biner datar dengan skrip linker:
+//   python mohede.py build examples/24_kernel_inti.mhd --profil inti --format biner --skrip-tautan examples/linker_inti.ld -o kernel_inti.bin
+
+@padat
+struktur KepalaMultiboot2 {
+    sihir: u32,
+    arsitektur: u32,
+    panjang_kepala: u32,
+    cek_jumlah: u32,
+    tag_akhir_jenis: u16,
+    tag_akhir_bendera: u16,
+    tag_akhir_ukuran: u32,
+}
+
+@padat
+struktur EntriGDT {
+    batas_bawah: u16,
+    basis_bawah: u16,
+    basis_tengah: u8,
+    akses: u8,
+    granularitas: u8,
+    basis_atas: u8,
+}
+
+@padat
+struktur GerbangIDT {
+    offset_bawah: u16,
+    selektor: u16,
+    ist: u8,
+    atribut: u8,
+    offset_tengah: u16,
+    offset_atas: u32,
+    cadangan: u32,
+}
+
+struktur EntriHalaman {
+    hadir: u64 : 1,
+    tulis: u64 : 1,
+    pengguna: u64 : 1,
+    tulis_tembus: u64 : 1,
+    tanpa_cache: u64 : 1,
+    diakses: u64 : 1,
+    kotor: u64 : 1,
+    besar: u64 : 1,
+    global: u64 : 1,
+    tersedia: u64 : 3,
+    alamat: u64 : 40,
+    cadangan: u64 : 11,
+    tanpa_eksekusi: u64 : 1,
+}
+
+@sejajar(4096)
+struktur TabelHalaman {
+    entri: [EntriHalaman; 512],
+}
+
+// Verifikasi tata letak ABI perangkat keras pada waktu kompilasi
+pastikan_kompilasi(ukuran(KepalaMultiboot2) == 24, "KepalaMultiboot2 harus 24 byte")
+pastikan_kompilasi(ukuran(EntriGDT) == 8, "EntriGDT harus 8 byte")
+pastikan_kompilasi(ukuran(GerbangIDT) == 16, "GerbangIDT harus 16 byte")
+pastikan_kompilasi(ukuran(EntriHalaman) == 8, "EntriHalaman harus 8 byte")
+pastikan_kompilasi(ukuran(TabelHalaman) == 4096, "TabelHalaman harus 4096 byte")
+pastikan_kompilasi(sejajar(TabelHalaman) == 4096, "TabelHalaman harus sejajar 4096 byte")
+pastikan_kompilasi(geser(GerbangIDT, offset_atas) == 8, "offset_atas GerbangIDT harus di +8")
+
+// Header Multiboot2 sejajar 8 byte pada seksi .multiboot2
+// Jumlah (sihir + arsitektur + panjang_kepala + cek_jumlah) == 0 mod 2^32
+@ekspor
+@bagian(".multiboot2")
+@sejajar(8)
+statis tetap KEPALA_MB2: KepalaMultiboot2 = KepalaMultiboot2 {
+    sihir: 0xE85250D6u32,
+    arsitektur: 0u32,
+    panjang_kepala: 24u32,
+    cek_jumlah: 0u32 -% (0xE85250D6u32 +% 24u32),
+    tag_akhir_jenis: 0u16,
+    tag_akhir_bendera: 0u16,
+    tag_akhir_ukuran: 8u32,
+}
+
+ekspor tugas cek_checksum_mb2(): u32 {
+    kembalikan KEPALA_MB2.sihir +% KEPALA_MB2.arsitektur +% KEPALA_MB2.panjang_kepala +% KEPALA_MB2.cek_jumlah
+}
+
+ekspor tugas buat_entri_gdt(basis: u32, batas: u32, akses: u8, bendera: u8): EntriGDT {
+    kembalikan EntriGDT {
+        batas_bawah: (batas & 0xFFFFu32) sebagai u16,
+        basis_bawah: (basis & 0xFFFFu32) sebagai u16,
+        basis_tengah: ((basis >> 16) & 0xFFu32) sebagai u8,
+        akses: akses,
+        granularitas: (((batas >> 16) & 0x0Fu32) sebagai u8) | (bendera & 0xF0u8),
+        basis_atas: ((basis >> 24) & 0xFFu32) sebagai u8,
+    }
+}
+
+ekspor tugas buat_gerbang_idt(alamat: u64, selektor: u16, atribut: u8, ist: u8): GerbangIDT {
+    kembalikan GerbangIDT {
+        offset_bawah: (alamat & 0xFFFFu64) sebagai u16,
+        selektor: selektor,
+        ist: ist & 0x07u8,
+        atribut: atribut,
+        offset_tengah: ((alamat >> 16) & 0xFFFFu64) sebagai u16,
+        offset_atas: ((alamat >> 32) & 0xFFFFFFFFu64) sebagai u32,
+        cadangan: 0u32,
+    }
+}
+
+ekspor tugas buat_entri_halaman(
+    alamat_fisik: u64,
+    tulis: logika,
+    pengguna: logika,
+    tanpa_eksekusi: logika
+): EntriHalaman {
+    buat bingkai: u64 = (alamat_fisik >> 12) & 0xFFFFFFFFFFu64
+    kembalikan EntriHalaman {
+        hadir: 1u64,
+        tulis: tulis ? 1u64 : 0u64,
+        pengguna: pengguna ? 1u64 : 0u64,
+        tulis_tembus: 0u64,
+        tanpa_cache: 0u64,
+        diakses: 0u64,
+        kotor: 0u64,
+        besar: 0u64,
+        global: 0u64,
+        tersedia: 0u64,
+        alamat: bingkai,
+        cadangan: 0u64,
+        tanpa_eksekusi: tanpa_eksekusi ? 1u64 : 0u64,
+    }
+}
+
+ekspor tugas vga_tulis_ke_buffer(
+    buf: *volatil u16,
+    baris: u32,
+    kolom: u32,
+    ch: u8,
+    warna: u8
+): kosong {
+    jika baris >= 25u32 || kolom >= 80u32 {
+        kembalikan
+    }
+    buat idx: usize = ((baris * 80u32) + kolom) sebagai usize
+    buat sel: u16 = ((warna sebagai u16) << 8) | (ch sebagai u16)
+    bahaya {
+        tulis_volatil(buf + idx, sel)
+    }
+}
+
+ekspor tugas vga_tulis_pesan(
+    buf: *volatil u16,
+    baris: u32,
+    kolom: u32,
+    pesan: *tetap u8,
+    panjang: usize,
+    warna: u8
+): usize {
+    buat ditulis: usize = 0usize
+    buat i: usize = 0usize
+    selama i < panjang {
+        buat k: u32 = kolom +% (i sebagai u32)
+        jika k >= 80u32 {
+            berhenti
+        }
+        buat ch: u8 = 0u8
+        bahaya {
+            ch = pesan[i]
+        }
+        vga_tulis_ke_buffer(buf, baris, k, ch, warna)
+        ditulis += 1usize
+        i += 1usize
+    }
+    kembalikan ditulis
+}
+
+ekspor tugas uart_kirim_byte(port: u16, b: u8): kosong {
+    bahaya {
+        rakitan {
+            "outb %0, %1"
+            masukan("a"(b), "Nd"(port))
+            rusak("memory")
+        }
+    }
+}
+
+@panik
+tugas tangani_panik(pesan: &tetap [u8]): tak_kembali {
+    selama benar {
+        bahaya {
+            interupsi_mati()
+            cpu_henti()
+        }
+    }
+}
+
+@masuk
+tugas _start(): tak_kembali {
+    bahaya {
+        interupsi_mati()
+        buat vga: *volatil u16 = 0xB8000u64 sebagai *volatil u16
+        vga_tulis_ke_buffer(vga, 0u32, 0u32, 0x4Du8, 0x0Fu8)
+        vga_tulis_ke_buffer(vga, 0u32, 1u32, 0x48u8, 0x0Fu8)
+        vga_tulis_ke_buffer(vga, 0u32, 2u32, 0x44u8, 0x0Fu8)
+    }
+    selama benar {
+        bahaya {
+            cpu_henti()
+        }
+    }
+}

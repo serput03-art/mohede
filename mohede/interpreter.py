@@ -622,6 +622,31 @@ _DICT_METHODS = {"keys", "values", "get", "len", "length", "contains",
                  "includes"}
 
 
+_INTI_STMT_LABELS = {
+    ast.StructDecl: "struktur",
+    ast.UnionDecl: "gabungan",
+    ast.EnumDecl: "enum",
+    ast.ExternDecl: "eksternal",
+    ast.StaticDecl: "statis",
+    ast.UnsafeBlock: "bahaya",
+    ast.DeferStmt: "tunda",
+    ast.InlineAsmStmt: "rakitan",
+    ast.CompileAssertStmt: "pastikan_kompilasi",
+}
+
+_INTI_EXPR_LABELS = {
+    ast.CastExpr: "konversi 'sebagai'",
+    ast.AddrOfExpr: "alamat memori '&'",
+    ast.DerefExpr: "dereferensi pointer '*'",
+    ast.MoveExpr: "pemindahan kepemilikan 'pindah'",
+    ast.StructInitExpr: "inisialisasi struktur",
+    ast.EnumVariantExpr: "varian enum '::'",
+    ast.ArrayRepeatExpr: "array statis '[nilai; N]'",
+    ast.SliceExpr: "irisan '[a..b]'",
+    ast.UnsafeBlock: "blok 'bahaya'",
+}
+
+
 class Interpreter:
     """Stack sumber & kedalaman panggilan disimpan per-thread agar aman
     dipakai HTTP server v2 yang menangani request di thread lain."""
@@ -1053,6 +1078,8 @@ class Interpreter:
 
     def exec_stmt(self, node, env):
         if isinstance(node, ast.LetDecl):
+            if getattr(node, "attrs", None):
+                self._reject_inti_only("atribut sistem '@...'", node)
             value = None
             if node.value is not None:
                 value = self.eval_expr(node.value, env)
@@ -1086,6 +1113,8 @@ class Interpreter:
         elif isinstance(node, ast.Block):
             self._exec_block(node, env)
         elif isinstance(node, ast.FnDecl):
+            if getattr(node, "is_export", False) or getattr(node, "attrs", None):
+                self._reject_inti_only("deklarasi fungsi sistem (@atribut/ekspor)", node)
             func = MohedeFunction(
                 node.name, node.params, node.body,
                 env, True, syarat=node.syarat,
@@ -1277,8 +1306,19 @@ class Interpreter:
             raise BreakSignal(node)
         elif isinstance(node, ast.ContinueStmt):
             raise ContinueSignal(node)
+        elif type(node) in _INTI_STMT_LABELS:
+            self._reject_inti_only(_INTI_STMT_LABELS[type(node)], node)
         else:
             self.error(f"Pernyataan tidak dikenal: {node!r}", node)
+
+    def _reject_inti_only(self, label, node):
+        fname = self.file_stack[-1] if self.file_stack else "<berkas.mhd>"
+        self.error(
+            f"Konstruksi sistem '{label}' hanya tersedia pada profil inti (bare-metal), "
+            f"tidak dapat dijalankan di interpreter profil aplikasi. "
+            f"Kompilasi dengan: python mohede.py build {fname} --profil inti",
+            node,
+        )
 
     def _iter_items(self, value, node):
         if isinstance(value, list):
@@ -1517,6 +1557,8 @@ class Interpreter:
             return value
         if isinstance(node, ast.BackgroundExpr):
             return self._launch_background(node.body, env, node)
+        if type(node) in _INTI_EXPR_LABELS:
+            self._reject_inti_only(_INTI_EXPR_LABELS[type(node)], node)
         self.error(f"Ekspresi tidak dikenal: {node!r}", node)
 
     def _eval_match(self, node, env):
