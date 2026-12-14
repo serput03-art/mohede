@@ -1003,13 +1003,22 @@ class TestV30SystemsFrontend(unittest.TestCase):
         code = (
             "jika x sebagai u64? { cetak(1) }\n"
             "jika x sebagai u64? {}\n"
+            "buat y: u64 = 1\n"
             "saat p sebagai *u8? { cetak(1) }\n"
             "buat m = cocokkan v sebagai u64? { pola kosong => 0, lainnya => 1 }\n"
+            "buat cm = cond ? cocokkan v sebagai u64? { pola kosong => 0, lainnya => 1 } : 2\n"
             "buat t1 = flag sebagai logika ? { a: 1 } : { a: 2 }\n"
             "buat t2 = flag sebagai logika ? {} : { a: 2 }\n"
+            "buat t3 = flag sebagai logika ? { a: 1 }.a : 2\n"
+            "buat t4 = flag sebagai logika ? { a: 1 }[\"a\"] : 2\n"
+            "buat t5 = flag sebagai logika ? { a: 1 } == m : salah\n"
+            "buat t6 = x sebagai u64? ? { a: 1 }.a : 2\n"
+            "jika flag sebagai logika ? { a: 1 }.a : 2 { cetak(1) }\n"
+            "jika flag sebagai logika ? { a: 1 }[\"a\"] : 2 { cetak(1) }\n"
+            "jika flag sebagai logika ? { a: 1 } == m : salah { cetak(1) }\n"
         )
         prog = _parse(code)
-        self.assertEqual(len(prog.statements), 6)
+        self.assertEqual(len(prog.statements), 15)
 
         # Control blocks preceded by optional cast `T? { ... }`
         if1 = prog.statements[0]
@@ -1025,29 +1034,74 @@ class TestV30SystemsFrontend(unittest.TestCase):
         self.assertIsInstance(if2.condition.target_type, ast.TypeOptional)
         self.assertEqual(if2.then_block.statements, [])
 
-        wh = prog.statements[2]
+        # Next line typed let `buat y: u64 = 1` must not confuse `jika x sebagai u64? {}`
+        self.assertIsInstance(prog.statements[2], ast.LetDecl)
+        self.assertEqual(prog.statements[2].name, "y")
+
+        wh = prog.statements[3]
         self.assertIsInstance(wh, ast.WhileStmt)
         self.assertIsInstance(wh.condition, ast.CastExpr)
         self.assertIsInstance(wh.condition.target_type, ast.TypeOptional)
         self.assertIsInstance(wh.condition.target_type.inner, ast.TypePointer)
 
-        mm = prog.statements[3].value
+        mm = prog.statements[4].value
         self.assertIsInstance(mm, ast.MatchExpr)
         self.assertIsInstance(mm.subject, ast.CastExpr)
         self.assertIsInstance(mm.subject.target_type, ast.TypeOptional)
         self.assertEqual(len(mm.arms), 2)
 
-        # Ternary map literals after non-optional cast `? { ... } : { ... }`
-        for idx, expect_empty_then in [(4, False), (5, True)]:
-            tn = prog.statements[idx].value
-            self.assertIsInstance(tn, ast.Ternary)
-            self.assertIsInstance(tn.condition, ast.CastExpr)
-            self.assertIsInstance(tn.condition.target_type, ast.TypePrimitive)
-            self.assertEqual(tn.condition.target_type.name, "logika")
-            self.assertIsInstance(tn.then_expr, ast.MapLiteral)
-            self.assertEqual(len(tn.then_expr.pairs) == 0, expect_empty_then)
-            self.assertIsInstance(tn.else_expr, ast.MapLiteral)
-            self.assertEqual(len(tn.else_expr.pairs), 1)
+        # Match with optional cast subject inside outer ternary (`:` right after `}`)
+        cm = prog.statements[5].value
+        self.assertIsInstance(cm, ast.Ternary)
+        self.assertIsInstance(cm.then_expr, ast.MatchExpr)
+        self.assertIsInstance(cm.then_expr.subject, ast.CastExpr)
+        self.assertIsInstance(cm.then_expr.subject.target_type, ast.TypeOptional)
+        self.assertEqual(cm.else_expr.value, 2)
+
+        # Ternary map literals after cast (direct, empty, .a, ["a"], == m, and double `? ?`)
+        t1 = prog.statements[6].value
+        self.assertIsInstance(t1, ast.Ternary)
+        self.assertIsInstance(t1.condition.target_type, ast.TypePrimitive)
+        self.assertIsInstance(t1.then_expr, ast.MapLiteral)
+        self.assertEqual(len(t1.then_expr.pairs), 1)
+
+        t2 = prog.statements[7].value
+        self.assertIsInstance(t2, ast.Ternary)
+        self.assertIsInstance(t2.then_expr, ast.MapLiteral)
+        self.assertEqual(t2.then_expr.pairs, [])
+
+        t3 = prog.statements[8].value
+        self.assertIsInstance(t3, ast.Ternary)
+        self.assertIsInstance(t3.then_expr, ast.Dot)
+        self.assertIsInstance(t3.then_expr.obj, ast.MapLiteral)
+
+        t4 = prog.statements[9].value
+        self.assertIsInstance(t4, ast.Ternary)
+        self.assertIsInstance(t4.then_expr, ast.Index)
+        self.assertIsInstance(t4.then_expr.obj, ast.MapLiteral)
+
+        t5 = prog.statements[10].value
+        self.assertIsInstance(t5, ast.Ternary)
+        self.assertIsInstance(t5.then_expr, ast.Binary)
+        self.assertEqual(t5.then_expr.op, "==")
+        self.assertIsInstance(t5.then_expr.left, ast.MapLiteral)
+
+        t6 = prog.statements[11].value
+        self.assertIsInstance(t6, ast.Ternary)
+        self.assertIsInstance(t6.condition, ast.CastExpr)
+        self.assertIsInstance(t6.condition.target_type, ast.TypeOptional)
+        self.assertIsInstance(t6.then_expr, ast.Dot)
+        self.assertIsInstance(t6.then_expr.obj, ast.MapLiteral)
+
+        # Ternary with map literal + postfix/binary continuation INSIDE `jika` header
+        for idx, then_cls in [(12, ast.Dot), (13, ast.Index), (14, ast.Binary)]:
+            if_t = prog.statements[idx]
+            self.assertIsInstance(if_t, ast.IfStmt)
+            self.assertIsInstance(if_t.condition, ast.Ternary)
+            self.assertIsInstance(if_t.condition.condition, ast.CastExpr)
+            self.assertIsInstance(if_t.condition.condition.target_type, ast.TypePrimitive)
+            self.assertIsInstance(if_t.condition.then_expr, then_cls)
+            self.assertEqual(len(if_t.then_block.statements), 1)
 
 
 if __name__ == "__main__":

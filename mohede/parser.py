@@ -853,10 +853,33 @@ class Parser:
         return ast.TypePrimitive(name=full_name, line=tok.line, col=tok.col)
 
     def _lbrace_looks_like_ternary_then(self, lbrace_pos):
-        """True hanya jika blok `{ ... }` seimbang diikuti `:` (cabang ternary `? { ... } : ...`)."""
+        """True jika `{ ... }` setelah `?` pada `sebagai` adalah map literal cabang ternary."""
         n = len(self.tokens)
         if lbrace_pos >= n or self.tokens[lbrace_pos].type != "LBRACE":
             return False
+        # Di luar header kontrol/cocokkan, `{` setelah `?` pada ekspresi selalu map literal ternary.
+        if not self._disallow_struct_literal:
+            return True
+        # Di dalam header kontrol/cocokkan (`jika`/`saat`/`cocokkan`), pastikan `{` menyerupai map literal.
+        inner = lbrace_pos + 1
+        while inner < n and self.tokens[inner].type == "NEWLINE":
+            inner += 1
+        if inner >= n:
+            return False
+        ft = self.tokens[inner].type
+        is_map_like = False
+        if ft in ("RBRACE", "SPREAD"):
+            is_map_like = True
+        elif ft in ("STRING", "RAW_STRING", "NUMBER", "IDENT") or ft in _KEYWORD_TOKEN_TYPES:
+            k = inner + 1
+            while k < n and self.tokens[k].type == "NEWLINE":
+                k += 1
+            if k < n and (self.tokens[k].type == "COLON"
+                          or (ft == "IDENT" and self.tokens[k].type == "RBRACE")):
+                is_map_like = True
+        if not is_map_like:
+            return False
+        # Lewati `{ ... }` seimbang menuju token tepat setelah `}`.
         depth = 0
         j = lbrace_pos
         while j < n:
@@ -867,9 +890,47 @@ class Parser:
                 depth -= 1
                 if depth == 0:
                     j += 1
-                    while j < n and self.tokens[j].type == "NEWLINE":
-                        j += 1
-                    return j < n and self.tokens[j].type == "COLON"
+                    break
+            j += 1
+        else:
+            return False
+        # Pindai lanjutan ekspresi pada kedalaman 0 (mis. `.a`, `["a"]`, `== m`) untuk menemukan `:`.
+        cont_ops = (
+            "COLON", "DOT", "LBRACK", "LPAREN",
+            "EQ", "NE", "LT", "LE", "GT", "GE",
+            "PLUS", "MINUS", "STAR", "SLASH", "PERCENT",
+            "WRAP_PLUS", "WRAP_MINUS", "WRAP_STAR", "POWER",
+            "AND", "OR", "COALESCE", "AMP", "PIPE", "CARET", "SHL", "SHR",
+        )
+        stop_types = (
+            "EOF", "SEMI", "RPAREN", "RBRACK", "RBRACE",
+            "LET", "CONST", "IF", "ELSE", "WHILE", "FOR", "REPEAT",
+            "FN", "RETURN", "BREAK", "CONTINUE", "TRY", "CATCH",
+        )
+        nested = 0
+        while j < n:
+            tt = self.tokens[j].type
+            if nested == 0:
+                if tt == "COLON":
+                    return True
+                if tt == "NEWLINE":
+                    k = j + 1
+                    while k < n and self.tokens[k].type == "NEWLINE":
+                        k += 1
+                    if k < n and self.tokens[k].type in cont_ops:
+                        j = k
+                        continue
+                    return False
+                if tt in stop_types:
+                    return False
+                if tt == "LBRACE":
+                    return False
+            if tt in ("LPAREN", "LBRACK", "LBRACE"):
+                nested += 1
+            elif tt in ("RPAREN", "RBRACK", "RBRACE"):
+                nested -= 1
+                if nested < 0:
+                    return False
             j += 1
         return False
 
