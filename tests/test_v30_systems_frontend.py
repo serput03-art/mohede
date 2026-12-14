@@ -1262,6 +1262,122 @@ class TestV30SystemsFrontend(unittest.TestCase):
         self.assertIsInstance(cat.condition.left.target_type, ast.TypeOptional)
         self.assertIsInstance(cat.condition.right.target_type, ast.TypePrimitive)
 
+    def test_newline_struct_fields_and_outer_ternary_empty_match_regression(self):
+        # 1. Newline-separated struct & enum-variant fields ending in `sebagai T?`
+        struct_src = (
+            "buat s = Titik {\n"
+            "    a: x sebagai u64?\n"
+            "    b: 2\n"
+            "}\n"
+            "buat e = E::V {\n"
+            "    a: x sebagai u64?\n"
+            "    b: 2\n"
+            "}\n"
+        )
+        prog = _parse(struct_src)
+        self.assertEqual(len(prog.statements), 2)
+
+        s_val = prog.statements[0].value
+        self.assertIsInstance(s_val, ast.StructInitExpr)
+        self.assertEqual(s_val.type_name, "Titik")
+        self.assertEqual([k for k, _ in s_val.fields], ["a", "b"])
+        self.assertIsInstance(s_val.fields[0][1], ast.CastExpr)
+        self.assertIsInstance(s_val.fields[0][1].target_type, ast.TypeOptional)
+        self.assertEqual(s_val.fields[0][1].target_type.inner.name, "u64")
+        self.assertEqual(s_val.fields[1][1].value, 2)
+
+        e_val = prog.statements[1].value
+        self.assertIsInstance(e_val, ast.EnumVariantExpr)
+        self.assertEqual(e_val.enum_name, "E")
+        self.assertEqual(e_val.variant, "V")
+        self.assertEqual([k for k, _ in e_val.named_args], ["a", "b"])
+        self.assertIsInstance(e_val.named_args[0][1], ast.CastExpr)
+        self.assertIsInstance(e_val.named_args[0][1].target_type, ast.TypeOptional)
+        self.assertEqual(e_val.named_args[1][1].value, 2)
+
+        # 2. Empty `cocokkan` with optional-cast subject inside outer ternary in `jika`/`saat`/paper blocks
+        p_if = _parse("jika cond ? cocokkan v sebagai u64? {} : 2 {}\n")
+        self.assertEqual(len(p_if.statements), 1)
+        self.assertIsInstance(p_if.statements[0], ast.IfStmt)
+        self.assertIsInstance(p_if.statements[0].condition, ast.Ternary)
+        self.assertIsInstance(p_if.statements[0].condition.then_expr, ast.MatchExpr)
+        self.assertIsInstance(p_if.statements[0].condition.then_expr.subject.target_type, ast.TypeOptional)
+        self.assertEqual(p_if.statements[0].condition.then_expr.arms, [])
+        self.assertEqual(p_if.statements[0].condition.else_expr.value, 2)
+        self.assertEqual(p_if.statements[0].then_block.statements, [])
+
+        p_while = _parse("saat cond ? cocokkan v sebagai u64? {} : 2 {}\n")
+        self.assertEqual(len(p_while.statements), 1)
+        self.assertIsInstance(p_while.statements[0], ast.WhileStmt)
+        self.assertIsInstance(p_while.statements[0].condition, ast.Ternary)
+        self.assertIsInstance(p_while.statements[0].condition.then_expr, ast.MatchExpr)
+        self.assertIsInstance(p_while.statements[0].condition.then_expr.subject.target_type, ast.TypeOptional)
+        self.assertEqual(p_while.statements[0].condition.then_expr.arms, [])
+        self.assertEqual(p_while.statements[0].condition.else_expr.value, 2)
+
+        p_paper_if = _parse(
+            "jika flag\n"
+            "    buat x = cond ? cocokkan v sebagai u64? {} : 2\n"
+            "selesai\n"
+        )
+        self.assertEqual(len(p_paper_if.statements), 1)
+        self.assertIsInstance(p_paper_if.statements[0], ast.IfStmt)
+        inner_let = p_paper_if.statements[0].then_block.statements[0]
+        self.assertIsInstance(inner_let, ast.LetDecl)
+        self.assertIsInstance(inner_let.value, ast.Ternary)
+        self.assertIsInstance(inner_let.value.then_expr, ast.MatchExpr)
+        self.assertIsInstance(inner_let.value.then_expr.subject.target_type, ast.TypeOptional)
+        self.assertEqual(inner_let.value.then_expr.arms, [])
+        self.assertEqual(inner_let.value.else_expr.value, 2)
+
+        p_pola_call = _parse(
+            "buat x = cond ? cocokkan v sebagai u64? {} : 2\n"
+            "pola(1)\n"
+        )
+        self.assertEqual(len(p_pola_call.statements), 2)
+        self.assertIsInstance(p_pola_call.statements[0], ast.LetDecl)
+        self.assertIsInstance(p_pola_call.statements[0].value, ast.Ternary)
+        self.assertIsInstance(p_pola_call.statements[0].value.then_expr, ast.MatchExpr)
+        self.assertIsInstance(p_pola_call.statements[0].value.then_expr.subject.target_type, ast.TypeOptional)
+        self.assertIsInstance(p_pola_call.statements[1].expr, ast.Call)
+        self.assertEqual(p_pola_call.statements[1].expr.callee.name, "pola")
+
+        p_paper_match = _parse(
+            "jika flag\n"
+            "    buat x = cond ? cocokkan v sebagai u64?\n"
+            "    selesai\n"
+            "    : 2\n"
+            "selesai\n"
+        )
+        self.assertEqual(len(p_paper_match.statements), 1)
+        pm_let = p_paper_match.statements[0].then_block.statements[0]
+        self.assertIsInstance(pm_let, ast.LetDecl)
+        self.assertIsInstance(pm_let.value, ast.Ternary)
+        self.assertIsInstance(pm_let.value.then_expr, ast.MatchExpr)
+        self.assertIsInstance(pm_let.value.then_expr.subject.target_type, ast.TypeOptional)
+        self.assertEqual(pm_let.value.then_expr.arms, [])
+        self.assertEqual(pm_let.value.else_expr.value, 2)
+
+        # 3. Real ternary match subject with postfix/binary tail inside outer ternary
+        p_tail = _parse(
+            "buat r1 = cond ? cocokkan v sebagai u64 ? 1 : 2 { pola _ => 10 } + 5 : 2\n"
+            "buat r2 = cond ? cocokkan v sebagai u64 ? 1 : 2 { pola _ => Titik { x: 1 } }.x == 1 : salah\n"
+            "buat r3 = cond ? cocokkan a ? v sebagai u64? * 2 : 3 { pola _ => 1 } : 2\n"
+            "buat r4 = cond ? cocokkan a ? v sebagai u64 ? 1 : 2 : 3 { pola _ => 1 } : 2\n"
+        )
+        self.assertEqual(len(p_tail.statements), 4)
+        r = {s.name: s.value for s in p_tail.statements}
+        self.assertIsInstance(r["r1"].then_expr, ast.Binary)
+        self.assertIsInstance(r["r1"].then_expr.left, ast.MatchExpr)
+        self.assertIsInstance(r["r1"].then_expr.left.subject, ast.Ternary)
+        self.assertIsInstance(r["r2"].then_expr, ast.Binary)
+        self.assertIsInstance(r["r2"].then_expr.left, ast.Dot)
+        self.assertIsInstance(r["r2"].then_expr.left.obj.subject, ast.Ternary)
+        self.assertIsInstance(r["r3"].then_expr.subject.then_expr, ast.Binary)
+        self.assertIsInstance(r["r3"].then_expr.subject.then_expr.left.target_type, ast.TypeOptional)
+        self.assertIsInstance(r["r4"].then_expr.subject.then_expr, ast.Ternary)
+        self.assertIsInstance(r["r4"].then_expr.subject.then_expr.condition.target_type, ast.TypePrimitive)
+
 
 if __name__ == "__main__":
     unittest.main()
