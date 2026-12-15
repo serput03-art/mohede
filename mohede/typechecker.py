@@ -166,6 +166,9 @@ class TypeChecker:
     def norm_type(self, raw: Optional[str], node=None) -> str:
         if not raw:
             return "semua"
+        if raw.endswith("?") and len(raw) > 1:
+            inner = self.norm_type(raw[:-1], node)
+            return inner if inner.endswith("?") else f"{inner}?"
         low = raw.lower()
         if low in _CANON_TYPES:
             return _CANON_TYPES[low]
@@ -223,6 +226,12 @@ class TypeChecker:
             return True
         if expected == actual:
             return True
+        if expected.endswith("?"):
+            if actual == "kosong":
+                return True
+            inner_exp = expected[:-1]
+            inner_act = actual[:-1] if actual.endswith("?") else actual
+            return self.is_assignable(inner_exp, inner_act)
         if expected == "angka" and actual in ("bulat", "pecahan"):
             return True
         if expected == "pecahan" and actual == "bulat":
@@ -247,6 +256,8 @@ class TypeChecker:
         return "semua"
 
     def _display_type(self, t: str) -> str:
+        if t.endswith("?"):
+            return f"{self._display_type(t[:-1])}?"
         if t.startswith("kelas:"):
             return t[6:]
         if t.startswith("task:"):
@@ -857,7 +868,9 @@ class TypeChecker:
 
     def _check_binary_types(self, op: str, lt: str, rt: str, node) -> str:
         if op == "??":
-            return rt if lt == "kosong" else lt
+            if lt == "kosong":
+                return rt
+            return lt[:-1] if lt.endswith("?") else lt
         if op in ("&&", "||", "==", "!=", "in"):
             return "logika"
         if op in ("&", "|", "^", "<<", ">>", "+%", "-%", "*%"):

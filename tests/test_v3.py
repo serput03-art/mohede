@@ -611,6 +611,7 @@ class TestEkstensiV3(unittest.TestCase):
             const intiSample = [
               '@padat',
               'struktur Header { magis: u32, bendera: u64 : 1 }',
+              'statis PENGHITUNG: u64 = 0u64',
               'enum Status { Ok = 0, Gagal = 1 }',
               'pastikan_kompilasi(ukuran(Header) >= 4, "ok")',
               'ekspor tugas uji(p: *volatil u64): Hasil<u64, Status> {',
@@ -622,6 +623,10 @@ class TestEkstensiV3(unittest.TestCase):
               '}',
             ].join("\n");
             assert.deepStrictEqual(ld.analyzeDiagnostics(intiSample), [], "False positive di kode profil inti!");
+            const symsInti = ld.extractDocumentSymbols(intiSample).symbols.map(s => s.name);
+            assert(symsInti.includes("PENGHITUNG"), "extractSymbols harus menangkap mutable statis!");
+            assert(ld.BUILTINS.atomik_banding_tukar.params.length === 5, "atomik_banding_tukar harus 5 param!");
+            assert(!ld.BUILTINS.cpu_jeda.detail.includes("wajib `bahaya`"), "cpu_jeda aman tanpa bahaya!");
 
             console.log("INTELLISENSE_OK");
         """

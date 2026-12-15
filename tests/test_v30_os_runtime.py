@@ -278,6 +278,10 @@ int main(void) {
     assert(p3.ok && (((uintptr_t)p3.nilai & 4095U) == 0U));
     HasilPtr oom = alokasi_dorong(&dorong, 65536, 16);
     assert(!oom.ok && oom.galat == GALAT_HABIS_MEMORI);
+    /* Uji guard pos > batas tidak menyebabkan underflow trap pada mode --aman */
+    dorong.berikut = dorong.akhir + 16U;
+    HasilPtr over = alokasi_dorong(&dorong, 16, 16);
+    assert(!over.ok && over.galat == GALAT_HABIS_MEMORI);
     dorong_reset(&dorong);
     assert(dorong.jumlah_alokasi == 0U);
     HasilPtr p4 = alokasi_dorong(&dorong, 32, 16);

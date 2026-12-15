@@ -51,7 +51,7 @@ Seluruh tipe pada `profil inti` memiliki ukuran dan penjajaran yang pasti pada w
 | `[T; N]` | `MhdArray<T, N>` | `N * ukuran(T)` / `sejajar(T)` | Array ukuran tetap di stack/statis (`N` ekspresi konstan `usize`) |
 | `&[T]`, `&tetap [T]` | `struct { T* data; size_t panjang; }` | `16 B` / `8 B` (`8 B` di 32-bit) | Irisan (*slice*) *non-owning* dengan panjang eksplisit (anti buffer-overread C) |
 | `teks` (pada `profil inti`) | `MhdIrisan<const uint8_t>` | `16 B` / `8 B` | Literal UTF-8 statis tanpa heap/alokator |
-| `Opsi<T>` / `T?` | `struct { bool ada; T nilai; }` | `align_up(align_up(1, sejajar(T)) + ukuran(T), sejajar(T))` | Nilai opsional tanpa null (`Opsi::Ada(v)` / `Opsi::Kosong`) |
+| `Opsi<T>` / `T?` | `struct { T nilai; bool ada; }` (`struct { bool ada; }` untuk `Opsi<kosong>`) | `align_up(ukuran(T) + 1, sejajar(T))` (`1 B / 1 B` untuk `Opsi<kosong>`) | Nilai opsional tanpa null (`Opsi::Ada(v)` / `Opsi::Kosong`) |
 | `Hasil<T, E>` | `struct { bool ok; union { T nilai; E galat; }; }` | `align_up(align_up(1, max_a) + max(sz(T), sz(E)), max_a)` | Pengembalian galat eksplisit tanpa exception (`Hasil::Ok(v)` / `Hasil::Galat(e)`) |
 | `tugas(A, B): R` | `R (*)(A, B)` | `8 B` / `8 B` (`4 B` di 32-bit) | Pointer fungsi C-ABI murni (tanpa tangkapan closure / tanpa heap) |
 
@@ -140,7 +140,7 @@ Seluruh pelanggaran pada `profil inti` dihentikan pada waktu kompilasi dengan ko
 |---|---|---|
 | **`E001`** | Kemurnian `profil inti` | Pemakaian fitur dinamis (`kelas`, `tampilan`, `klien`, `semua`, `daftar`, `Layanan`, `cetak`, `reaktif`, `kekal`) |
 | **`E002`** | Tipe & Konversi | Ketidakcocokan tipe, konversi menyempit/tanda implisit tanpa `sebagai`, jalur fungsi tidak mengembalikan nilai |
-| **`E003`** | Gerbang `bahaya` | Dereferensi `*p`, indeks pointer `p[i]`, aritmetika pointer, cast int→ptr, `baca_volatil`/`tulis_volatil`, `rakitan`, `port_*`, `cpu_*`, `interupsi_*`, akses `gabungan`, panggilan `eksternal "C"` di luar `bahaya { ... }` |
+| **`E003`** | Gerbang `bahaya` | Dereferensi `*p`, indeks pointer `p[i]`, aritmetika pointer, cast int→ptr, `baca_volatil`/`tulis_volatil`, `rakitan`, `port_*`, `cpu_henti`, `interupsi_*`, pembacaan bidang `gabungan`, panggilan `eksternal "C"` di luar `bahaya { ... }` |
 | **`E004`** | Inisialisasi Pasti | Membaca variabel lokal `buat x: u64` sebelum diberi nilai pada semua jalur kontrol |
 | **`E005`** | Kepemilikan (`@milik` / `pindah`) | *Use-after-move*: membaca atau memindahkan kembali variabel bertipe `@milik` setelah `pindah x` |
 | **`E006`** | Anti Kebocoran Stack | Mengembalikan alamat variabel/parameter lokal (`kembalikan &lokal`) atau irisan stack keluar dari fungsi |
@@ -171,13 +171,14 @@ Pengurutan memori standar dipetakan langsung ke intrinsik atomik GCC/C11 (`__ato
 | `ambil_lepas` | `__ATOMIC_ACQ_REL` | Gabungan `ambil` + `lepas` untuk operasi RMW (`atomik_tambah`, CAS) |
 | `urut` | `__ATOMIC_SEQ_CST` | Urutan konsisten sekuensial total |
 
-Intrinsik atomik: `atomik_muat(ptr, urutan)`, `atomik_simpan(ptr, nilai, urutan)`, `atomik_tukar(ptr, nilai, urutan)`, `atomik_tambah(ptr, delta, urutan)`, `atomik_kurang(ptr, delta, urutan)`, `atomik_banding_tukar(ptr, harap, baru, urutan)`, `pagar_memori(urutan)`.
+Intrinsik atomik: `atomik_muat(ptr, urutan)`, `atomik_simpan(ptr, nilai, urutan)`, `atomik_tukar(ptr, nilai, urutan)`, `atomik_tambah(ptr, delta, urutan)`, `atomik_kurang(ptr, delta, urutan)`, `atomik_banding_tukar(ptr, &harap, baru, urutan_sukses, urutan_gagal)`, `pagar_memori(urutan)`.
 
 ### 6.2 MMIO Volatil, Memori Freestanding & Port I/O
 
 - **MMIO Volatil (wajib `bahaya`):** `baca_volatil(ptr)`, `tulis_volatil(ptr, nilai)` pada `*volatil T` / `*tetap volatil T`.
 - **Operasi Memori Freestanding (0 libc, wajib `bahaya`):** `salin_memori`, `isi_memori`, `geser_memori`, `banding_memori`.
-- **Kontrol CPU & Port x86 (wajib `bahaya`):** `port_baca_u8`, `port_tulis_u8`, `port_baca_u16`, `port_tulis_u16`, `cpu_henti`, `cpu_jeda`, `interupsi_mati`, `interupsi_hidup`.
+- **Kontrol CPU & Port x86 (wajib `bahaya`):** `port_baca_u8`, `port_tulis_u8`, `port_baca_u16`, `port_tulis_u16`, `cpu_henti`, `interupsi_mati`, `interupsi_hidup`.
+- **Petunjuk Spin-Wait Aman (tidak memerlukan `bahaya`):** `cpu_jeda()`.
 
 ### 6.3 Inline Assembly (`rakitan`)
 
@@ -206,7 +207,7 @@ ekspor tugas uart_kirim_byte(port: u16, b: u8): kosong {
 Setiap kompilasi `mohede build <file.mhd> --profil inti` wajib mematuhi kontrak keras berikut:
 
 1. **Flag kompilator wajib (x86-64 bare-metal):**
-   `-ffreestanding -fno-exceptions -fno-rtti -mno-red-zone -mgeneral-regs-only -fno-stack-protector -fno-asynchronous-unwind-tables -fno-builtin`
+   `-ffreestanding -fno-exceptions -fno-rtti -mno-red-zone -mgeneral-regs-only -fno-stack-protector -fno-asynchronous-unwind-tables -fno-tree-loop-distribute-patterns -mstringop-strategy=rep_byte -mno-ms-bitfields -fwrapv`
 2. **Dilarang memakai `-march=native`** agar biner kernel portabel lintas CPU x86-64 generik.
 3. **Verifikasi kemurnian objek (`verify_object_purity` via `nm` & `objdump`):**
    - `nm -u <obj.o>`: **0 simbol eksternal tak terpecahkan** untuk modul freestanding mandiri (selain deklarasi `eksternal "C"` eksplisit bila ada).
@@ -254,5 +255,5 @@ Pengukuran nyata dilakukan pada mesin pengembangan (Windows x86-64, MinGW-w64 GC
 ## 9. Contoh Terverifikasi di Repositori
 
 1. [`examples/24_kernel_inti.mhd`](../examples/24_kernel_inti.mhd) + [`examples/linker_inti.ld`](../examples/linker_inti.ld) — Header Multiboot2 (`@bagian(".multiboot2")`), GDT/IDT (`@padat`), `EntriHalaman` bitfield 64-bit, `TabelHalaman` (`@sejajar(4096)`), driver VGA MMIO (`*volatil u16`), UART inline assembly (`rakitan`), `@panik`, dan `@masuk _start()`.
-2. [`examples/25_alokator_atomik.mhd`](../examples/25_alokator_atomik.mhd) — `AlokatorDorong` (bump allocator), `AlokatorLempeng` (64B slab bitmap), `KunciPutar` (ticket spinlock atomik teruji multi-thread C11), `PenyanggaCincin` (SPSC ring buffer), dan bukti LIFO `tunda`.
+2. [`examples/25_alokator_atomik.mhd`](../examples/25_alokator_atomik.mhd) — `AlokatorDorong` (bump allocator), `AlokatorLempeng` (64B slab bitmap), `KunciPutar` (ticket spinlock atomik teruji multi-thread C11), `PenyanggaCincin` (ring buffer deterministik tanpa alokasi), dan bukti LIFO `tunda`.
 3. [`examples/26_ffi_c_driver.mhd`](../examples/26_ffi_c_driver.mhd) — FFI C ABI dua arah (`eksternal "C"` + `ekspor tugas`), tabel dispatch pointer fungsi `TabelSyscall` (`[tugas(u64, u64): u64; 4]`), dan callback fungsi.

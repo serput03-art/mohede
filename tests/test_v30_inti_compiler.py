@@ -21,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from mohede import ast_nodes as ast              # noqa: E402
 from mohede.errors import MohedeError              # noqa: E402
 from mohede.inti_checker import check_inti_program  # noqa: E402
 from mohede.inti_compiler import (                  # noqa: E402
@@ -429,9 +430,12 @@ tugas uji_kompleks(flag: logika): i32 {
     buat op2: u32? = ambil_opsional(benar)
     buat o_val: u32 = (op1 == kosong) ? (op2 ?? 0u32) : 99u32
 
-    // Union
+    // Union (pembacaan bidang union wajib di dalam blok bahaya - E003)
     buat k: Kata32 = Kata32 { penuh: 0x01020304u32 }
-    buat b0: u32 = k.byte[0] sebagai u32
+    buat b0: u32 = 0u32
+    bahaya {
+        b0 = k.byte[0] sebagai u32
+    }
 
     // hitung ... sampai ... + ulangi
     buat acc: u32 = 0u32
@@ -474,6 +478,322 @@ tugas utama(): i32 {
         self.assertIn("C (gcc", res.stdout)
         self.assertIn("C++ (g++", res.stdout)
         self.assertIn("0x", res.stdout.lower())
+
+    # ------------------------------------------------------------ 8. Regression tests (final-reviewer compiler/ABI fixes)
+    def test_void_return_match_no_ub_sigill(self):
+        code = """\
+statis HASIL: u32 = 0u32
+
+tugas bantu(v: u32): kosong {
+    HASIL += v
+}
+
+tugas uji_void(x: u32): kosong {
+    kembalikan cocokkan x {
+        pola 0u32 => {}
+        pola 1u32 => { HASIL += 10u32 }
+        lainnya => bantu(5u32)
+    }
+}
+
+tugas utama(): i32 {
+    uji_void(0u32)
+    uji_void(1u32)
+    uji_void(2u32)
+    jika HASIL == 15u32 {
+        kembalikan 0
+    }
+    kembalikan 1
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / ("void_match.exe" if os.name == "nt" else "void_match")
+            res = compile_inti_source(
+                code, "void_match.mhd", exe,
+                fmt="eksekusi", target="host", safety_mode="aman", host_test=True,
+            )
+            self.assertTrue(res.ok, f"Kompilasi void match gagal: {res.diagnostics} {res.compiler_stderr}")
+            self.assertEqual(res.compiler_stderr, "", f"Peringatan compiler: {res.compiler_stderr}")
+            self.assertNotIn("__builtin_unreachable()", res.cpp_source)
+            run = subprocess.run([str(exe)], capture_output=True, timeout=15)
+            self.assertEqual(run.returncode, 0, f"Eksekusi void match gagal: rc={run.returncode}")
+
+    def test_defense_in_depth_iife_escape_raises(self):
+        # Even if checker were bypassed, emitter must NEVER silently emit wrong-code IIFE with return/break
+        code = (
+            "tugas f(x: u64): u64 {\n"
+            "    kembalikan 1u64 + cocokkan x {\n"
+            "        pola 0u64 => { kembalikan 9u64 }\n"
+            "        lainnya => 2u64\n"
+            "    }\n"
+            "}\n"
+        )
+        prog = Parser(Lexer(code, "<esc>").tokenize(), "<esc>", code).parse()
+        from mohede.ir import IRFunction, IRModule
+        fn_decl = prog.statements[0]
+        ir_mod = IRModule(
+            filename="<esc>",
+            target_arch="x86_64",
+            functions=[
+                IRFunction(
+                    name="f",
+                    params=[("x", ast.TypePrimitive("u64"))],
+                    return_type=ast.TypePrimitive("u64"),
+                    locals=[],
+                    body=fn_decl.body,
+                )
+            ],
+        )
+        with self.assertRaises(ValueError):
+            emit_freestanding_cpp(ir_mod)
+
+    def test_abi_bitfields_ukuran_arrays_void_opsi_hasil_and_aligned_enum(self):
+        code = """\
+@padat
+struktur PF1 {
+    a: u64 : 1,
+    b: u64 : 1,
+}
+
+@padat
+struktur PF2 {
+    a: u8 : 4,
+    b: u8 : 5,
+    c: u8 : 7,
+}
+
+@padat
+struktur PF3 {
+    x: u8,
+    a: u64 : 3,
+    b: u64 : 6,
+    y: u8,
+}
+
+struktur MBF1 {
+    a: u16 : 4,
+    b: u32 : 4,
+}
+
+struktur MBF2 {
+    x: u8,
+    a: u32 : 25,
+    y: u8,
+}
+
+struktur Header {
+    a: u64,
+    b: u32,
+}
+
+statis tetap UKURAN_2X: usize = UKURAN_H * 2usize
+statis tetap UKURAN_H: usize = ukuran(Header)
+
+enum PesanBit {
+    Kosong,
+    Paket { bendera: u32 : 4, jenis: u32 : 12, nilai: u16 },
+}
+
+@sejajar(16)
+enum ModeSejajar {
+    Mati = 0,
+    Aktif = 5,
+}
+
+struktur WrapOpsiVoid { x: Opsi<kosong> }
+struktur WrapHasilVV { x: Hasil<kosong, kosong> }
+struktur WrapHasilTV { x: Hasil<u32, kosong> }
+
+pastikan_kompilasi(ukuran(PF1) == 1, "PF1 packed bitfield = 1B")
+pastikan_kompilasi(ukuran(PF2) == 2, "PF2 packed bitfield = 2B")
+pastikan_kompilasi(ukuran(PF3) == 4 && geser(PF3, y) == 3, "PF3 packed bitfield = 4B")
+pastikan_kompilasi(ukuran(MBF1) == 4 && sejajar(MBF1) == 4, "MBF1 mixed bitfield = 4B")
+pastikan_kompilasi(ukuran(MBF2) == 12 && geser(MBF2, y) == 8, "MBF2 mixed bitfield = 12B")
+pastikan_kompilasi(ukuran(ModeSejajar) == 16 && sejajar(ModeSejajar) == 16, "ModeSejajar = 16B")
+pastikan_kompilasi(ukuran(WrapOpsiVoid) == 1, "Opsi<kosong> = 1B")
+pastikan_kompilasi(ukuran(WrapHasilVV) == 1, "Hasil<kosong, kosong> = 1B")
+pastikan_kompilasi(ukuran(WrapHasilTV) == 8, "Hasil<u32, kosong> = 8B")
+pastikan_kompilasi((0 -% 1) == -1, "signed wrapping i64")
+pastikan_kompilasi((0u32 -% 1u32) == 0xFFFFFFFFu32, "unsigned wrapping u32")
+pastikan_kompilasi((~0u8) == 0xFFu8, "unsigned bitwise not u8")
+pastikan_kompilasi((~0) == -1, "signed bitwise not i64")
+
+tugas buat_opsi_void(ok: logika): Opsi<kosong> {
+    jika ok { kembalikan Opsi::Ada() }
+    kembalikan Opsi::Kosong
+}
+
+tugas buat_hasil_tv(ok: logika): Hasil<u32, kosong> {
+    jika ok { kembalikan Hasil::Ok(42u32) }
+    kembalikan Hasil::Galat()
+}
+
+tugas buat_hasil_vv(ok: logika): Hasil<kosong, kosong> {
+    jika ok { kembalikan Hasil::Ok() }
+    kembalikan Hasil::Galat()
+}
+
+tugas utama(): i32 {
+    buat buf: [u8; ukuran(Header)] = [0u8; ukuran(Header)]
+    buat buf2: [u8; UKURAN_2X] = [0u8; UKURAN_2X]
+    buat o: Opsi<kosong> = buat_opsi_void(benar)
+    buat r1: Hasil<u32, kosong> = buat_hasil_tv(benar)
+    buat r2: Hasil<u32, kosong> = buat_hasil_tv(salah)
+    buat r3: Hasil<kosong, kosong> = buat_hasil_vv(benar)
+    buat p: PesanBit = PesanBit::Paket { bendera: 3u32, jenis: 7u32, nilai: 10u16 }
+    buat m: ModeSejajar = ModeSejajar::Aktif
+    buat m_val: i32 = m sebagai i32
+
+    buat skor: u32 = 0u32
+    cocokkan o {
+        pola Opsi::Ada => { skor += 1u32 }
+        pola Opsi::Kosong => {}
+    }
+    cocokkan r1 {
+        pola Hasil::Ok(v) => { skor += v }
+        pola Hasil::Galat => {}
+    }
+    cocokkan r2 {
+        pola Hasil::Ok(_) => {}
+        pola Hasil::Galat => { skor += 2u32 }
+    }
+    cocokkan r3 {
+        pola Hasil::Ok => { skor += 3u32 }
+        pola Hasil::Galat => {}
+    }
+    cocokkan p {
+        pola PesanBit::Kosong => {}
+        pola PesanBit::Paket { bendera, jenis, nilai } => {
+            skor += bendera + jenis + (nilai sebagai u32)
+        }
+    }
+    cocokkan m {
+        pola ModeSejajar::Mati => {}
+        pola ModeSejajar::Aktif => { skor += (m_val sebagai u32) }
+    }
+    // skor = 1 + 42 + 2 + 3 + (3 + 7 + 10) + 5 = 73; buf.panjang = 16; buf2.panjang = 32
+    jika skor == 73u32 && buf.panjang == 16usize && buf2.panjang == 32usize {
+        kembalikan 0
+    }
+    kembalikan 1
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / ("abi_all.exe" if os.name == "nt" else "abi_all")
+            res = compile_inti_source(
+                code, "abi_all.mhd", exe,
+                fmt="eksekusi", target="host", safety_mode="aman", host_test=True,
+            )
+            self.assertTrue(res.ok, f"Kompilasi ABI gagal: {res.diagnostics} {res.compiler_stderr}")
+            self.assertEqual(res.compiler_stderr, "", f"Peringatan compiler: {res.compiler_stderr}")
+            run = subprocess.run([str(exe)], capture_output=True, timeout=15)
+            self.assertEqual(run.returncode, 0, f"Eksekusi ABI gagal: rc={run.returncode}")
+
+    def test_update_single_eval_aman_mode(self):
+        code = """\
+statis PANGGIL_IDX: u32 = 0u32
+statis PANGGIL_PTR: u32 = 0u32
+statis DATA: [u32; 4] = [10u32, 20u32, 30u32, 40u32]
+
+tugas next_idx(): usize {
+    PANGGIL_IDX += 1u32
+    kembalikan 1usize
+}
+
+tugas get_ptr(): *u32 {
+    PANGGIL_PTR += 1u32
+    kembalikan &DATA[2]
+}
+
+tugas utama(): i32 {
+    buat lama: u32 = DATA[next_idx()]++
+    buat baru: u32 = 0u32
+    bahaya {
+        baru = ++(*get_ptr())
+    }
+    jika lama == 20u32 && DATA[1] == 21u32 && baru == 31u32 && DATA[2] == 31u32 && PANGGIL_IDX == 1u32 && PANGGIL_PTR == 1u32 {
+        kembalikan 0
+    }
+    kembalikan 1
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / ("update_once.exe" if os.name == "nt" else "update_once")
+            res = compile_inti_source(
+                code, "update_once.mhd", exe,
+                fmt="eksekusi", target="host", safety_mode="aman", host_test=True,
+            )
+            self.assertTrue(res.ok, f"Kompilasi update gagal: {res.diagnostics} {res.compiler_stderr}")
+            self.assertEqual(res.compiler_stderr, "", f"Peringatan compiler: {res.compiler_stderr}")
+            run = subprocess.run([str(exe)], capture_output=True, timeout=15)
+            self.assertEqual(run.returncode, 0, f"Update dievaluasi >1 kali! rc={run.returncode}")
+
+    def test_constinit_no_ctors_interrupt_and_non_x86_target_guard(self):
+        code = """\
+struktur BingkaiInt {
+    rip: u64,
+    cs: u64,
+    rflags: u64,
+    rsp: u64,
+    ss: u64,
+}
+
+statis PENGHITUNG: u64 = 0u64
+statis PTR_PENGHITUNG: *u64 = &PENGHITUNG
+
+@interupsi
+ekspor tugas isr_waktu(bingkai: *BingkaiInt): kosong {
+    atomik_tambah(PTR_PENGHITUNG, 1u64, santai)
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            obj = tdir / "isr_constinit.o"
+            res = compile_inti_source(
+                code, "isr_constinit.mhd", obj,
+                fmt="objek", target="x86_64-bebas", safety_mode="aman",
+            )
+            self.assertTrue(res.ok, f"Kompilasi @interupsi/constinit gagal: {res.diagnostics} {res.compiler_stderr}")
+            self.assertIn("constinit", res.cpp_source)
+            self.assertIn("__attribute__((interrupt))", res.cpp_source)
+            pur = verify_object_purity(obj)
+            self.assertEqual(pur.ctor_sections, [], f"Ditemukan seksi konstruktor global: {pur.ctor_sections}")
+            self.assertTrue(pur.is_pure, f"Objek tidak murni: {pur}")
+            self.assertRegex(pur.disassembly, r"\biretq\b")
+
+            # Verify verify_object_purity flags C++ dynamic constructors (.ctors / .text.startup)
+            bad_cpp = tdir / "has_ctor.cpp"
+            bad_obj = tdir / "has_ctor.o"
+            bad_cpp.write_text(
+                "extern \"C\" int dyn() noexcept { return 7; }\n"
+                "static int G = dyn();\n"
+                "extern \"C\" int get_g() noexcept { return G; }\n",
+                encoding="utf-8",
+            )
+            subprocess.run(
+                ["g++", "-std=c++23", "-ffreestanding", "-fno-exceptions", "-fno-rtti",
+                 "-mno-red-zone", "-mgeneral-regs-only", "-O2", "-c", str(bad_cpp), "-o", str(bad_obj)],
+                check=True, capture_output=True, text=True,
+            )
+            bad_pur = verify_object_purity(bad_obj)
+            self.assertFalse(bad_pur.is_pure, "Objek dengan .ctors/.text.startup seharusnya ditolak!")
+            self.assertTrue(len(bad_pur.ctor_sections) > 0, f"Seharusnya mendeteksi ctor section: {bad_pur.sections}")
+
+            # Non-x86-64 target: --format objek ditolak jelas, --format cpp berhasil
+            arm_obj = tdir / "arm.o"
+            res_arm_obj = compile_inti_source(
+                "ekspor tugas f(): u64 { kembalikan 1u64 }\n",
+                "arm.mhd", arm_obj, fmt="objek", target="aarch64-bebas",
+            )
+            self.assertFalse(res_arm_obj.ok)
+            self.assertIn("aarch64-bebas", res_arm_obj.compiler_stderr)
+
+            arm_cpp = tdir / "arm.cpp"
+            res_arm_cpp = compile_inti_source(
+                "ekspor tugas f(): u64 { kembalikan 1u64 }\n",
+                "arm.mhd", arm_cpp, fmt="cpp", target="aarch64-bebas",
+            )
+            self.assertTrue(res_arm_cpp.ok, f"Emisi cpp aarch64 gagal: {res_arm_cpp.diagnostics}")
 
 
 if __name__ == "__main__":

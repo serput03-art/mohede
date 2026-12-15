@@ -161,8 +161,8 @@ SYSTEMS_INTRINSICS = {
                       "Menambahkan `delta` secara atomik dan mengembalikan nilai lama (ideal untuk ticket spinlock)."),
     "atomik_kurang": ("atomik_kurang(ptr, delta, urutan)", "Fetch-and-sub atomik",
                       "Mengurangi `delta` secara atomik dan mengembalikan nilai lama."),
-    "atomik_banding_tukar": ("atomik_banding_tukar(ptr, harap, baru, urutan)", "Compare-and-swap (CAS) atomik",
-                             "Membandingkan `*ptr` dengan `harap` dan menukarnya dengan `baru` secara atomik; mengembalikan `logika`."),
+    "atomik_banding_tukar": ("atomik_banding_tukar(ptr, &harap, baru, urutan_sukses, urutan_gagal)", "Compare-and-swap (CAS) atomik",
+                             "Membandingkan `*ptr` dengan `*harap` dan menukarnya dengan `baru` secara atomik (memperbarui `*harap` bila gagal); mengembalikan `logika`."),
     "pagar_memori": ("pagar_memori(urutan)", "Memory fence / barrier CPU",
                      "Memasang pagar pengurutan memori (`santai`, `ambil`, `lepas`, `ambil_lepas`, `urut`)."),
     "salin_memori": ("salin_memori(tujuan, sumber, jumlah)", "Salin byte freestanding (`memcpy`)",
@@ -183,8 +183,8 @@ SYSTEMS_INTRINSICS = {
                        "Menulis `u16` ke port I/O perangkat keras x86/x86-64."),
     "cpu_henti": ("cpu_henti()", "Hentikan CPU hingga interupsi berikutnya (`hlt`, wajib `bahaya`)",
                   "Menjalankan instruksi `hlt` (x86-64) atau `wfi` (ARM64)."),
-    "cpu_jeda": ("cpu_jeda()", "Petunjuk spin-wait CPU (`pause`, wajib `bahaya`)",
-                 "Menjalankan instruksi `pause` untuk efisiensi daya dan pipeline pada spinlock."),
+    "cpu_jeda": ("cpu_jeda()", "Petunjuk spin-wait CPU (`pause`, aman tanpa `bahaya`)",
+                 "Menjalankan instruksi `pause` untuk efisiensi daya dan pipeline pada spinlock (aman dipanggil tanpa `bahaya`)."),
     "interupsi_mati": ("interupsi_mati()", "Nonaktifkan interupsi maskable (`cli`, wajib `bahaya`)",
                        "Mematikan interupsi CPU saat seksi kritis kernel."),
     "interupsi_hidup": ("interupsi_hidup()", "Aktifkan interupsi maskable (`sti`, wajib `bahaya`)",
@@ -206,7 +206,7 @@ def _uses_profil_inti(program):
         ast.MoveExpr, ast.StructInitExpr, ast.EnumVariantExpr,
         ast.ArrayRepeatExpr, ast.SliceExpr, ast.Attribute,
         ast.TypePointer, ast.TypeArray, ast.TypeSlice,
-        ast.TypeOptional, ast.TypeFn,
+        ast.TypeFn,
     )
 
     def visit(node):

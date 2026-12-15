@@ -1265,10 +1265,16 @@ const BUILTINS = {
     doc: "Mengurangi `delta` secara atomik dan mengembalikan nilai lama."
   },
   atomik_banding_tukar: {
-    sig: "atomik_banding_tukar(ptr, harap, baru, urutan)",
-    params: ["ptr: Pointer *T", "harap: Nilai yang diharapkan", "baru: Nilai pengganti", "urutan: Pengurutan memori"],
+    sig: "atomik_banding_tukar(ptr, &harap, baru, urutan_sukses, urutan_gagal)",
+    params: [
+      "ptr: Pointer *T",
+      "harap: Pointer *T nilai yang diharapkan (diperbarui jika gagal)",
+      "baru: Nilai pengganti T",
+      "urutan_sukses: Pengurutan memori saat sukses",
+      "urutan_gagal: Pengurutan memori saat gagal"
+    ],
     detail: "Compare-and-swap (CAS) atomik (v3.0.0)",
-    doc: "Menukar `*ptr` dengan `baru` bila nilainya sama dengan `harap`; mengembalikan `logika`."
+    doc: "Membandingkan `*ptr` dengan `*harap` dan menukarnya dengan `baru` secara atomik (memperbarui `*harap` bila gagal); mengembalikan `logika`."
   },
   pagar_memori: {
     sig: "pagar_memori(urutan)",
@@ -1333,8 +1339,8 @@ const BUILTINS = {
   cpu_jeda: {
     sig: "cpu_jeda()",
     params: [],
-    detail: "Petunjuk spin-wait CPU (`pause`, wajib `bahaya`, v3.0.0)",
-    doc: "Menjalankan instruksi `pause` di dalam loop spinlock untuk menghemat daya & pipeline."
+    detail: "Petunjuk spin-wait CPU (`pause`, aman tanpa `bahaya`, v3.0.0)",
+    doc: "Menjalankan instruksi `pause` di dalam loop spinlock untuk menghemat daya & pipeline (aman dipanggil tanpa `bahaya`)."
   },
   interupsi_mati: {
     sig: "interupsi_mati()",
@@ -2449,13 +2455,13 @@ function extractDocumentSymbols(text) {
 
     // Variabel / Konstanta / Statis / Reaktif / Kekal
     const varMatch = trimmed.match(
-      /^(?:statis\s+)?(buat|tetap|reaktif|kekal|let|var|variabel|const|konstanta)\s+([A-Za-z_][\w$]*)(?:\s*:\s*([A-Za-z_][\w$]*))?/
+      /^(statis(?:\s+tetap)?|buat|tetap|reaktif|kekal|let|var|variabel|const|konstanta)\s+([A-Za-z_][\w$]*)(?:\s*:\s*([A-Za-z_][\w$]*))?/
     );
     if (varMatch) {
       const kw = varMatch[1];
       const name = varMatch[2];
       const tAnn = varMatch[3];
-      const isConst = kw === "tetap" || kw === "const" || kw === "konstanta";
+      const isConst = kw === "tetap" || kw === "statis tetap" || kw === "const" || kw === "konstanta" || /^statis\s+tetap$/.test(kw);
       const entry = {
         name,
         kind: isConst ? "Constant" : "Variable",

@@ -782,17 +782,17 @@
     ],
     "description": "Tugas Gaya Kertas tanpa tanda kurung kurawal, dijalankan dengan `jalankan` (v2.2.0)"
   },
-  "Struktur Sistem (@tataletak(c) / @padat)": {
+  "Struktur Sistem (@padat / @tataletak(c))": {
     "prefix": ["struktur", "struct", "padat"],
     "body": [
-      "@${1|tataletak(c),padat,sejajar(4096)|}",
+      "@${1|padat,tataletak(c),sejajar(4096)|}",
       "struktur ${2:EntriPerangkat} {",
       "\t${3:alamat}: ${4:u64},",
       "\t${5:bendera}: ${6:u32},",
       "}",
       "pastikan_kompilasi(ukuran(${2:EntriPerangkat}) == ${7:12}, \"Ukuran ${2:EntriPerangkat} tidak sesuai ABI\")$0"
     ],
-    "description": "Deklarasi struktur deterministik C-ABI / packed untuk `profil inti` (v3.0.0)"
+    "description": "Deklarasi struktur deterministik packed / C-ABI untuk `profil inti` (v3.0.0)"
   },
   "Enum Bertag Sistem (enum)": {
     "prefix": ["enum", "enuminti"],

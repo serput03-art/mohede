@@ -49,6 +49,7 @@ from .ir import (
     expr_to_type_expr,
     format_ir,
     format_stack_report,
+    infer_const_int_type,
     int_bit_width,
     normalize_primitive_name,
 )
@@ -144,6 +145,7 @@ class PurityReport:
     sse_instructions: List[str] = field(default_factory=list)
     exception_rtti_symbols: List[str] = field(default_factory=list)
     red_zone_violations: List[str] = field(default_factory=list)
+    ctor_sections: List[str] = field(default_factory=list)
     sections: List[str] = field(default_factory=list)
     disassembly: str = ""
     is_pure: bool = False
@@ -229,6 +231,10 @@ def _is_hasil(t: Optional[ast.TypeExpr]) -> bool:
     return isinstance(t, ast.TypeNamed) and t.name == "Hasil" and len(t.type_args) == 2
 
 
+def _is_aligned_unit_enum(en: Optional[IREnum]) -> bool:
+    return en is not None and (not en.is_tagged_union) and en.align > 4
+
+
 def _has_control_flow_escape(node: Any, in_loop: bool = False) -> bool:
     """Deteksi apakah blok/ekspresi mengandung kembalikan / hentikan / lanjutkan keluar."""
     if node is None:
@@ -241,18 +247,89 @@ def _has_control_flow_escape(node: Any, in_loop: bool = False) -> bool:
         return any(_has_control_flow_escape(s, in_loop) for s in node.statements)
     if isinstance(node, ast.IfStmt):
         return (
-            _has_control_flow_escape(node.then_block, in_loop)
+            _has_control_flow_escape(node.condition, in_loop)
+            or _has_control_flow_escape(node.then_block, in_loop)
             or _has_control_flow_escape(node.else_branch, in_loop)
         )
-    if isinstance(node, (ast.WhileStmt, ast.ForStmt, ast.ForRangeStmt, ast.RepeatStmt)):
-        return _has_control_flow_escape(node.body, in_loop=True)
+    if isinstance(node, ast.WhileStmt):
+        return (
+            _has_control_flow_escape(node.condition, in_loop)
+            or _has_control_flow_escape(node.body, in_loop=True)
+        )
+    if isinstance(node, ast.ForStmt):
+        return (
+            _has_control_flow_escape(node.init, in_loop)
+            or _has_control_flow_escape(node.condition, in_loop=True)
+            or _has_control_flow_escape(node.step, in_loop=True)
+            or _has_control_flow_escape(node.body, in_loop=True)
+        )
+    if isinstance(node, ast.ForRangeStmt):
+        return (
+            _has_control_flow_escape(node.start, in_loop)
+            or _has_control_flow_escape(node.end, in_loop)
+            or _has_control_flow_escape(node.step, in_loop)
+            or _has_control_flow_escape(node.body, in_loop=True)
+        )
+    if isinstance(node, ast.RepeatStmt):
+        return (
+            _has_control_flow_escape(node.count, in_loop)
+            or _has_control_flow_escape(node.body, in_loop=True)
+        )
     if isinstance(node, ast.UnsafeBlock):
         return _has_control_flow_escape(node.body, in_loop)
+    if isinstance(node, ast.DeferStmt):
+        return _has_control_flow_escape(node.body, in_loop=False)
     if isinstance(node, ast.ExprStmt):
         return _has_control_flow_escape(node.expr, in_loop)
     if isinstance(node, ast.MatchExpr):
-        return any(_has_control_flow_escape(a.body, in_loop) for a in node.arms)
+        return (
+            _has_control_flow_escape(node.subject, in_loop)
+            or any(
+                _has_control_flow_escape(a.guard, in_loop) or _has_control_flow_escape(a.body, in_loop)
+                for a in node.arms
+            )
+        )
     if isinstance(node, ast.LetDecl):
+        return _has_control_flow_escape(node.value, in_loop)
+    if isinstance(node, ast.Binary):
+        return _has_control_flow_escape(node.left, in_loop) or _has_control_flow_escape(node.right, in_loop)
+    if isinstance(node, (ast.Unary, ast.AddrOfExpr, ast.DerefExpr, ast.MoveExpr)):
+        return _has_control_flow_escape(node.operand, in_loop)
+    if isinstance(node, ast.Ternary):
+        return (
+            _has_control_flow_escape(node.condition, in_loop)
+            or _has_control_flow_escape(node.then_expr, in_loop)
+            or _has_control_flow_escape(node.else_expr, in_loop)
+        )
+    if isinstance(node, ast.AssignExpr):
+        return _has_control_flow_escape(node.target, in_loop) or _has_control_flow_escape(node.value, in_loop)
+    if isinstance(node, ast.UpdateExpr):
+        return _has_control_flow_escape(node.target, in_loop)
+    if isinstance(node, ast.CastExpr):
+        return _has_control_flow_escape(node.expr, in_loop)
+    if isinstance(node, ast.Call):
+        return _has_control_flow_escape(node.callee, in_loop) or any(
+            _has_control_flow_escape(a, in_loop) for a in node.args
+        )
+    if isinstance(node, ast.Dot):
+        return _has_control_flow_escape(node.obj, in_loop)
+    if isinstance(node, ast.Index):
+        return _has_control_flow_escape(node.obj, in_loop) or _has_control_flow_escape(node.index, in_loop)
+    if isinstance(node, ast.SliceExpr):
+        return (
+            _has_control_flow_escape(node.target, in_loop)
+            or _has_control_flow_escape(node.start, in_loop)
+            or _has_control_flow_escape(node.end, in_loop)
+        )
+    if isinstance(node, ast.StructInitExpr):
+        return any(_has_control_flow_escape(fe, in_loop) for _, fe in node.fields)
+    if isinstance(node, ast.EnumVariantExpr):
+        return any(_has_control_flow_escape(a, in_loop) for a in node.args) or any(
+            _has_control_flow_escape(fe, in_loop) for _, fe in node.named_args
+        )
+    if isinstance(node, ast.ListLiteral):
+        return any(_has_control_flow_escape(el, in_loop) for el in node.elements)
+    if isinstance(node, ast.ArrayRepeatExpr):
         return _has_control_flow_escape(node.value, in_loop)
     return False
 
@@ -419,6 +496,18 @@ struct MhdOpsi {
     }
 };
 
+template<>
+struct MhdOpsi<void> {
+    bool ada;
+
+    static constexpr MhdOpsi<void> buat_ada() noexcept {
+        return MhdOpsi<void>{ true };
+    }
+    static constexpr MhdOpsi<void> buat_kosong() noexcept {
+        return MhdOpsi<void>{ false };
+    }
+};
+
 // --- Hasil<T, E> (zero-allocation, C-ABI compatible) ---
 template<typename T, typename E>
 struct MhdHasil {
@@ -460,6 +549,39 @@ struct MhdHasil<void, E> {
         r.ok = false;
         r.galat = e;
         return r;
+    }
+};
+
+template<typename T>
+struct MhdHasil<T, void> {
+    bool ok;
+    union {
+        T nilai;
+        uint8_t _kosong;
+    };
+
+    static constexpr MhdHasil<T, void> buat_ok(T v) noexcept {
+        MhdHasil<T, void> r{};
+        r.ok = true;
+        r.nilai = v;
+        return r;
+    }
+    static constexpr MhdHasil<T, void> buat_galat() noexcept {
+        MhdHasil<T, void> r{};
+        r.ok = false;
+        return r;
+    }
+};
+
+template<>
+struct MhdHasil<void, void> {
+    bool ok;
+
+    static constexpr MhdHasil<void, void> buat_ok() noexcept {
+        return MhdHasil<void, void>{ true };
+    }
+    static constexpr MhdHasil<void, void> buat_galat() noexcept {
+        return MhdHasil<void, void>{ false };
     }
 };
 
@@ -746,20 +868,43 @@ class FreestandingEmitter:
         self.host_test = host_test
         self.export_utama = export_utama
         self._tmp_id = 0
-        self._const_env: Dict[str, Any] = {
-            "arsitektur": ir_mod.target_arch,
-            "ukuran_pointer": 4 if ir_mod.target_arch in ("x86", "i386", "i686", "arm", "armv7", "riscv32", "wasm32") else 8,
-        }
-        self._layout = LayoutEngine(target_arch=ir_mod.target_arch, const_env=self._const_env)
-        # Re-populate static scalar const values for array lengths / const expr evaluation
-        for st in ir_mod.statics:
-            if st.is_const and st.value is not None:
+        if ir_mod.layout_engine is not None:
+            self._layout = ir_mod.layout_engine
+            self._const_env = dict(self._layout.const_env)
+        else:
+            self._const_env = {
+                "arsitektur": ir_mod.target_arch,
+                "ukuran_pointer": 4 if ir_mod.target_arch in ("x86", "i386", "i686", "arm", "armv7", "riscv32", "wasm32") else 8,
+            }
+            self._layout = LayoutEngine(target_arch=ir_mod.target_arch, const_env=self._const_env)
+            for sname, st_ir in ir_mod.structs.items():
+                self._layout._struct_cache[sname] = st_ir
+                self._layout._struct_decls[sname] = ast.StructDecl(sname, [], [], st_ir.attrs, st_ir.line, st_ir.col)
+            for uname, un_ir in ir_mod.unions.items():
+                self._layout._union_cache[uname] = un_ir
+                self._layout._union_decls[uname] = ast.UnionDecl(uname, [], un_ir.attrs, un_ir.line, un_ir.col)
+            for ename, en_ir in ir_mod.enums.items():
+                self._layout._enum_cache[ename] = en_ir
+                self._layout._enum_decls[ename] = ast.EnumDecl(ename, [], [], en_ir.attrs, en_ir.line, en_ir.col)
+        # Pastikan seluruh konstanta `statis tetap` (termasuk forward reference) terisi di const_env
+        pending_consts = [st for st in ir_mod.statics if st.is_const and st.value is not None]
+        for st in pending_consts:
+            if isinstance(st.type_expr, ast.TypePrimitive) and normalize_primitive_name(st.type_expr.name) in INT_TYPES:
+                self._layout.set_const_type(st.name, st.type_expr.name)
+        for _ in range(max(len(pending_consts), 1)):
+            progressed = False
+            for st in pending_consts:
+                if st.name in self._const_env:
+                    continue
                 try:
                     val = eval_const_expr(st.value, self._layout, self._const_env)
                     self._const_env[st.name] = val
                     self._layout.set_const(st.name, val)
+                    progressed = True
                 except ConstEvalError:
                     pass
+            if not progressed:
+                break
         self._hoisted_strings: List[str] = []
         self._fn_map: Dict[str, IRFunction] = {f.name: f for f in ir_mod.functions}
         self._extern_names: Set[str] = {e.name for e in ir_mod.externs}
@@ -855,6 +1000,92 @@ class FreestandingEmitter:
             visit(name, set())
         return result
 
+    def _ordered_statics(self) -> List[IRStatic]:
+        """Urutkan `statis` secara topologis agar referensi maju `statis tetap` / `&STATIS` valid di C++."""
+        by_name: Dict[str, IRStatic] = {s.name: s for s in self.ir.statics}
+        order_idx: Dict[str, int] = {s.name: i for i, s in enumerate(self.ir.statics)}
+        deps: Dict[str, Set[str]] = {s.name: set() for s in self.ir.statics}
+
+        def walk_refs(node: Any, out: Set[str]) -> None:
+            if node is None:
+                return
+            if isinstance(node, ast.Var):
+                if node.name in by_name:
+                    out.add(node.name)
+                return
+            if isinstance(node, ast.TypeArray):
+                walk_refs(node.elem, out)
+                walk_refs(node.length, out)
+                return
+            if isinstance(node, (ast.TypePointer, ast.TypeSlice, ast.TypeOptional)):
+                walk_refs(getattr(node, "inner", getattr(node, "elem", None)), out)
+                return
+            if isinstance(node, ast.TypeNamed):
+                for a in node.type_args:
+                    walk_refs(a, out)
+                return
+            if isinstance(node, ast.Binary):
+                walk_refs(node.left, out)
+                walk_refs(node.right, out)
+            elif isinstance(node, (ast.Unary, ast.AddrOfExpr, ast.DerefExpr, ast.MoveExpr)):
+                walk_refs(node.operand, out)
+            elif isinstance(node, ast.Ternary):
+                walk_refs(node.condition, out)
+                walk_refs(node.then_expr, out)
+                walk_refs(node.else_expr, out)
+            elif isinstance(node, ast.CastExpr):
+                walk_refs(node.expr, out)
+                walk_refs(node.target_type, out)
+            elif isinstance(node, ast.Call):
+                walk_refs(node.callee, out)
+                for a in node.args:
+                    walk_refs(a, out)
+            elif isinstance(node, ast.Dot):
+                walk_refs(node.obj, out)
+            elif isinstance(node, ast.Index):
+                walk_refs(node.obj, out)
+                walk_refs(node.index, out)
+            elif isinstance(node, ast.SliceExpr):
+                walk_refs(node.target, out)
+                walk_refs(node.start, out)
+                walk_refs(node.end, out)
+            elif isinstance(node, ast.StructInitExpr):
+                for _, fe in node.fields:
+                    walk_refs(fe, out)
+            elif isinstance(node, ast.EnumVariantExpr):
+                for a in node.args:
+                    walk_refs(a, out)
+                for _, fe in node.named_args:
+                    walk_refs(fe, out)
+            elif isinstance(node, ast.ListLiteral):
+                for el in node.elements:
+                    walk_refs(el, out)
+            elif isinstance(node, ast.ArrayRepeatExpr):
+                walk_refs(node.value, out)
+                walk_refs(node.count, out)
+
+        for st in self.ir.statics:
+            walk_refs(st.type_expr, deps[st.name])
+            walk_refs(st.value, deps[st.name])
+            deps[st.name].discard(st.name)
+
+        emitted: Set[str] = set()
+        result: List[IRStatic] = []
+
+        def visit_st(n: str, stack: Set[str]) -> None:
+            if n in emitted or n in stack:
+                return
+            stack.add(n)
+            for d in sorted(deps.get(n, set()), key=lambda x: order_idx.get(x, 0)):
+                visit_st(d, stack)
+            stack.discard(n)
+            emitted.add(n)
+            result.append(by_name[n])
+
+        for st in self.ir.statics:
+            visit_st(st.name, set())
+        return result
+
     # ------------------------------------------------------------ Emisi Modul Lengkap
     def emit(self) -> str:
         aman_default = "1" if self.safety_mode == "aman" else "0"
@@ -873,7 +1104,7 @@ class FreestandingEmitter:
                     out.append(f"union {cname};")
                 elif kind == "enum":
                     en = self.ir.enums[name]
-                    if en.is_tagged_union:
+                    if en.is_tagged_union or _is_aligned_unit_enum(en):
                         out.append(f"struct {cname};")
                     else:
                         out.append(f"enum class {cname} : int32_t;")
@@ -909,11 +1140,11 @@ class FreestandingEmitter:
         out.append(self._emit_panic_impl())
         out.append("")
 
-        # 6. Variabel & konstanta statis
+        # 6. Variabel & konstanta statis (terurut topologis untuk referensi maju)
         statics_block: List[str] = []
         if self.ir.statics:
             statics_block.append("// --- Data Statis ---")
-            for st in self.ir.statics:
+            for st in self._ordered_statics():
                 statics_block.append(self._emit_static(st))
             statics_block.append("")
 
@@ -993,6 +1224,21 @@ class FreestandingEmitter:
     def _emit_enum(self, en: IREnum) -> str:
         cname = _ident(en.name)
         if not en.is_tagged_union:
+            if _is_aligned_unit_enum(en):
+                lines = [f"struct alignas({en.align}) {cname} {{"]
+                lines.append("    int32_t _tag;")
+                lines.append(f"    constexpr bool operator==(const {cname}&) const noexcept = default;")
+                lines.append(f"    constexpr bool operator!=(const {cname}&) const noexcept = default;")
+                for v in en.variants:
+                    lines.append(
+                        f"    static constexpr {cname} buat_{v.name}() noexcept {{ return {cname}{{ {v.tag} }}; }}"
+                    )
+                lines.append("};")
+                lines.append(
+                    f'static_assert(sizeof({cname}) == {en.size} && alignof({cname}) == {en.align}, '
+                    f'"tata letak enum {en.name} tidak sesuai IR");'
+                )
+                return "\n".join(lines)
             lines = [f"enum class {cname} : int32_t {{"]
             for v in en.variants:
                 lines.append(f"    {_ident(v.name)} = {v.tag},")
@@ -1025,10 +1271,13 @@ class FreestandingEmitter:
                 )
                 lines.append(f"        struct {{ {fields_s} }} {vmem};")
             elif v.payload_kind == "struct":
-                fields_s = " ".join(
-                    f"{self._cpp_type(sf.type_expr)} {_ident(sf.name)};"
-                    for sf in v.struct_fields
-                )
+                sf_parts = []
+                for sf in v.struct_fields:
+                    if sf.bit_width is not None:
+                        sf_parts.append(f"{self._cpp_type(sf.type_expr)} {_ident(sf.name)} : {sf.bit_width};")
+                    else:
+                        sf_parts.append(f"{self._cpp_type(sf.type_expr)} {_ident(sf.name)};")
+                fields_s = " ".join(sf_parts)
                 lines.append(f"        struct {{ {fields_s} }} {vmem};")
         lines.append("    } payload;")
 
@@ -1054,7 +1303,12 @@ class FreestandingEmitter:
                     f"{self._cpp_type(sf.type_expr)} _f_{_ident(sf.name)}"
                     for sf in v.struct_fields
                 )
-                inits_s = ", ".join(f"_f_{_ident(sf.name)}" for sf in v.struct_fields)
+                inits_s = ", ".join(
+                    f"static_cast<{self._cpp_type(sf.type_expr)}>(_f_{_ident(sf.name)})"
+                    if sf.bit_width is not None
+                    else f"_f_{_ident(sf.name)}"
+                    for sf in v.struct_fields
+                )
                 lines.append(
                     f"    static constexpr {cname} buat_{v.name}({params_s}) noexcept {{ "
                     f"{cname} r{{}}; r.tag = {v.tag}; r.payload.{vmem} = {{ {inits_s} }}; return r; }}"
@@ -1100,14 +1354,9 @@ class FreestandingEmitter:
     def _emit_static(self, st: IRStatic) -> str:
         t_s = self._cpp_type(st.type_expr)
         cname = _ident(st.name, preserve=st.is_export)
-        attrs: List[str] = []
-        if st.section:
-            attrs.append(f'__attribute__((section("{_c_escape(st.section)}"), used))')
-        if st.explicit_align is not None:
-            attrs.append(f"alignas({st.explicit_align})")
-        attr_s = (" ".join(attrs) + " ") if attrs else ""
+        align_s = f"alignas({st.explicit_align}) " if st.explicit_align is not None else ""
+        sec_s = f'__attribute__((section("{_c_escape(st.section)}"), used)) ' if st.section else ""
 
-        init_s = ""
         if st.value is not None:
             val_cpp = self._emit_expr(st.value, static_ctx=True, expected=st.type_expr)
             init_s = f" = {val_cpp}"
@@ -1115,13 +1364,15 @@ class FreestandingEmitter:
             init_s = " = {}"
 
         if st.is_const:
-            if st.is_export or st.section:
-                linkage = 'extern "C"' if st.is_export else "static"
-                return f"{linkage} {attr_s}const {t_s} {cname}{init_s};"
-            return f"static {attr_s}constexpr {t_s} {cname}{init_s};"
+            if st.is_export:
+                return f'extern "C" {align_s}{sec_s}constinit const {t_s} {cname}{init_s};'
+            if st.section:
+                return f"{align_s}static {sec_s}constinit const {t_s} {cname}{init_s};"
+            return f"{align_s}static constexpr {t_s} {cname}{init_s};"
 
-        linkage = 'extern "C"' if st.is_export else "static"
-        return f"{linkage} {attr_s}{t_s} {cname}{init_s};"
+        if st.is_export:
+            return f'extern "C" {align_s}{sec_s}constinit {t_s} {cname}{init_s};'
+        return f"{align_s}static {sec_s}constinit {t_s} {cname}{init_s};"
 
     # ------------------------------------------------------------ Panic Implementation
     def _emit_panic_impl(self) -> str:
@@ -1194,7 +1445,7 @@ class FreestandingEmitter:
             gnu_attrs.append(f'section("{_c_escape(fn.section)}")')
         if fn.is_naked:
             gnu_attrs.append("naked")
-        if fn.is_interrupt and len(fn.params) in (1, 2) and isinstance(fn.params[0][1], ast.TypePointer):
+        if fn.is_interrupt:
             gnu_attrs.append("interrupt")
         if fn.calling_conv:
             if fn.calling_conv == "sysv":
@@ -1516,7 +1767,8 @@ class FreestandingEmitter:
                     return f"(!{subj_var}.ada)", []
                 binds = []
                 if pat.bindings and pat.bindings[0] != "_":
-                    binds.append(f"[[maybe_unused]] auto {_ident(pat.bindings[0])} = {subj_var}.nilai;")
+                    if _is_optional(subj_t) and not _is_void(_optional_inner(subj_t)):
+                        binds.append(f"[[maybe_unused]] auto {_ident(pat.bindings[0])} = {subj_var}.nilai;")
                 return f"({subj_var}.ada)", binds
             # Hasil<T, E>
             if pat.enum_name == "Hasil":
@@ -1528,13 +1780,19 @@ class FreestandingEmitter:
                     return f"({subj_var}.ok)", binds
                 binds = []
                 if pat.bindings and pat.bindings[0] != "_":
-                    binds.append(f"[[maybe_unused]] auto {_ident(pat.bindings[0])} = {subj_var}.galat;")
+                    if _is_hasil(subj_t) and not _is_void(subj_t.type_args[1]):
+                        binds.append(f"[[maybe_unused]] auto {_ident(pat.bindings[0])} = {subj_var}.galat;")
                 return f"(!{subj_var}.ok)", binds
             # User enum
             en = self.ir.enums.get(pat.enum_name or "")
             if en is not None:
                 cname = _ident(en.name)
                 if not en.is_tagged_union:
+                    if _is_aligned_unit_enum(en):
+                        var_ir = next((v for v in en.variants if v.name == pat.variant_name), None)
+                        if var_ir is not None:
+                            return f"({subj_var}._tag == {var_ir.tag})", []
+                        return "false", []
                     return f"({subj_var} == {cname}::{_ident(pat.variant_name or '')})", []
                 var_ir = next((v for v in en.variants if v.name == pat.variant_name), None)
                 if var_ir is not None:
@@ -1564,8 +1822,10 @@ class FreestandingEmitter:
             expr_cpp = self._emit_expr(arm.body, expected=res_t if mode != "void" else None)
             arm_t = self.ir.expr_types.get(id(arm.body))
             if mode == "return":
-                if _is_void(res_t) or _is_never(arm_t):
-                    return [f"{pad}{expr_cpp};", f"{pad}return;"] if _is_void(res_t) else [f"{pad}{expr_cpp};"]
+                if _is_never(arm_t):
+                    return [f"{pad}{expr_cpp};"]
+                if _is_void(res_t):
+                    return [f"{pad}{expr_cpp};", f"{pad}return;"]
                 return [f"{pad}return {expr_cpp};"]
             if mode == "assign":
                 if _is_never(arm_t):
@@ -1581,11 +1841,11 @@ class FreestandingEmitter:
                 arm_t = self.ir.expr_types.get(id(st.expr))
                 expr_cpp = self._emit_expr(st.expr, expected=res_t)
                 if mode == "return":
-                    if _is_void(res_t):
+                    if _is_never(arm_t):
+                        lines.append(f"{pad}{expr_cpp};")
+                    elif _is_void(res_t):
                         lines.append(f"{pad}{expr_cpp};")
                         lines.append(f"{pad}return;")
-                    elif _is_never(arm_t):
-                        lines.append(f"{pad}{expr_cpp};")
                     else:
                         lines.append(f"{pad}return {expr_cpp};")
                 else:
@@ -1595,6 +1855,9 @@ class FreestandingEmitter:
                         lines.append(f"{pad}{target} = {expr_cpp};")
             else:
                 lines.extend(self._emit_stmt(st, indent))
+        if mode == "return" and _is_void(res_t):
+            if not lines or lines[-1].strip() != "return;":
+                lines.append(f"{pad}return;")
         return lines
 
     def _emit_match_stmt(
@@ -1673,8 +1936,11 @@ class FreestandingEmitter:
                 lines.append(f"{pad2}}}")
 
         if mode == "return":
-            # Pastikan GCC tahu semua jalur kembali tertutup pada match exhaustive
-            lines.append(f"{pad2}__builtin_unreachable();")
+            if _is_void(res_t):
+                lines.append(f"{pad2}return;")
+            else:
+                # Pastikan GCC tahu semua jalur kembali tertutup pada match exhaustive
+                lines.append(f"{pad2}__builtin_unreachable();")
         lines.append(f"{pad}}}")
         return lines
 
@@ -1702,16 +1968,22 @@ class FreestandingEmitter:
                     return str(v.tag)
             return "0"
         if isinstance(expr, ast.Unary):
+            if expr.op == "~":
+                tname = infer_const_int_type(expr.operand, self._layout)
+                op_cpp = self._emit_const_expr(expr.operand)
+                if tname is not None and tname in _PRIM_CPP:
+                    t_cpp = _PRIM_CPP[tname]
+                    return f"static_cast<{t_cpp}>(~static_cast<{t_cpp}>({op_cpp}))"
+                return f"(~({op_cpp}))"
             return f"({expr.op}({self._emit_const_expr(expr.operand)}))"
         if isinstance(expr, ast.Binary):
             l = self._emit_const_expr(expr.left)
             r = self._emit_const_expr(expr.right)
-            if expr.op == "+%":
-                return f"mhd_wrap_add<uint64_t>(static_cast<uint64_t>({l}), static_cast<uint64_t>({r}))"
-            if expr.op == "-%":
-                return f"mhd_wrap_sub<uint64_t>(static_cast<uint64_t>({l}), static_cast<uint64_t>({r}))"
-            if expr.op == "*%":
-                return f"mhd_wrap_mul<uint64_t>(static_cast<uint64_t>({l}), static_cast<uint64_t>({r}))"
+            if expr.op in ("+%", "-%", "*%"):
+                tname = infer_const_int_type(expr, self._layout)
+                t_cpp = _PRIM_CPP[tname] if (tname is not None and tname in _PRIM_CPP) else "int64_t"
+                fn_map = {"+%": "mhd_wrap_add", "-%": "mhd_wrap_sub", "*%": "mhd_wrap_mul"}
+                return f"{fn_map[expr.op]}<{t_cpp}>(static_cast<{t_cpp}>({l}), static_cast<{t_cpp}>({r}))"
             return f"({l} {expr.op} {r})"
         if isinstance(expr, ast.Ternary):
             return f"(({self._emit_const_expr(expr.condition)}) ? ({self._emit_const_expr(expr.then_expr)}) : ({self._emit_const_expr(expr.else_expr)}))"
@@ -1920,6 +2192,11 @@ class FreestandingEmitter:
             return self._emit_call(node, expr_t, static_ctx)
 
         if isinstance(node, ast.MatchExpr):
+            if _has_control_flow_escape(node):
+                raise ValueError(
+                    "Internal compiler error: ekspresi 'cocokkan' bersarang mengandung "
+                    "lompatan alur kontrol (kembalikan/berhenti/lanjut) di dalam lambda IIFE"
+                )
             ret_cpp = self._cpp_type(expr_t) if expr_t is not None else "void"
             lines = [f"[&]() noexcept -> {ret_cpp} {{"]
             lines.extend(
@@ -1934,6 +2211,11 @@ class FreestandingEmitter:
             return "\n".join(lines)
 
         if isinstance(node, ast.UnsafeBlock):
+            if _has_control_flow_escape(node):
+                raise ValueError(
+                    "Internal compiler error: ekspresi 'bahaya' bersarang mengandung "
+                    "lompatan alur kontrol (kembalikan/berhenti/lanjut) di dalam lambda IIFE"
+                )
             lines = ["[&]() noexcept {"]
             lines.extend(self._emit_block_stmts(node.body, indent=1))
             lines.append("}()")
@@ -2009,7 +2291,10 @@ class FreestandingEmitter:
                 l = self._emit_expr(node.left, static_ctx=static_ctx)
                 r = self._emit_expr(node.right, static_ctx=static_ctx)
                 va, vb = self._fresh("_mhd_oa"), self._fresh("_mhd_ob")
-                eq = f"(({va}.ada == {vb}.ada) && (!{va}.ada || ({va}.nilai == {vb}.nilai)))"
+                if _is_void(_optional_inner(lt)):
+                    eq = f"({va}.ada == {vb}.ada)"
+                else:
+                    eq = f"(({va}.ada == {vb}.ada) && (!{va}.ada || ({va}.nilai == {vb}.nilai)))"
                 return f"[&]() noexcept {{ auto {va} = ({l}); auto {vb} = ({r}); return {eq if op == '==' else '!' + eq}; }}()"
             l = self._emit_expr(node.left, static_ctx=static_ctx)
             r = self._emit_expr(node.right, static_ctx=static_ctx)
@@ -2132,11 +2417,44 @@ class FreestandingEmitter:
         t_cpp = self._cpp_type(tgt_t) if tgt_t is not None else "int64_t"
         fn_name = "mhd_add" if node.op == "++" else "mhd_sub"
         ov = self._fresh("_mhd_u")
+        if isinstance(node.target, ast.Var):
+            if node.prefix:
+                return f"({tgt} = {fn_name}<{t_cpp}>(static_cast<{t_cpp}>({tgt}), static_cast<{t_cpp}>(1)))"
+            return (
+                f"[&]() noexcept -> {t_cpp} {{ {t_cpp} {ov} = {tgt}; "
+                f"{tgt} = {fn_name}<{t_cpp}>({ov}, static_cast<{t_cpp}>(1)); return {ov}; }}()"
+            )
+        if self._is_bitfield_target(node.target):
+            bv = self._fresh("_mhd_bf")
+            obj_t = self.ir.expr_types.get(id(node.target.obj))
+            obj_cpp = self._emit_expr(node.target.obj)
+            fname = _ident(node.target.name)
+            if isinstance(obj_t, ast.TypePointer):
+                acc = f"{bv}->{fname}"
+                bind = f"auto {bv} = ({obj_cpp});"
+            else:
+                acc = f"{bv}.{fname}"
+                bind = f"auto& {bv} = ({obj_cpp});"
+            if node.prefix:
+                return (
+                    f"[&]() noexcept -> {t_cpp} {{ {bind} "
+                    f"{acc} = {fn_name}<{t_cpp}>(static_cast<{t_cpp}>({acc}), static_cast<{t_cpp}>(1)); "
+                    f"return static_cast<{t_cpp}>({acc}); }}()"
+                )
+            return (
+                f"[&]() noexcept -> {t_cpp} {{ {bind} "
+                f"{t_cpp} {ov} = static_cast<{t_cpp}>({acc}); "
+                f"{acc} = {fn_name}<{t_cpp}>({ov}, static_cast<{t_cpp}>(1)); return {ov}; }}()"
+            )
+        lv = self._fresh("_mhd_lhs")
         if node.prefix:
-            return f"({tgt} = {fn_name}<{t_cpp}>(static_cast<{t_cpp}>({tgt}), static_cast<{t_cpp}>(1)))"
+            return (
+                f"[&]() noexcept -> {t_cpp} {{ auto& {lv} = ({tgt}); "
+                f"{lv} = {fn_name}<{t_cpp}>(static_cast<{t_cpp}>({lv}), static_cast<{t_cpp}>(1)); return {lv}; }}()"
+            )
         return (
-            f"[&]() noexcept {{ {t_cpp} {ov} = {tgt}; "
-            f"{tgt} = {fn_name}<{t_cpp}>({ov}, static_cast<{t_cpp}>(1)); return {ov}; }}()"
+            f"[&]() noexcept -> {t_cpp} {{ auto& {lv} = ({tgt}); {t_cpp} {ov} = {lv}; "
+            f"{lv} = {fn_name}<{t_cpp}>({ov}, static_cast<{t_cpp}>(1)); return {ov}; }}()"
         )
 
     def _emit_cast(self, node: ast.CastExpr, static_ctx: bool) -> str:
@@ -2158,6 +2476,11 @@ class FreestandingEmitter:
         # Pointer / FnPtr -> Pointer / FnPtr (termasuk ubah const/volatile)
         if isinstance(src_t, (ast.TypePointer, ast.TypeFn)) and isinstance(dst_t, (ast.TypePointer, ast.TypeFn)):
             return f"(({dst_cpp})({src_cpp}))"
+        # Aligned unit enum <-> Integer
+        if isinstance(src_t, ast.TypeNamed) and src_t.name in self.ir.enums and _is_aligned_unit_enum(self.ir.enums[src_t.name]):
+            return f"static_cast<{dst_cpp}>(({src_cpp})._tag)"
+        if isinstance(dst_t, ast.TypeNamed) and dst_t.name in self.ir.enums and _is_aligned_unit_enum(self.ir.enums[dst_t.name]):
+            return f"{dst_cpp}{{ static_cast<int32_t>({src_cpp}) }}"
         return f"static_cast<{dst_cpp}>({src_cpp})"
 
     def _emit_struct_init(self, node: ast.StructInitExpr, static_ctx: bool) -> str:
@@ -2192,12 +2515,15 @@ class FreestandingEmitter:
         self, node: ast.EnumVariantExpr, expr_t: Optional[ast.TypeExpr], static_ctx: bool
     ) -> str:
         if node.enum_name == "Opsi":
-            inner_cpp = self._cpp_type(_optional_inner(expr_t)) if _is_optional(expr_t) else "int64_t"
+            inner_t = _optional_inner(expr_t) if _is_optional(expr_t) else ast.TypePrimitive("i64")
+            inner_cpp = self._cpp_type(inner_t)
             if node.variant == "Kosong":
                 return f"MhdOpsi<{inner_cpp}>::buat_kosong()"
+            if _is_void(inner_t):
+                return "MhdOpsi<void>::buat_ada()"
             arg_cpp = self._emit_expr(
                 node.args[0], static_ctx=static_ctx,
-                expected=_optional_inner(expr_t) if _is_optional(expr_t) else None,
+                expected=inner_t if _is_optional(expr_t) else None,
             )
             return f"MhdOpsi<{inner_cpp}>::buat_ada({arg_cpp})"
 
@@ -2211,12 +2537,16 @@ class FreestandingEmitter:
                     return f"MhdHasil<void, {err_cpp}>::buat_ok()"
                 arg_cpp = self._emit_expr(node.args[0], static_ctx=static_ctx, expected=ok_t)
                 return f"MhdHasil<{ok_cpp}, {err_cpp}>::buat_ok({arg_cpp})"
+            if _is_void(err_t):
+                return f"MhdHasil<{ok_cpp}, void>::buat_galat()"
             arg_cpp = self._emit_expr(node.args[0], static_ctx=static_ctx, expected=err_t)
             return f"MhdHasil<{ok_cpp}, {err_cpp}>::buat_galat({arg_cpp})"
 
         en = self.ir.enums.get(node.enum_name)
         cname = _ident(node.enum_name)
         if en is None or not en.is_tagged_union:
+            if _is_aligned_unit_enum(en):
+                return f"{cname}::buat_{node.variant}()"
             return f"{cname}::{_ident(node.variant)}"
 
         v_ir = next((v for v in en.variants if v.name == node.variant), None)
@@ -2392,10 +2722,13 @@ class FreestandingEmitter:
             return f'mhd_panik(reinterpret_cast<const char*>(({arg_cpp}).data), "{fn_esc}", {node.line}U)'
 
         if name == "Ada":
-            inner_cpp = self._cpp_type(_optional_inner(expr_t)) if _is_optional(expr_t) else "int64_t"
+            inner_t = _optional_inner(expr_t) if _is_optional(expr_t) else ast.TypePrimitive("i64")
+            if _is_void(inner_t):
+                return "MhdOpsi<void>::buat_ada()"
+            inner_cpp = self._cpp_type(inner_t)
             arg_cpp = self._emit_expr(
                 args[0], static_ctx=static_ctx,
-                expected=_optional_inner(expr_t) if _is_optional(expr_t) else None,
+                expected=inner_t if _is_optional(expr_t) else None,
             )
             return f"MhdOpsi<{inner_cpp}>::buat_ada({arg_cpp})"
 
@@ -2407,6 +2740,8 @@ class FreestandingEmitter:
                 if _is_void(ok_t):
                     return f"MhdHasil<void, {err_cpp}>::buat_ok()"
                 return f"MhdHasil<{ok_cpp}, {err_cpp}>::buat_ok({self._emit_expr(args[0], static_ctx=static_ctx, expected=ok_t)})"
+            if _is_void(err_t):
+                return f"MhdHasil<{ok_cpp}, void>::buat_galat()"
             return f"MhdHasil<{ok_cpp}, {err_cpp}>::buat_galat({self._emit_expr(args[0], static_ctx=static_ctx, expected=err_t)})"
 
         if name == "buat_irisan":
@@ -2473,6 +2808,8 @@ def _freestanding_cxx_flags(safety_mode: str) -> List[str]:
         "-fno-asynchronous-unwind-tables",
         "-fno-tree-loop-distribute-patterns",
         "-mstringop-strategy=rep_byte",
+        "-mno-ms-bitfields",
+        "-Wno-packed-bitfield-compat",
         "-fwrapv",
         *opt,
         "-Wall",
@@ -2551,6 +2888,28 @@ def compile_inti_source(
             stack_report=stack_text,
             diagnostics=diags,
             size_bytes=output_path.stat().st_size,
+        )
+
+    t_norm = (target or "x86_64-bebas").strip().lower()
+    is_x86_64_target = (
+        t_norm in ("x86_64-bebas", "x86_64", "host")
+        or t_norm.startswith("x86_64-")
+    )
+    if not is_x86_64_target:
+        return CompileResult(
+            ok=False,
+            output_path=output_path,
+            fmt=fmt,
+            target=target,
+            safety_mode=safety_mode,
+            cpp_source=cpp_code,
+            ir_dump=ir_text,
+            stack_report=stack_text,
+            diagnostics=diags,
+            compiler_stderr=(
+                f"Target '{target}' memerlukan cross-compiler dan tidak didukung untuk emisi objek/biner native pada host x86-64 ini; "
+                "gunakan target 'x86_64-bebas' / 'host', atau gunakan '--format cpp' / 'check --profil inti --target ...' untuk pemeriksaan lintas-target."
+            ),
         )
 
     cxx = _find_tool(("g++", "clang++", "c++"))
@@ -2794,22 +3153,30 @@ def verify_object_purity(
             if _RED_ZONE_RE.search(line):
                 red_zone_lines.append(line.strip())
 
-    # 4. objdump -h -> daftar seksi objek
+    # 4. objdump -h -> daftar seksi objek (+ deteksi konstruktor global .ctors/.init_array/.text.startup)
     od_h = subprocess.run(
         [objdump, "-h", str(obj_path)],
         capture_output=True, text=True, encoding="utf-8", errors="replace", check=True,
     )
     sections: List[str] = []
+    ctor_sections: List[str] = []
     for line in od_h.stdout.splitlines():
         m = re.match(r"^\s*\d+\s+(\S+)\s+[0-9a-fA-F]+", line)
         if m:
-            sections.append(m.group(1))
+            sec = m.group(1)
+            sections.append(sec)
+            if (
+                sec in (".ctors", ".init_array", ".text.startup")
+                or sec.startswith((".ctors.", ".init_array.", ".text.startup.", ".CRT$XC"))
+            ):
+                ctor_sections.append(sec)
 
     is_pure = (
         len(undef_syms) == 0
         and len(sse_lines) == 0
         and len(exc_rtti) == 0
         and len(red_zone_lines) == 0
+        and len(ctor_sections) == 0
     )
     return PurityReport(
         obj_path=obj_path,
@@ -2817,6 +3184,7 @@ def verify_object_purity(
         sse_instructions=sse_lines,
         exception_rtti_symbols=exc_rtti,
         red_zone_violations=red_zone_lines,
+        ctor_sections=ctor_sections,
         sections=sections,
         disassembly=disasm,
         is_pure=is_pure,

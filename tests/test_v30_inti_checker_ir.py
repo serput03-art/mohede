@@ -981,6 +981,389 @@ class TestV30IntiCheckerAndIR(unittest.TestCase):
             f"Harusnya menolak kebocoran return teks ke bulat, dapat: {d2}",
         )
 
+    # ------------------------------------------------------------ 18. Regression tests (final-reviewer fixes)
+    def test_nested_match_and_bahaya_control_flow_escape_rejected(self):
+        # Nested expression-position match / bahaya with kembalikan / berhenti / lanjut -> E002
+        bad_cases = [
+            (
+                "nested_match_return",
+                "tugas f(x: u64): u64 {\n"
+                "    kembalikan 1u64 + cocokkan x {\n"
+                "        pola 0u64 => { kembalikan 9u64 }\n"
+                "        lainnya => 2u64\n"
+                "    }\n"
+                "}\n",
+            ),
+            (
+                "nested_match_break",
+                "tugas f(x: u64): u64 {\n"
+                "    buat s: u64 = 0u64\n"
+                "    selama s < 5u64 {\n"
+                "        buat y: u64 = 1u64 + cocokkan x {\n"
+                "            pola 0u64 => { berhenti }\n"
+                "            lainnya => 2u64\n"
+                "        }\n"
+                "        s += y\n"
+                "    }\n"
+                "    kembalikan s\n"
+                "}\n",
+            ),
+            (
+                "nested_match_continue",
+                "tugas f(x: u64): u64 {\n"
+                "    buat s: u64 = 0u64\n"
+                "    selama s < 5u64 {\n"
+                "        s += 1u64\n"
+                "        buat y: u64 = 1u64 + cocokkan x {\n"
+                "            pola 0u64 => { lanjut }\n"
+                "            lainnya => 2u64\n"
+                "        }\n"
+                "        s += y\n"
+                "    }\n"
+                "    kembalikan s\n"
+                "}\n",
+            ),
+            (
+                "expr_bahaya_return",
+                "tugas f(): kosong {\n"
+                "    buat x: kosong = bahaya { kembalikan }\n"
+                "}\n",
+            ),
+        ]
+        for label, code in bad_cases:
+            with self.subTest(escape=label):
+                diags, ir_mod = _check(code, f"<{label}>")
+                self.assertIn("E002", _codes(diags), f"{label}: {diags}")
+                self.assertIsNone(ir_mod)
+
+        # Positive: direct let-match, direct return-match, stmt match, stmt bahaya, and inner loop break inside nested match
+        ok_code = (
+            "tugas f(x: u64): u64 {\n"
+            "    buat a: u64 = cocokkan x {\n"
+            "        pola 0u64 => { kembalikan 99u64 }\n"
+            "        lainnya => 10u64\n"
+            "    }\n"
+            "    buat b: u64 = 1u64 + cocokkan x {\n"
+            "        pola 1u64 => {\n"
+            "            buat k: u64 = 0u64\n"
+            "            selama k < 3u64 {\n"
+            "                k += 1u64\n"
+            "                berhenti\n"
+            "            }\n"
+            "            k\n"
+            "        }\n"
+            "        lainnya => 2u64\n"
+            "    }\n"
+            "    kembalikan cocokkan a {\n"
+            "        pola 10u64 => { kembalikan b }\n"
+            "        lainnya => a + b\n"
+            "    }\n"
+            "}\n"
+        )
+        diags, ir_mod = _check(ok_code)
+        self.assertEqual(diags, [], f"Seharusnya valid: {diags}")
+        self.assertIsNotNone(ir_mod)
+
+    def test_non_const_static_initializers_rejected_E008(self):
+        bad_cases = [
+            (
+                "fn_call_mutable_static",
+                "tugas hitung(): u64 { kembalikan 7u64 }\n"
+                "statis G: u64 = hitung()\n",
+            ),
+            (
+                "fn_call_const_static",
+                "tugas hitung(): u64 { kembalikan 7u64 }\n"
+                "statis tetap K: u64 = hitung()\n",
+            ),
+            (
+                "read_mutable_static",
+                "statis A: u64 = 1u64\n"
+                "statis B: u64 = A\n",
+            ),
+        ]
+        for label, code in bad_cases:
+            with self.subTest(static_init=label):
+                diags, ir_mod = _check(code, f"<{label}>")
+                self.assertIn("E008", _codes(diags), f"{label}: {diags}")
+                self.assertIsNone(ir_mod)
+
+        # Positive: constant arithmetic, &OTHER_STATIC, function pointer, struct literal
+        ok_code = (
+            "struktur S { a: u64, b: u32 }\n"
+            "tugas op(x: u64): u64 { kembalikan x }\n"
+            "statis A: u64 = 10u64\n"
+            "statis P: *u64 = &A\n"
+            "statis tetap K: S = S { a: 1u64 + 2u64, b: 3u32 }\n"
+            "statis tetap TAB: [tugas(u64): u64; 1] = [op]\n"
+        )
+        diags, ir_mod = _check(ok_code)
+        self.assertEqual(diags, [], f"Statis konstan gagal: {diags}")
+        self.assertIsNotNone(ir_mod)
+
+    def test_soundness_fixes_E003_E004_E005_E006(self):
+        # E003: union field read outside bahaya
+        d_union, _ = _check(
+            "gabungan Cast { i: usize, p: *u8 }\n"
+            "tugas f(): *u8 {\n"
+            "    kembalikan Cast { i: 0xB8000usize }.p\n"
+            "}\n"
+        )
+        self.assertIn("E003", _codes(d_union), f"Union read harus E003: {d_union}")
+
+        d_union_ok, _ = _check(
+            "gabungan Cast { i: usize, p: *u8 }\n"
+            "tugas f(): *u8 {\n"
+            "    bahaya { kembalikan Cast { i: 0xB8000usize }.p }\n"
+            "}\n"
+        )
+        self.assertEqual(d_union_ok, [], f"Union read dalam bahaya harus valid: {d_union_ok}")
+
+        # E006: expr_origins populated -> &(*(&x)) AND s.ptr = &lokal; kembalikan s
+        d_deref_addr, _ = _check(
+            "tugas f(): *u64 {\n"
+            "    buat x: u64 = 1u64\n"
+            "    bahaya { kembalikan &(*(&x)) }\n"
+            "}\n"
+        )
+        self.assertIn("E006", _codes(d_deref_addr), f"&(*(&x)) harus E006: {d_deref_addr}")
+
+        d_struct_mut, _ = _check(
+            "struktur Holder { ptr: *u64 }\n"
+            "statis G: u64 = 0u64\n"
+            "tugas f(): Holder {\n"
+            "    buat lokal: u64 = 1u64\n"
+            "    buat s: Holder = Holder { ptr: &G }\n"
+            "    s.ptr = &lokal\n"
+            "    kembalikan s\n"
+            "}\n"
+        )
+        self.assertIn("E006", _codes(d_struct_mut), f"s.ptr = &lokal; kembalikan s harus E006: {d_struct_mut}")
+
+        d_arr_mut, _ = _check(
+            "statis G: u64 = 0u64\n"
+            "tugas f(): [*u64; 1] {\n"
+            "    buat lokal: u64 = 1u64\n"
+            "    buat a: [*u64; 1] = [&G]\n"
+            "    a[0] = &lokal\n"
+            "    kembalikan a\n"
+            "}\n"
+        )
+        self.assertIn("E006", _codes(d_arr_mut), f"a[0] = &lokal; kembalikan a harus E006: {d_arr_mut}")
+
+        # E004: tunda must NOT mark uninitialized var as initialized for subsequent stmts
+        d_defer_init, _ = _check(
+            "tugas f(): u64 {\n"
+            "    buat x: u64\n"
+            "    tunda { x = 42u64 }\n"
+            "    kembalikan x\n"
+            "}\n"
+        )
+        self.assertIn("E004", _codes(d_defer_init), f"tunda init palsu harus E004: {d_defer_init}")
+
+        # tunda must reject break / continue escaping defer
+        d_defer_brk, _ = _check(
+            "tugas f(): kosong {\n"
+            "    selama benar {\n"
+            "        tunda { berhenti }\n"
+            "    }\n"
+            "}\n"
+        )
+        self.assertIn("E002", _codes(d_defer_brk), f"tunda berhenti harus E002: {d_defer_brk}")
+
+        d_defer_cnt, _ = _check(
+            "tugas f(): kosong {\n"
+            "    selama benar {\n"
+            "        tunda { lanjut }\n"
+            "    }\n"
+            "}\n"
+        )
+        self.assertIn("E002", _codes(d_defer_cnt), f"tunda lanjut harus E002: {d_defer_cnt}")
+
+        # Positive: tunda moving @milik does not block borrowing before scope exit, but double-move is caught
+        d_defer_borrow_ok, _ = _check(
+            "@milik\n"
+            "struktur H { id: u64 }\n"
+            "tugas tutup(h: H): kosong {}\n"
+            "tugas pakai(p: *H): kosong {}\n"
+            "tugas f(): kosong {\n"
+            "    buat h: H = H { id: 1u64 }\n"
+            "    tunda { tutup(pindah h) }\n"
+            "    pakai(&h)\n"
+            "}\n"
+        )
+        self.assertEqual(d_defer_borrow_ok, [], f"tunda borrow sebelum keluar harus valid: {d_defer_borrow_ok}")
+
+        d_defer_dbl, _ = _check(
+            "@milik\n"
+            "struktur H { id: u64 }\n"
+            "tugas tutup(h: H): kosong {}\n"
+            "tugas f(): kosong {\n"
+            "    buat h: H = H { id: 1u64 }\n"
+            "    tunda { tutup(pindah h) }\n"
+            "    tutup(pindah h)\n"
+            "}\n"
+        )
+        self.assertIn("E005", _codes(d_defer_dbl), f"tunda + manual move harus E005: {d_defer_dbl}")
+
+        # E005: @milik double-move via cocokkan, a[0], and [h; 1] / [H{}; 2]
+        e005_cases = [
+            (
+                "match_consumes_owned",
+                "@milik\nstruktur H { id: u64 }\n"
+                "tugas tutup(h: H): kosong {}\n"
+                "tugas f(): kosong {\n"
+                "    buat o: Opsi<H> = Opsi::Ada(H { id: 1u64 })\n"
+                "    cocokkan o {\n"
+                "        pola Opsi::Ada(v) => tutup(v)\n"
+                "        pola Opsi::Kosong => {}\n"
+                "    }\n"
+                "    cocokkan o {\n"
+                "        pola Opsi::Ada(v) => tutup(v)\n"
+                "        pola Opsi::Kosong => {}\n"
+                "    }\n"
+                "}\n",
+            ),
+            (
+                "index_double_move",
+                "@milik\nstruktur H { id: u64 }\n"
+                "tugas tutup(h: H): kosong {}\n"
+                "tugas f(): kosong {\n"
+                "    buat a: [H; 1] = [H { id: 1u64 }]\n"
+                "    tutup(a[0])\n"
+                "    tutup(a[0])\n"
+                "}\n",
+            ),
+            (
+                "repeat_1_consumes_owned",
+                "@milik\nstruktur H { id: u64 }\n"
+                "tugas tutup(h: H): kosong {}\n"
+                "tugas f(): kosong {\n"
+                "    buat h: H = H { id: 1u64 }\n"
+                "    buat a: [H; 1] = [h; 1]\n"
+                "    tutup(h)\n"
+                "}\n",
+            ),
+            (
+                "repeat_2_literal_owned",
+                "@milik\nstruktur H { id: u64 }\n"
+                "tugas f(): kosong {\n"
+                "    buat a: [H; 2] = [H { id: 1u64 }; 2]\n"
+                "}\n",
+            ),
+        ]
+        for label, code in e005_cases:
+            with self.subTest(e005_bypass=label):
+                diags, _ = _check(code, f"<{label}>")
+                self.assertIn("E005", _codes(diags), f"{label}: {diags}")
+
+    def test_checker_codegen_parity_generics_interrupt_and_minor_fixes(self):
+        # Zero-length arrays rejected (E012)
+        for label, code in (
+            ("struct_zero_arr", "struktur Z { a: [u8; 0] }\n"),
+            ("local_zero_arr", "tugas f(): kosong { buat a: [u8; 0] = [0u8; 0] }\n"),
+        ):
+            with self.subTest(zero_arr=label):
+                diags, _ = _check(code, f"<{label}>")
+                self.assertIn("E012", _codes(diags), f"{label}: {diags}")
+
+        # Aggregate == / != rejected (E002)
+        for label, code in (
+            ("eq_struct", "struktur S { x: u64 }\ntugas f(a: S, b: S): logika { kembalikan a == b }\n"),
+            ("eq_array", "tugas f(a: [u8; 4], b: [u8; 4]): logika { kembalikan a == b }\n"),
+            ("eq_slice", "tugas f(a: &[u8], b: &[u8]): logika { kembalikan a == b }\n"),
+            ("eq_tagged", "enum E { A, B(u32) }\ntugas f(a: E, b: E): logika { kembalikan a == b }\n"),
+            ("eq_hasil", "tugas f(a: Hasil<u32, u32>, b: Hasil<u32, u32>): logika { kembalikan a == b }\n"),
+        ):
+            with self.subTest(agg_eq=label):
+                diags, _ = _check(code, f"<{label}>")
+                self.assertIn("E002", _codes(diags), f"{label}: {diags}")
+
+        # &b.f on bitfield rejected (E002)
+        d_bf_addr, _ = _check(
+            "struktur B { f: u32 : 4 }\n"
+            "tugas g(b: B): *u32 { kembalikan &b.f }\n"
+        )
+        self.assertIn("E002", _codes(d_bf_addr), f"&bitfield harus E002: {d_bf_addr}")
+
+        # atomik_banding_tukar on struct pointer rejected (E002)
+        d_cas_struct, _ = _check(
+            "struktur S { a: u64, b: u64 }\n"
+            "tugas g(p: *S, h: *S, baru: S): logika {\n"
+            "    kembalikan atomik_banding_tukar(p, h, baru, urut, santai)\n"
+            "}\n"
+        )
+        self.assertIn("E002", _codes(d_cas_struct), f"CAS struct harus E002: {d_cas_struct}")
+
+        # Nested struct/union/enum/extern/static inside function rejected (E001)
+        for label, code in (
+            ("nested_struct", "tugas f(): kosong { struktur S { a: u64 } }\n"),
+            ("nested_union", "tugas f(): kosong { gabungan U { a: u64, b: u32 } }\n"),
+            ("nested_enum", "tugas f(): kosong { enum E { A } }\n"),
+            ("nested_extern", 'tugas f(): kosong { eksternal "C" { tugas g(): kosong } }\n'),
+            ("nested_static", "tugas f(): kosong { statis X: u64 = 1u64 }\n"),
+        ):
+            with self.subTest(nested=label):
+                diags, _ = _check(code, f"<{label}>")
+                self.assertIn("E001", _codes(diags), f"{label}: {diags}")
+
+        # User-defined generics rejected cleanly (E001)
+        for label, code in (
+            ("generic_struct", "struktur Kotak<T> { v: T }\n"),
+            ("generic_enum", "enum Pilihan<T> { Ada(T), Kosong }\n"),
+            ("generic_fn", "tugas identitas<T>(x: T): T { kembalikan x }\n"),
+        ):
+            with self.subTest(generic=label):
+                diags, _ = _check(code, f"<{label}>")
+                self.assertIn("E001", _codes(diags), f"{label}: {diags}")
+
+        # @interupsi signature validation (E012)
+        for label, code in (
+            ("isr_bad_ret", "struktur F { rip: u64 }\n@interupsi\ntugas isr(f: *F): u64 { kembalikan 0u64 }\n"),
+            ("isr_zero_params", "@interupsi\ntugas isr(): kosong {}\n"),
+            ("isr_non_ptr_p0", "@interupsi\ntugas isr(x: u64): kosong {}\n"),
+            ("isr_bad_p1", "struktur F { rip: u64 }\n@interupsi\ntugas isr(f: *F, e: u8): kosong {}\n"),
+        ):
+            with self.subTest(isr=label):
+                diags, _ = _check(code, f"<{label}>")
+                self.assertIn("E012", _codes(diags), f"{label}: {diags}")
+
+        d_isr_ok, _ = _check(
+            "struktur F { rip: u64 }\n"
+            "@interupsi\ntugas isr1(f: *F): kosong {}\n"
+            "@interupsi\ntugas isr2(f: *F, err: u64): kosong {}\n"
+        )
+        self.assertEqual(d_isr_ok, [], f"@interupsi valid harus lulus: {d_isr_ok}")
+
+        # Minor: constant shift >= bit_width or < 0 -> E012
+        for label, code in (
+            ("shl_u32_32", "tugas f(x: u32): u32 { kembalikan x << 32 }\n"),
+            ("shr_u8_8", "tugas f(x: u8): u8 { kembalikan x >> 8 }\n"),
+            ("shl_neg", "tugas f(x: u64): u64 { kembalikan x << -1 }\n"),
+            ("shl_untyped_64", "tugas f(): u64 { kembalikan (1 << 64) sebagai u64 }\n"),
+        ):
+            with self.subTest(shift=label):
+                diags, _ = _check(code, f"<{label}>")
+                self.assertIn("E012", _codes(diags), f"{label}: {diags}")
+
+        # Minor: Opsi::Ada(_) and Hasil::Ok(_) must not bind `_`
+        d_discard_opsi, _ = _check(
+            "tugas f(o: u32?): u32 {\n"
+            "    cocokkan o {\n"
+            "        pola Opsi::Ada(_) => _\n"
+            "        pola Opsi::Kosong => 0u32\n"
+            "    }\n"
+            "}\n"
+        )
+        self.assertIn("E010", _codes(d_discard_opsi), f"Opsi::Ada(_) tidak boleh mengikat _: {d_discard_opsi}")
+
+        # Minor: eval_const_expr TypeError & shift >= 128 -> ConstEvalError (not crash)
+        from mohede.ir import ConstEvalError
+        with self.assertRaises(ConstEvalError):
+            eval_const_expr(ast.Binary("<", ast.Literal("abc"), ast.Literal(5)))
+        with self.assertRaises(ConstEvalError):
+            eval_const_expr(ast.Binary("<<", ast.Literal(1), ast.Literal(200)))
+
 
 if __name__ == "__main__":
     unittest.main()

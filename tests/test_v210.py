@@ -708,6 +708,23 @@ class TestBenchmarkContohDanEkstensiV210(unittest.TestCase):
         self.assertIsNotNone(h_attr)
         self.assertIn("@padat", h_attr["contents"]["value"])
 
+        # Regresi Important #1: v2.1 profil aplikasi dengan `teks?` tidak boleh memicu E001
+        app_opt_src = "buat nama: teks? = kosong\ncetak(nama)\n"
+        app_opt_diags = srv._diagnostics(app_opt_src, uri=(ROOT / "_lsp_v21_opt.mhd").as_uri())
+        self.assertEqual(app_opt_diags, [], f"v2.1 `teks?` tidak boleh kena E001: {app_opt_diags}")
+
+        # Regresi Important #6: hover atomik_banding_tukar (5 arg) & cpu_jeda (aman tanpa bahaya)
+        uri_sig = (ROOT / "_lsp_v3_sig.mhd").as_uri()
+        srv.documents[uri_sig] = "atomik_banding_tukar(p, &h, b, urut, santai)\ncpu_jeda()\n"
+        h_cas = srv._hover({"textDocument": {"uri": uri_sig}, "position": {"line": 0, "character": 4}})
+        self.assertIsNotNone(h_cas)
+        self.assertIn("urutan_sukses", h_cas["contents"]["value"])
+        self.assertIn("urutan_gagal", h_cas["contents"]["value"])
+        h_jeda = srv._hover({"textDocument": {"uri": uri_sig}, "position": {"line": 1, "character": 2}})
+        self.assertIsNotNone(h_jeda)
+        self.assertNotIn("wajib `bahaya`", h_jeda["contents"]["value"])
+        self.assertIn("aman tanpa `bahaya`", h_jeda["contents"]["value"])
+
         h_vol = srv._hover({
             "textDocument": {"uri": uri_ok},
             "position": {"line": 2, "character": 3},

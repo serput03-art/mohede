@@ -236,6 +236,7 @@ class IRModule:
     asserts: List[IRCompileAssert] = field(default_factory=list)
     decl_order: List[Tuple[str, str]] = field(default_factory=list)
     expr_types: Dict[int, ast.TypeExpr] = field(default_factory=dict)
+    layout_engine: Optional["LayoutEngine"] = None
 
 
 # ------------------------------------------------------------ Konversi Expr->Type
@@ -365,6 +366,7 @@ class LayoutEngine:
         self.ptr_align = self.ptr_size
         self.ptr_bits = self.ptr_size * 8
         self.const_env: Dict[str, Any] = dict(const_env) if const_env else {}
+        self.const_types: Dict[str, str] = {}
 
         self._struct_decls: Dict[str, ast.StructDecl] = {}
         self._union_decls: Dict[str, ast.UnionDecl] = {}
@@ -376,6 +378,9 @@ class LayoutEngine:
 
     def set_const(self, name: str, value: Any) -> None:
         self.const_env[name] = value
+
+    def set_const_type(self, name: str, type_name: str) -> None:
+        self.const_types[name] = normalize_primitive_name(type_name)
 
     def register_struct(self, decl: ast.StructDecl) -> None:
         self._struct_decls[decl.name] = decl
@@ -435,8 +440,8 @@ class LayoutEngine:
                 length = eval_const_expr(type_expr.length, self, self.const_env)
             except ConstEvalError as exc:
                 raise LayoutError(f"Panjang array bukan ekspresi konstan: {exc}") from exc
-            if not isinstance(length, int) or isinstance(length, bool) or length < 0:
-                raise LayoutError(f"Panjang array harus bilangan bulat non-negatif, mendapat {length!r}")
+            if not isinstance(length, int) or isinstance(length, bool) or length <= 0:
+                raise LayoutError(f"Ukuran array tetap harus lebih besar dari 0, mendapat {length!r}")
             return (length * elem_size, elem_align)
 
         if isinstance(type_expr, ast.TypeOptional):
@@ -501,27 +506,10 @@ class LayoutEngine:
         explicit_align: Optional[int],
         _visiting: Set[str],
     ) -> Tuple[List[IRField], int, int]:
-        """Hitung offset/ukuran/penjajaran daftar bidang struktur termasuk bitfield C/GCC."""
+        """Hitung offset/ukuran/penjajaran daftar bidang struktur sesuai GCC gcc_struct (-mno-ms-bitfields)."""
         ir_fields: List[IRField] = []
-        offset = 0
+        cur_bit = 0
         max_align = 1
-
-        bf_active = False
-        bf_unit_offset = 0
-        bf_unit_size = 0
-        bf_bits_used = 0
-
-        def close_bitfield() -> None:
-            nonlocal offset, bf_active, bf_unit_offset, bf_unit_size, bf_bits_used
-            if bf_active:
-                if is_packed:
-                    offset = bf_unit_offset + (bf_bits_used + 7) // 8
-                else:
-                    offset = bf_unit_offset + bf_unit_size
-                bf_active = False
-                bf_unit_offset = 0
-                bf_unit_size = 0
-                bf_bits_used = 0
 
         for f in fields:
             f_size, f_align = self.size_align(f.type_expr, _visiting)
@@ -536,15 +524,16 @@ class LayoutEngine:
                     ) from exc
                 if not isinstance(bw, int) or isinstance(bw, bool) or bw < 0:
                     raise LayoutError(f"Lebar bitfield '{f.name}' tidak valid: {bw!r}")
-                unit_bits = f_size * 8
+
                 if bw == 0:
-                    close_bitfield()
-                    if not is_packed:
-                        offset = align_up(offset, eff_align)
+                    if is_packed:
+                        cur_bit = align_up(cur_bit, 8)
+                    else:
+                        cur_bit = align_up(cur_bit, max(8, eff_align * 8))
                     ir_fields.append(IRField(
                         name=f.name,
                         type_expr=f.type_expr,
-                        offset=offset,
+                        offset=cur_bit // 8,
                         size=f_size,
                         align=eff_align,
                         bit_width=0,
@@ -553,20 +542,23 @@ class LayoutEngine:
                     ))
                     continue
 
-                if bf_active and f_size == bf_unit_size and (bf_bits_used + bw) <= unit_bits:
-                    field_offset = bf_unit_offset
-                    field_bit_offset = bf_bits_used
-                    bf_bits_used += bw
+                if is_packed:
+                    # @padat: bitfield dikemas rapat bit demi bit tanpa padding alignment
+                    bit_pos = cur_bit
+                    cur_bit += bw
+                    field_offset = bit_pos // 8
+                    field_bit_offset = bit_pos % 8
                 else:
-                    close_bitfield()
-                    offset = align_up(offset, eff_align)
-                    bf_active = True
-                    bf_unit_offset = offset
-                    bf_unit_size = f_size
-                    bf_bits_used = bw
-                    field_offset = bf_unit_offset
-                    field_bit_offset = 0
+                    # System V / gcc_struct: berbagi bit selama tidak melintasi batas unit alignment tipe bidang
+                    align_bits = max(8, eff_align * 8)
+                    if (cur_bit // align_bits) != ((cur_bit + bw - 1) // align_bits):
+                        cur_bit = align_up(cur_bit, align_bits)
+                    bit_pos = cur_bit
+                    cur_bit += bw
                     max_align = max(max_align, eff_align)
+                    unit_start_bit = (bit_pos // align_bits) * align_bits
+                    field_offset = unit_start_bit // 8
+                    field_bit_offset = bit_pos - unit_start_bit
 
                 ir_fields.append(IRField(
                     name=f.name,
@@ -579,10 +571,9 @@ class LayoutEngine:
                     default_value=f.default_value,
                 ))
             else:
-                close_bitfield()
-                offset = align_up(offset, eff_align)
-                field_offset = offset
-                offset += f_size
+                byte_off = align_up((cur_bit + 7) // 8, eff_align)
+                field_offset = byte_off
+                cur_bit = (byte_off + f_size) * 8
                 max_align = max(max_align, eff_align)
                 ir_fields.append(IRField(
                     name=f.name,
@@ -595,12 +586,11 @@ class LayoutEngine:
                     default_value=f.default_value,
                 ))
 
-        close_bitfield()
         struct_align = 1 if is_packed else max_align
         if explicit_align is not None:
             struct_align = max(struct_align, explicit_align)
 
-        raw_size = offset if fields else 1
+        raw_size = ((cur_bit + 7) // 8) if fields else 1
         total_size = align_up(raw_size, struct_align)
         return ir_fields, total_size, struct_align
 
@@ -931,9 +921,63 @@ def compute_struct_layout(
 
 
 # ---------------------------------------------------- Evaluator Ekspresi Konstan
+def _wrap_int(n: int, type_name: Optional[str] = None, ptr_bits: int = 64) -> int:
+    tname = normalize_primitive_name(type_name) if type_name else "i64"
+    bits = int_bit_width(tname, ptr_bits) or 64
+    mask = (1 << bits) - 1
+    v = n & mask
+    if tname in SIGNED_INT_TYPES:
+        sign_bit = 1 << (bits - 1)
+        return v - (1 << bits) if v >= sign_bit else v
+    return v
+
+
 def _wrap_i64(n: int) -> int:
-    v = n & 0xFFFFFFFFFFFFFFFF
-    return v - 0x10000000000000000 if v >= 0x8000000000000000 else v
+    return _wrap_int(n, "i64", 64)
+
+
+def infer_const_int_type(
+    expr: Any, layout_engine: Optional[LayoutEngine] = None
+) -> Optional[str]:
+    """Tentukan nama tipe integer eksplisit pada ekspresi konstan (atau None bila literal tanpa akhiran)."""
+    if isinstance(expr, ast.Literal):
+        if expr.suffix:
+            norm = normalize_primitive_name(expr.suffix)
+            if norm in INT_TYPES:
+                return norm
+        return None
+    if isinstance(expr, ast.Var):
+        if layout_engine is not None and expr.name in layout_engine.const_types:
+            ct = layout_engine.const_types[expr.name]
+            if ct in INT_TYPES:
+                return ct
+        return None
+    if isinstance(expr, ast.CastExpr):
+        if isinstance(expr.target_type, ast.TypePrimitive):
+            norm = normalize_primitive_name(expr.target_type.name)
+            if norm in INT_TYPES:
+                return norm
+        return None
+    if isinstance(expr, ast.Unary):
+        if expr.op in ("~", "-", "+"):
+            return infer_const_int_type(expr.operand, layout_engine)
+        return None
+    if isinstance(expr, ast.Binary):
+        if expr.op in ("<<", ">>"):
+            return infer_const_int_type(expr.left, layout_engine)
+        if expr.op in ("+", "-", "*", "/", "%", "+%", "-%", "*%", "&", "|", "^"):
+            lt = infer_const_int_type(expr.left, layout_engine)
+            if lt is not None:
+                return lt
+            return infer_const_int_type(expr.right, layout_engine)
+        return None
+    if isinstance(expr, ast.Ternary):
+        t1 = infer_const_int_type(expr.then_expr, layout_engine)
+        return t1 if t1 is not None else infer_const_int_type(expr.else_expr, layout_engine)
+    if isinstance(expr, ast.Call) and isinstance(expr.callee, ast.Var):
+        if expr.callee.name in ("ukuran", "sejajar", "geser"):
+            return "usize"
+    return None
 
 
 def _trunc_div(a: int, b: int) -> int:
@@ -1016,6 +1060,9 @@ def eval_const_expr(
         if expr.op == "~":
             if isinstance(val, bool) or not isinstance(val, int):
                 raise ConstEvalError("Operator unary '~' membutuhkan bilangan bulat")
+            tname = infer_const_int_type(expr.operand, layout_engine)
+            if tname is not None:
+                return _wrap_int(~val, tname, ptr_bits)
             return ~val
         if expr.op == "!":
             return not bool(val)
@@ -1033,66 +1080,76 @@ def eval_const_expr(
         lv = eval_const_expr(expr.left, layout_engine, env)
         rv = eval_const_expr(expr.right, layout_engine, env)
 
-        if op == "==":
-            return lv == rv
-        if op == "!=":
-            return lv != rv
-        if op in ("<", "<=", ">", ">="):
-            if type(lv) is bool or type(rv) is bool:
-                raise ConstEvalError(f"Operator perbandingan '{op}' membutuhkan angka")
-            if op == "<":
-                return lv < rv
-            if op == "<=":
-                return lv <= rv
-            if op == ">":
-                return lv > rv
-            return lv >= rv
+        try:
+            if op == "==":
+                return lv == rv
+            if op == "!=":
+                return lv != rv
+            if op in ("<", "<=", ">", ">="):
+                if type(lv) is bool or type(rv) is bool:
+                    raise ConstEvalError(f"Operator perbandingan '{op}' membutuhkan angka")
+                if op == "<":
+                    return lv < rv
+                if op == "<=":
+                    return lv <= rv
+                if op == ">":
+                    return lv > rv
+                return lv >= rv
 
-        if isinstance(lv, bool) or isinstance(rv, bool):
-            raise ConstEvalError(f"Operator '{op}' tidak berlaku pada tipe logika")
-        if op == "+":
-            return lv + rv
-        if op == "-":
-            return lv - rv
-        if op == "*":
-            return lv * rv
-        if op == "/":
-            if isinstance(lv, int) and isinstance(rv, int):
-                return _trunc_div(lv, rv)
-            if rv == 0:
-                raise ConstEvalError("Pembagian dengan nol pada ekspresi konstan")
-            return lv / rv
-        if op == "%":
-            if isinstance(lv, int) and isinstance(rv, int):
-                q = _trunc_div(lv, rv)
-                return lv - q * rv
-            raise ConstEvalError("Operator '%' membutuhkan bilangan bulat")
-        if op == "+%":
-            if not (isinstance(lv, int) and isinstance(rv, int)):
-                raise ConstEvalError("Operator '+%' membutuhkan bilangan bulat")
-            return _wrap_i64(lv + rv)
-        if op == "-%":
-            if not (isinstance(lv, int) and isinstance(rv, int)):
-                raise ConstEvalError("Operator '-%' membutuhkan bilangan bulat")
-            return _wrap_i64(lv - rv)
-        if op == "*%":
-            if not (isinstance(lv, int) and isinstance(rv, int)):
-                raise ConstEvalError("Operator '*%' membutuhkan bilangan bulat")
-            return _wrap_i64(lv * rv)
-        if op in ("&", "|", "^", "<<", ">>"):
-            if not (isinstance(lv, int) and isinstance(rv, int)):
-                raise ConstEvalError(f"Operator bit '{op}' membutuhkan bilangan bulat")
-            if op == "&":
-                return lv & rv
-            if op == "|":
-                return lv | rv
-            if op == "^":
-                return lv ^ rv
-            if rv < 0:
-                raise ConstEvalError("Jumlah geser bit tidak boleh negatif")
-            if op == "<<":
-                return lv << rv
-            return lv >> rv
+            if isinstance(lv, bool) or isinstance(rv, bool):
+                raise ConstEvalError(f"Operator '{op}' tidak berlaku pada tipe logika")
+            if op == "+":
+                return lv + rv
+            if op == "-":
+                return lv - rv
+            if op == "*":
+                return lv * rv
+            if op == "/":
+                if isinstance(lv, int) and isinstance(rv, int):
+                    return _trunc_div(lv, rv)
+                if rv == 0:
+                    raise ConstEvalError("Pembagian dengan nol pada ekspresi konstan")
+                return lv / rv
+            if op == "%":
+                if isinstance(lv, int) and isinstance(rv, int):
+                    q = _trunc_div(lv, rv)
+                    return lv - q * rv
+                raise ConstEvalError("Operator '%' membutuhkan bilangan bulat")
+            if op == "+%":
+                if not (isinstance(lv, int) and isinstance(rv, int)):
+                    raise ConstEvalError("Operator '+%' membutuhkan bilangan bulat")
+                tname = infer_const_int_type(expr, layout_engine) or "i64"
+                return _wrap_int(lv + rv, tname, ptr_bits)
+            if op == "-%":
+                if not (isinstance(lv, int) and isinstance(rv, int)):
+                    raise ConstEvalError("Operator '-%' membutuhkan bilangan bulat")
+                tname = infer_const_int_type(expr, layout_engine) or "i64"
+                return _wrap_int(lv - rv, tname, ptr_bits)
+            if op == "*%":
+                if not (isinstance(lv, int) and isinstance(rv, int)):
+                    raise ConstEvalError("Operator '*%' membutuhkan bilangan bulat")
+                tname = infer_const_int_type(expr, layout_engine) or "i64"
+                return _wrap_int(lv * rv, tname, ptr_bits)
+            if op in ("&", "|", "^", "<<", ">>"):
+                if not (isinstance(lv, int) and isinstance(rv, int)):
+                    raise ConstEvalError(f"Operator bit '{op}' membutuhkan bilangan bulat")
+                if op == "&":
+                    return lv & rv
+                if op == "|":
+                    return lv | rv
+                if op == "^":
+                    return lv ^ rv
+                if rv < 0:
+                    raise ConstEvalError("Jumlah geser bit tidak boleh negatif")
+                if rv >= 128:
+                    raise ConstEvalError(f"Jumlah geser bit terlalu besar ({rv}); maksimum 127")
+                if op == "<<":
+                    return lv << rv
+                return lv >> rv
+        except TypeError as exc:
+            raise ConstEvalError(
+                f"Operasi konstan '{op}' tidak valid antara '{type(lv).__name__}' dan '{type(rv).__name__}'"
+            ) from exc
         raise ConstEvalError(f"Operator biner '{op}' tidak didukung pada ekspresi konstan")
 
     if isinstance(expr, ast.Ternary):
@@ -1197,6 +1254,7 @@ def lower_to_ir(
         filename=filename,
         target_arch=target_arch,
         expr_types=expr_types,
+        layout_engine=layout_engine,
     )
 
     for stmt in active_stmts:

@@ -346,6 +346,12 @@ class IntiChecker:
         self.current_ret_type: Optional[ast.TypeExpr] = None
         self._loop_break_stack: List[bool] = []
         self._owned_cache: Dict[str, bool] = {}
+        self._ref_cache: Dict[str, bool] = {}
+        self._in_expr_lambda_depth: int = 0
+        self._loop_depth_in_lambda: int = 0
+        self._defer_loop_depth: int = 0
+        self._direct_match_ids: Set[int] = set()
+        self._scope_deferred_moves: List[Set[int]] = []
 
     # ------------------------------------------------------------ Diagnostik
     def _emit(
@@ -475,6 +481,70 @@ class IntiChecker:
             return res
         return False
 
+    def _may_contain_ref(self, t: Optional[ast.TypeExpr], _seen: Optional[Set[str]] = None) -> bool:
+        """Periksa apakah tipe `t` adalah atau dapat memuat pointer/irisan (untuk pelacakan E006)."""
+        ct = _canon_type(t)
+        if ct is None or isinstance(ct, (ast.TypeFn, _UntypedInt, _UntypedFloat, _StringLitType, _NullLitType, _ErrorType)):
+            return False
+        if isinstance(ct, (ast.TypePointer, ast.TypeSlice)):
+            return True
+        if isinstance(ct, ast.TypePrimitive):
+            return ct.name == "teks"
+        if isinstance(ct, ast.TypeArray):
+            return self._may_contain_ref(ct.elem, _seen)
+        if isinstance(ct, ast.TypeOptional):
+            return self._may_contain_ref(ct.inner, _seen)
+        if isinstance(ct, ast.TypeNamed):
+            if ct.name == "Opsi" and len(ct.type_args) == 1:
+                return self._may_contain_ref(ct.type_args[0], _seen)
+            if ct.name == "Hasil" and len(ct.type_args) == 2:
+                return self._may_contain_ref(ct.type_args[0], _seen) or self._may_contain_ref(ct.type_args[1], _seen)
+            if ct.name in self._ref_cache:
+                return self._ref_cache[ct.name]
+            if _seen is None:
+                _seen = set()
+            if ct.name in _seen:
+                return False
+            _seen.add(ct.name)
+            res = False
+            if ct.name in self.structs:
+                res = any(self._may_contain_ref(f.type_expr, _seen) for f in self.structs[ct.name].fields)
+            elif ct.name in self.unions:
+                res = any(self._may_contain_ref(f.type_expr, _seen) for f in self.unions[ct.name].fields)
+            elif ct.name in self.enums:
+                for v in self.enums[ct.name].variants:
+                    if any(self._may_contain_ref(tt, _seen) for tt in v.tuple_types):
+                        res = True
+                        break
+                    if any(self._may_contain_ref(sf.type_expr, _seen) for sf in v.struct_fields):
+                        res = True
+                        break
+            _seen.discard(ct.name)
+            self._ref_cache[ct.name] = res
+            return res
+        return False
+
+    def _supports_equality(self, t: Optional[ast.TypeExpr]) -> bool:
+        """Periksa apakah tipe mendukung operator `==` / `!=` secara langsung pada freestanding C++."""
+        ct = _canon_type(t)
+        if ct is None or isinstance(ct, (_ErrorType, _UntypedInt, _UntypedFloat, _NullLitType)):
+            return True
+        if _is_numeric_type(ct) or _is_bool(ct):
+            return True
+        if isinstance(ct, (ast.TypePointer, ast.TypeFn)):
+            return True
+        if isinstance(ct, ast.TypeOptional):
+            if _is_void(ct.inner):
+                return True
+            return self._supports_equality(ct.inner)
+        if isinstance(ct, ast.TypeNamed) and ct.name in self.enums:
+            try:
+                en = self.layout.get_enum_layout(ct.name)
+                return not en.is_tagged_union
+            except LayoutError:
+                return False
+        return False
+
     def _validate_type_expr(
         self,
         t: Optional[ast.TypeExpr],
@@ -570,8 +640,8 @@ class IntiChecker:
             elem = self._validate_type_expr(t.elem, loc, type_params)
             try:
                 length = eval_const_expr(t.length, self.layout, self._current_const_env())
-                if not isinstance(length, int) or isinstance(length, bool) or length < 0:
-                    self._emit("E012", f"Panjang array harus bilangan bulat non-negatif, mendapat {length!r}", loc)
+                if not isinstance(length, int) or isinstance(length, bool) or length <= 0:
+                    self._emit("E012", f"Ukuran array tetap harus lebih besar dari 0, mendapat {length!r}", loc)
             except ConstEvalError:
                 # Boleh merujuk konstanta yang dihitung di Pass 2; dicek ulang saat layout
                 pass
@@ -670,9 +740,9 @@ class IntiChecker:
             )
             return False, exp
 
-        # Koersi kosong / Opsi::Kosong -> T?
+        # Koersi kosong / Opsi::Kosong -> T? atau kosong
         if isinstance(act, _NullLitType):
-            if isinstance(exp, ast.TypeOptional):
+            if isinstance(exp, ast.TypeOptional) or _is_void(exp):
                 self._record_expr(node, exp)
                 return True, exp
             self._emit(
@@ -886,12 +956,26 @@ class IntiChecker:
                 continue
 
             if isinstance(stmt, ast.StructDecl):
+                if stmt.type_params:
+                    self._emit(
+                        "E001",
+                        f"Parameter tipe generik buatan pengguna pada struktur '{stmt.name}' belum didukung pada profil inti v3.0.0; gunakan tipe konkret atau Opsi<T>/Hasil<T, E>",
+                        stmt,
+                    )
+                    continue
                 self._validate_attrs(attrs, "struktur")
                 self.active_stmts.append(stmt)
             elif isinstance(stmt, ast.UnionDecl):
                 self._validate_attrs(attrs, "gabungan")
                 self.active_stmts.append(stmt)
             elif isinstance(stmt, ast.EnumDecl):
+                if stmt.type_params:
+                    self._emit(
+                        "E001",
+                        f"Parameter tipe generik buatan pengguna pada enum '{stmt.name}' belum didukung pada profil inti v3.0.0; gunakan tipe konkret atau Opsi<T>/Hasil<T, E>",
+                        stmt,
+                    )
+                    continue
                 self._validate_attrs(attrs, "enum")
                 self.active_stmts.append(stmt)
             elif isinstance(stmt, ast.StaticDecl):
@@ -907,6 +991,13 @@ class IntiChecker:
                 self.active_externs[id(stmt)] = kept_sigs
                 self.active_stmts.append(stmt)
             elif isinstance(stmt, ast.FnDecl):
+                if stmt.type_params:
+                    self._emit(
+                        "E001",
+                        f"Parameter tipe generik buatan pengguna pada fungsi '{stmt.name}' belum didukung pada profil inti v3.0.0; gunakan tipe konkret atau Opsi<T>/Hasil<T, E>",
+                        stmt,
+                    )
+                    continue
                 if stmt.is_async:
                     self._emit("E001", f"Fungsi 'asinkron' ('{stmt.name}') tidak diperbolehkan pada profil inti", stmt)
                 if stmt.izin is not None:
@@ -969,7 +1060,10 @@ class IntiChecker:
                 seen_values.add(stmt.name)
                 self.statics[stmt.name] = stmt
                 if stmt.type_expr is not None:
-                    self.static_types[stmt.name] = self._validate_type_expr(stmt.type_expr, stmt)
+                    vt = self._validate_type_expr(stmt.type_expr, stmt)
+                    self.static_types[stmt.name] = vt
+                    if stmt.is_const and isinstance(vt, ast.TypePrimitive) and vt.name in INT_TYPES:
+                        self.layout.set_const_type(stmt.name, vt.name)
 
             elif isinstance(stmt, ast.ExternDecl):
                 for sig in self.active_externs.get(id(stmt), stmt.decls):
@@ -1083,6 +1177,40 @@ class IntiChecker:
                                 hint="Gunakan '@panik tugas tangani_panik(pesan: &tetap [u8]): tak_kembali'",
                             )
 
+                if "interupsi" in attr_names:
+                    if not (_is_void(rt) or isinstance(rt, _ErrorType)):
+                        self._emit(
+                            "E012",
+                            f"Fungsi '@interupsi' ('{stmt.name}') wajib bertipe kembalian 'kosong', mendapat '{_display_type(rt)}'",
+                            stmt,
+                            hint="Ubah tanda tangan menjadi '@interupsi tugas isr(bingkai: *BingkaiInterupsi): kosong'",
+                        )
+                    if len(params) not in (1, 2):
+                        self._emit(
+                            "E012",
+                            f"Fungsi '@interupsi' ('{stmt.name}') wajib menerima 1 parameter (*BingkaiInterupsi) atau 2 parameter (*BingkaiInterupsi, kode_galat: u64), mendapat {len(params)}",
+                            stmt,
+                            hint="Gunakan 1 parameter pointer bingkai interupsi, atau 2 parameter dengan kode galat u64",
+                        )
+                    else:
+                        p0_t = _canon_type(params[0][1])
+                        if not isinstance(p0_t, (_ErrorType, ast.TypePointer)):
+                            self._emit(
+                                "E012",
+                                f"Parameter pertama '@interupsi' ('{stmt.name}') wajib berupa pointer bingkai interupsi (*T / *tetap T), mendapat '{_display_type(p0_t)}'",
+                                stmt,
+                            )
+                        if len(params) == 2:
+                            p1_t = _canon_type(params[1][1])
+                            if not isinstance(p1_t, _ErrorType) and not (
+                                isinstance(p1_t, ast.TypePrimitive) and p1_t.name in ("u64", "usize")
+                            ):
+                                self._emit(
+                                    "E012",
+                                    f"Parameter kedua '@interupsi' ('{stmt.name}') wajib bertipe kode galat 'u64' (atau 'usize'), mendapat '{_display_type(p1_t)}'",
+                                    stmt,
+                                )
+
     # ------------------------------------------------------------ Pass 2
     def _pass2_layouts_and_consts(self) -> None:
         # 2a. Validasi bidang & bitfield pada struktur, gabungan, enum
@@ -1121,6 +1249,8 @@ class IntiChecker:
                         self._emit("E010", f"Bidang ganda '{sf.name}' pada varian '{edecl.name}::{v.name}'", sf)
                     seen_sf.add(sf.name)
                     sf.type_expr = self._validate_type_expr(sf.type_expr, sf, type_params=tparams)
+                    if sf.bit_width is not None:
+                        self._validate_bitfield(sf, f"{edecl.name}::{v.name}")
 
         # 2b. Evaluasi konstanta `statis tetap` secara iteratif (mendukung ketergantungan antar konstanta)
         pending_consts = [
@@ -1179,14 +1309,19 @@ class IntiChecker:
                 if not self._has_errors():
                     self._emit("E012", str(exc), edecl)
 
-        # Evaluasi ulang `statis tetap` yang mungkin bergantung pada `ukuran(...)` / `sejajar(...)`
-        for s in pending_consts:
-            if s.name not in self.layout.const_env:
-                try:
-                    val = eval_const_expr(s.value, self.layout, self.layout.const_env)
-                    self.layout.set_const(s.name, val)
-                except ConstEvalError:
-                    pass
+        # Evaluasi ulang `statis tetap` yang mungkin bergantung pada `ukuran(...)` / `sejajar(...)` secara iteratif
+        for _ in range(max(len(pending_consts), 1)):
+            progressed = False
+            for s in pending_consts:
+                if s.name not in self.layout.const_env:
+                    try:
+                        val = eval_const_expr(s.value, self.layout, self.layout.const_env)
+                        self.layout.set_const(s.name, val)
+                        progressed = True
+                    except ConstEvalError:
+                        pass
+            if not progressed:
+                break
 
     def _validate_bitfield(self, f: ast.StructField, owner_name: str) -> None:
         ft = _canon_type(f.type_expr)
@@ -1242,6 +1377,15 @@ class IntiChecker:
                     st_type = self._finalize_type(val_t)
                 self.static_types[sname] = st_type
                 sdecl.type_expr = st_type
+                if sdecl.is_const and isinstance(st_type, ast.TypePrimitive) and st_type.name in INT_TYPES:
+                    self.layout.set_const_type(sname, st_type.name)
+
+            if not isinstance(st_type, _ErrorType):
+                try:
+                    self.layout.size_align(st_type)
+                except LayoutError as exc:
+                    if not self._has_errors():
+                        self._emit("E012", str(exc), sdecl)
 
             has_cv = sname in self.layout.const_env
             cv = self.layout.const_env.get(sname)
@@ -1260,7 +1404,7 @@ class IntiChecker:
                     dt, _orig = self._check_expr(f.default_value, expected=f.type_expr)
                     self._check_assignable(f.type_expr, dt, f.default_value, f"nilai baku '{sdecl.name}.{f.name}'")
 
-        # Validasi ekspresi inisialisasi `statis`
+        # Validasi ekspresi inisialisasi `statis` (wajib konstanta waktu kompilasi agar nol .ctors/.text.startup!)
         for sname, sdecl in self.statics.items():
             st_type = self.static_types[sname]
             if sdecl.value is None:
@@ -1269,11 +1413,117 @@ class IntiChecker:
                 continue
             val_t, _orig = self._check_expr(sdecl.value, expected=st_type)
             self._check_assignable(st_type, val_t, sdecl.value, f"statis '{sname}'")
+            if not self._is_static_const_init(sdecl.value):
+                self._emit(
+                    "E008",
+                    f"Inisialisasi variabel statis '{sname}' harus berupa ekspresi konstan waktu kompilasi (dilarang memanggil fungsi runtime pada statis)",
+                    sdecl.value,
+                    hint="Gunakan literal, konstanta 'statis tetap', literal struktur/array konstan, pointer fungsi, atau '&STATIS_LAIN'",
+                )
 
         # Evaluasi `pastikan_kompilasi` tingkat atas (E008)
         for stmt in self.active_stmts:
             if isinstance(stmt, ast.CompileAssertStmt):
                 self._check_compile_assert(stmt)
+
+    def _is_static_lvalue(self, node: Any) -> bool:
+        """Periksa apakah node merujuk alamat variabel statis (dan indeks konstan)."""
+        if isinstance(node, ast.Var):
+            return node.name in self.statics
+        if isinstance(node, ast.Dot):
+            return self._is_static_lvalue(node.obj)
+        if isinstance(node, ast.Index):
+            return self._is_static_lvalue(node.obj) and self._is_static_const_init(node.index)
+        return False
+
+    def _is_static_const_init(self, expr: Any) -> bool:
+        """Verifikasi bahwa ekspresi inisialisasi `statis` murni konstan (nol konstruktor dinamis .ctors)."""
+        if expr is None:
+            return True
+        if isinstance(expr, ast.Literal):
+            return True
+        if isinstance(expr, ast.Var):
+            if expr.name == "Kosong":
+                return True
+            if expr.name in self.funcs:
+                return True
+            if expr.name in self.statics:
+                return bool(self.statics[expr.name].is_const)
+            if expr.name in self.layout.const_env:
+                return True
+            return False
+        if isinstance(expr, ast.Unary):
+            return expr.op in ("-", "+", "~", "!") and self._is_static_const_init(expr.operand)
+        if isinstance(expr, ast.Binary):
+            if expr.op == "??":
+                return False
+            if expr.op in ("==", "!="):
+                lt = self.expr_types.get(id(expr.left))
+                rt = self.expr_types.get(id(expr.right))
+                if isinstance(_canon_type(lt), ast.TypeOptional) and isinstance(_canon_type(rt), ast.TypeOptional):
+                    return False
+            if expr.op in (
+                "+", "-", "*", "/", "%", "+%", "-%", "*%",
+                "&", "|", "^", "<<", ">>",
+                "==", "!=", "<", "<=", ">", ">=", "&&", "||",
+            ):
+                return self._is_static_const_init(expr.left) and self._is_static_const_init(expr.right)
+            return False
+        if isinstance(expr, ast.Ternary):
+            return (
+                self._is_static_const_init(expr.condition)
+                and self._is_static_const_init(expr.then_expr)
+                and self._is_static_const_init(expr.else_expr)
+            )
+        if isinstance(expr, ast.CastExpr):
+            dst = _canon_type(expr.target_type)
+            src = _canon_type(self.expr_types.get(id(expr.expr)))
+            if isinstance(dst, ast.TypePointer) and not isinstance(src, ast.TypePointer):
+                return False
+            if isinstance(src, ast.TypePointer) and _is_int_type(dst):
+                return False
+            return self._is_static_const_init(expr.expr)
+        if isinstance(expr, ast.AddrOfExpr):
+            return self._is_static_lvalue(expr.operand)
+        if isinstance(expr, ast.StructInitExpr):
+            if not all(self._is_static_const_init(fe) for _, fe in expr.fields):
+                return False
+            if expr.type_name in self.structs:
+                provided = {fn for fn, _ in expr.fields}
+                for f in self.structs[expr.type_name].fields:
+                    if f.name not in provided and f.default_value is not None:
+                        if not self._is_static_const_init(f.default_value):
+                            return False
+            return True
+        if isinstance(expr, ast.EnumVariantExpr):
+            if not all(self._is_static_const_init(a) for a in expr.args):
+                return False
+            if not all(self._is_static_const_init(fe) for _, fe in expr.named_args):
+                return False
+            return True
+        if isinstance(expr, ast.ListLiteral):
+            return all(self._is_static_const_init(el) for el in expr.elements)
+        if isinstance(expr, ast.ArrayRepeatExpr):
+            return self._is_static_const_init(expr.value)
+        if isinstance(expr, ast.Dot):
+            obj_t = _canon_type(self.expr_types.get(id(expr.obj)))
+            if isinstance(obj_t, ast.TypeArray) and expr.name == "data":
+                return self._is_static_lvalue(expr.obj)
+            if isinstance(obj_t, ast.TypeArray) and expr.name == "panjang":
+                return self._is_static_lvalue(expr.obj) or self._is_static_const_init(expr.obj)
+            return self._is_static_const_init(expr.obj)
+        if isinstance(expr, ast.Index):
+            return self._is_static_const_init(expr.obj) and self._is_static_const_init(expr.index)
+        if isinstance(expr, ast.SliceExpr):
+            ok_s = expr.start is None or self._is_static_const_init(expr.start)
+            ok_e = expr.end is None or self._is_static_const_init(expr.end)
+            return self._is_static_lvalue(expr.target) and ok_s and ok_e
+        if isinstance(expr, ast.Call) and isinstance(expr.callee, ast.Var):
+            if expr.callee.name in ("ukuran", "sejajar", "geser"):
+                return True
+            if expr.callee.name in ("Ada", "Ok", "Galat"):
+                return all(self._is_static_const_init(a) for a in expr.args)
+        return False
 
     def _check_compile_assert(self, stmt: ast.CompileAssertStmt) -> None:
         env = self._current_const_env()
@@ -1417,6 +1667,11 @@ class IntiChecker:
         self.unsafe_depth = 0
         self.in_defer = False
         self._loop_break_stack = []
+        self._in_expr_lambda_depth = 0
+        self._loop_depth_in_lambda = 0
+        self._defer_loop_depth = 0
+        self._direct_match_ids = set()
+        self._scope_deferred_moves = [set()]
 
         saved_state = self._snapshot()
         self.scopes.append({})
@@ -1427,6 +1682,7 @@ class IntiChecker:
                     is_param=True, initialized=True, node=fn, origin=None,
                 )
             terminated = self._check_block(fn.body, push_scope=False)
+            self._check_deferred_moves_at_exit(self._scope_deferred_moves[-1], fn.body)
             if (
                 not terminated
                 and not _is_void(sig.return_type)
@@ -1448,30 +1704,46 @@ class IntiChecker:
                     )
         finally:
             self.scopes.pop()
+            self._scope_deferred_moves.pop()
             self._restore(saved_state)
             self.current_fn_name = None
             self.current_ret_type = None
+
+    def _check_deferred_moves_at_exit(self, deferred_vids: Set[int], node: Any) -> None:
+        for vid in deferred_vids:
+            if self.var_state.get(vid) == "moved":
+                vname = self._var_name_by_id(vid)
+                self._emit(
+                    "E005",
+                    f"Nilai '{vname}' sudah dipindahkan sebelum keluar blok padahal juga dipindahkan oleh 'tunda' (double-move)",
+                    node,
+                    hint=f"Jangan pindahkan '{vname}' lagi setelah menjadwalkan pemindahannya di dalam 'tunda'",
+                )
 
     def _check_block(self, block: ast.Block, push_scope: bool = True) -> bool:
         if block is None:
             return False
         if push_scope:
             self.scopes.append({})
+            self._scope_deferred_moves.append(set())
         terminated = False
         try:
             for st in block.statements:
                 if self._check_stmt(st):
                     terminated = True
+            if push_scope and not terminated:
+                self._check_deferred_moves_at_exit(self._scope_deferred_moves[-1], block)
         finally:
             if push_scope:
                 self.scopes.pop()
+                self._scope_deferred_moves.pop()
         return terminated
 
     def _check_stmt(self, stmt: Any) -> bool:
         if stmt is None:
             return False
 
-        # Pernyataan dinamis terlarang (E001)
+        # Pernyataan dinamis / deklarasi tingkat atas bersarang terlarang (E001)
         forbidden_map = (
             (ast.ClassDecl, "kelas"),
             (ast.TryStmt, "coba/tangkap"),
@@ -1485,10 +1757,15 @@ class IntiChecker:
             (ast.ImportStmt, "impor"),
             (ast.ForInStmt, "perulangan iterator dinamis 'untuk ... dalam ...'"),
             (ast.FnDecl, "fungsi bersarang"),
+            (ast.StructDecl, "deklarasi struktur bersarang di dalam fungsi"),
+            (ast.UnionDecl, "deklarasi gabungan bersarang di dalam fungsi"),
+            (ast.EnumDecl, "deklarasi enum bersarang di dalam fungsi"),
+            (ast.ExternDecl, "deklarasi eksternal bersarang di dalam fungsi"),
+            (ast.StaticDecl, "deklarasi statis bersarang di dalam fungsi"),
         )
         for cls_t, label in forbidden_map:
             if isinstance(stmt, cls_t):
-                self._emit("E001", f"Konstruksi dinamis '{label}' tidak diperbolehkan pada profil inti", stmt)
+                self._emit("E001", f"Konstruksi '{label}' tidak diperbolehkan pada profil inti", stmt)
                 return False
 
         if isinstance(stmt, ast.Block):
@@ -1498,6 +1775,16 @@ class IntiChecker:
             return self._check_let_decl(stmt)
 
         if isinstance(stmt, ast.ExprStmt):
+            if isinstance(stmt.expr, ast.MatchExpr):
+                self._direct_match_ids.add(id(stmt.expr))
+                t, _orig = self._check_expr(stmt.expr, expected=_t_prim("kosong", stmt.expr))
+                return _is_never(t)
+            if (
+                isinstance(stmt.expr, ast.AssignExpr)
+                and stmt.expr.op == "="
+                and isinstance(stmt.expr.value, ast.MatchExpr)
+            ):
+                self._direct_match_ids.add(id(stmt.expr.value))
             t, _orig = self._check_expr(stmt.expr)
             return _is_never(t)
 
@@ -1509,15 +1796,33 @@ class IntiChecker:
                 self.unsafe_depth -= 1
 
         if isinstance(stmt, ast.DeferStmt):
+            snap = self._snapshot()
             prev_defer = self.in_defer
+            prev_defer_loop = self._defer_loop_depth
             self.in_defer = True
+            self._defer_loop_depth = 0
             try:
                 if stmt.is_block:
                     self._check_block(stmt.body, push_scope=True)
                 else:
                     self._check_stmt(stmt.body)
+                # Catat variabel yang dipindahkan di dalam `tunda` untuk mendeteksi double-move
+                for vid, pre_st in snap[0].items():
+                    if pre_st == "init" and self.var_state.get(vid) == "moved":
+                        if self._scope_deferred_moves:
+                            if vid in self._scope_deferred_moves[-1]:
+                                vname = self._var_name_by_id(vid)
+                                self._emit(
+                                    "E005",
+                                    f"Nilai '{vname}' dipindahkan lebih dari sekali oleh blok 'tunda' pada lingkup yang sama",
+                                    stmt,
+                                )
+                            else:
+                                self._scope_deferred_moves[-1].add(vid)
             finally:
                 self.in_defer = prev_defer
+                self._defer_loop_depth = prev_defer_loop
+                self._restore(snap)
             return False
 
         if isinstance(stmt, ast.InlineAsmStmt):
@@ -1533,11 +1838,31 @@ class IntiChecker:
             return True
 
         if isinstance(stmt, ast.BreakStmt):
+            if self.in_defer and self._defer_loop_depth == 0:
+                self._emit("E002", "Pernyataan 'berhenti' tidak diperbolehkan keluar dari blok 'tunda'", stmt)
+                return False
+            if self._in_expr_lambda_depth > 0 and self._loop_depth_in_lambda == 0:
+                self._emit(
+                    "E002",
+                    "Pernyataan 'kembalikan'/'berhenti'/'lanjut' tidak diizinkan di dalam ekspresi 'cocokkan'/'bahaya' bersarang; simpan hasil ke variabel sementara terlebih dahulu",
+                    stmt,
+                )
+                return False
             if self._loop_break_stack:
                 self._loop_break_stack[-1] = True
             return False
 
         if isinstance(stmt, ast.ContinueStmt):
+            if self.in_defer and self._defer_loop_depth == 0:
+                self._emit("E002", "Pernyataan 'lanjut' tidak diperbolehkan keluar dari blok 'tunda'", stmt)
+                return False
+            if self._in_expr_lambda_depth > 0 and self._loop_depth_in_lambda == 0:
+                self._emit(
+                    "E002",
+                    "Pernyataan 'kembalikan'/'berhenti'/'lanjut' tidak diizinkan di dalam ekspresi 'cocokkan'/'bahaya' bersarang; simpan hasil ke variabel sementara terlebih dahulu",
+                    stmt,
+                )
+                return False
             return False
 
         if isinstance(stmt, ast.IfStmt):
@@ -1584,6 +1909,8 @@ class IntiChecker:
             self._define_var(stmt.name, decl_type, is_const=stmt.is_const, initialized=False, node=stmt)
             return False
 
+        if isinstance(stmt.value, ast.MatchExpr):
+            self._direct_match_ids.add(id(stmt.value))
         val_t, val_orig = self._consume_expr(stmt.value, expected=decl_type)
         if decl_type is not None:
             self._check_assignable(decl_type, val_t, stmt.value, f"variabel '{stmt.name}'")
@@ -1620,6 +1947,13 @@ class IntiChecker:
         if self.in_defer:
             self._emit("E002", "Pernyataan 'kembalikan' tidak diperbolehkan di dalam blok 'tunda'", stmt)
             return
+        if self._in_expr_lambda_depth > 0:
+            self._emit(
+                "E002",
+                "Pernyataan 'kembalikan'/'berhenti'/'lanjut' tidak diizinkan di dalam ekspresi 'cocokkan'/'bahaya' bersarang; simpan hasil ke variabel sementara terlebih dahulu",
+                stmt,
+            )
+            return
         ret_t = self.current_ret_type
         if ret_t is None:
             return
@@ -1637,8 +1971,14 @@ class IntiChecker:
                     f"Fungsi '{self.current_fn_name}' mengharapkan nilai kembali bertipe '{_display_type(ret_t)}'",
                     stmt,
                 )
+            for def_set in self._scope_deferred_moves:
+                self._check_deferred_moves_at_exit(def_set, stmt)
             return
+        if isinstance(stmt.value, ast.MatchExpr):
+            self._direct_match_ids.add(id(stmt.value))
         val_t, val_orig = self._consume_expr(stmt.value, expected=ret_t)
+        for def_set in self._scope_deferred_moves:
+            self._check_deferred_moves_at_exit(def_set, stmt)
         if _is_void(ret_t):
             if not _is_void(val_t) and not isinstance(val_t, _ErrorType):
                 self._emit(
@@ -1725,10 +2065,16 @@ class IntiChecker:
         is_infinite = isinstance(stmt.condition, ast.Literal) and stmt.condition.value is True
         snap = self._snapshot()
         self._loop_break_stack.append(False)
+        self._loop_depth_in_lambda += 1
+        if self.in_defer:
+            self._defer_loop_depth += 1
         try:
             self._check_block(stmt.body, push_scope=True)
             has_break = self._loop_break_stack[-1]
         finally:
+            self._loop_depth_in_lambda -= 1
+            if self.in_defer:
+                self._defer_loop_depth -= 1
             self._loop_break_stack.pop()
         self._check_loop_body_moves(snap, stmt.body)
         # Perulangan bisa 0 kali: kembalikan status inisialisasi luar, tapi pertahankan status `moved`
@@ -1751,11 +2097,17 @@ class IntiChecker:
                     )
             snap = self._snapshot()
             self._loop_break_stack.append(False)
+            self._loop_depth_in_lambda += 1
+            if self.in_defer:
+                self._defer_loop_depth += 1
             try:
                 self._check_block(stmt.body, push_scope=True)
                 if stmt.step is not None:
                     self._check_expr(stmt.step)
             finally:
+                self._loop_depth_in_lambda -= 1
+                if self.in_defer:
+                    self._defer_loop_depth -= 1
                 self._loop_break_stack.pop()
             self._check_loop_body_moves(snap, stmt.body)
             self._join_branch_states([snap, self._snapshot()])
@@ -1788,10 +2140,16 @@ class IntiChecker:
         snap = self._snapshot()
         self.scopes.append({})
         self._loop_break_stack.append(False)
+        self._loop_depth_in_lambda += 1
+        if self.in_defer:
+            self._defer_loop_depth += 1
         try:
             self._define_var(stmt.var_name, loop_t, is_const=False, initialized=True, node=stmt)
             self._check_block(stmt.body, push_scope=False)
         finally:
+            self._loop_depth_in_lambda -= 1
+            if self.in_defer:
+                self._defer_loop_depth -= 1
             self._loop_break_stack.pop()
             self.scopes.pop()
         self._check_loop_body_moves(snap, stmt.body)
@@ -1808,9 +2166,15 @@ class IntiChecker:
             )
         snap = self._snapshot()
         self._loop_break_stack.append(False)
+        self._loop_depth_in_lambda += 1
+        if self.in_defer:
+            self._defer_loop_depth += 1
         try:
             self._check_block(stmt.body, push_scope=True)
         finally:
+            self._loop_depth_in_lambda -= 1
+            if self.in_defer:
+                self._defer_loop_depth -= 1
             self._loop_break_stack.pop()
         self._check_loop_body_moves(snap, stmt.body)
         self._join_branch_states([snap, self._snapshot()])
@@ -1849,22 +2213,61 @@ class IntiChecker:
     ) -> Tuple[ast.TypeExpr, Optional[str]]:
         """Periksa ekspresi dan pindahkan kepemilikan jika nilainya bertipe `@milik`."""
         t, orig = self._check_expr(node, expected=expected)
-        if isinstance(node, ast.Var) and self._is_owned_type(t):
+        if not self._is_owned_type(t):
+            return t, orig
+        self._mark_moved_lvalue(node, require_owned_msg=True)
+        return t, orig
+
+    def _mark_moved_lvalue(self, node: Any, require_owned_msg: bool = False) -> None:
+        if isinstance(node, ast.Var):
             info = self._lookup_var(node.name)
             if info is not None:
                 if info.is_static:
                     self._emit(
                         "E005",
-                        f"Tidak dapat memindahkan kepemilikan nilai '@milik' dari variabel statis '{info.name}'",
+                        f"Tidak dapat memindahkan kepemilikan dari variabel statis '{info.name}'",
                         node,
                     )
                 elif self.var_state.get(info.var_id) == "init":
                     self.var_state[info.var_id] = "moved"
-        elif isinstance(node, ast.Dot) and self._is_owned_type(t):
-            root = self._root_var_of_lvalue(node.obj)
-            if root is not None and not root.is_static and self.var_state.get(root.var_id) == "init":
-                self.var_state[root.var_id] = "moved"
-        return t, orig
+        elif isinstance(node, ast.Dot):
+            obj_t = _canon_type(self.expr_types.get(id(node.obj)))
+            if isinstance(obj_t, ast.TypePointer) or self._target_traverses_indirection(node.obj):
+                self._emit(
+                    "E005",
+                    f"Tidak dapat memindahkan nilai '@milik' melalui pointer/irisan '.{node.name}'",
+                    node,
+                )
+            else:
+                root = self._root_var_of_lvalue(node.obj)
+                if root is not None:
+                    if root.is_static:
+                        self._emit("E005", f"Tidak dapat memindahkan nilai '@milik' dari variabel statis '{root.name}'", node)
+                    elif self.var_state.get(root.var_id) == "init":
+                        self.var_state[root.var_id] = "moved"
+        elif isinstance(node, ast.Index):
+            obj_t = _canon_type(self.expr_types.get(id(node.obj)))
+            if isinstance(obj_t, (ast.TypeSlice, ast.TypePointer)) or self._target_traverses_indirection(node.obj):
+                self._emit(
+                    "E005",
+                    "Tidak dapat memindahkan nilai '@milik' keluar dari irisan atau pointer melalui indeks '[...]'",
+                    node,
+                )
+            else:
+                root = self._root_var_of_lvalue(node.obj)
+                if root is not None:
+                    if root.is_static:
+                        self._emit("E005", f"Tidak dapat memindahkan nilai '@milik' dari variabel statis '{root.name}'", node)
+                    elif self.var_state.get(root.var_id) == "init":
+                        self.var_state[root.var_id] = "moved"
+                else:
+                    self._emit("E005", "Tidak dapat memindahkan nilai '@milik' dari ekspresi indeks", node)
+        elif isinstance(node, ast.DerefExpr):
+            self._emit(
+                "E005",
+                "Tidak dapat memindahkan nilai '@milik' keluar dari dereferensi pointer '*ptr'",
+                node,
+            )
 
     def _check_var_readable(self, info: _VarInfo, node: Any) -> None:
         st = self.var_state.get(info.var_id, "init")
@@ -1960,7 +2363,7 @@ class IntiChecker:
                     )
                 if obj_t.is_const:
                     self._emit("E009", f"Tidak dapat mengubah bidang melalui pointer tetap '{_display_type(obj_t)}'", target)
-                ft = self._lookup_struct_or_union_field(obj_t.inner, target.name, target)
+                ft = self._lookup_struct_or_union_field(obj_t.inner, target.name, target, is_read=False)
                 self._record_expr(target, ft)
                 return ft, None
             # Periksa imutabilitas root variabel jika bukan melalui deref pointer
@@ -1970,7 +2373,7 @@ class IntiChecker:
                     self._emit("E009", f"Tidak dapat mengubah bidang pada konstanta '{root.name}'", target)
             elif self._target_traverses_const_deref(target.obj):
                 self._emit("E009", "Tidak dapat mengubah bidang melalui pointer tetap '*tetap T'", target)
-            ft = self._lookup_struct_or_union_field(obj_t, target.name, target)
+            ft = self._lookup_struct_or_union_field(obj_t, target.name, target, is_read=is_read_too)
             self._record_expr(target, ft)
             return ft, None
 
@@ -2026,6 +2429,16 @@ class IntiChecker:
             cur = cur.obj
         return isinstance(cur, ast.DerefExpr)
 
+    def _target_traverses_indirection(self, node: Any) -> bool:
+        """Deteksi apakah lvalue melewati dereferensi pointer, auto-deref pointer, atau irisan."""
+        cur = node
+        while isinstance(cur, (ast.Dot, ast.Index)):
+            ot = _canon_type(self.expr_types.get(id(cur.obj)))
+            if isinstance(ot, (ast.TypePointer, ast.TypeSlice)):
+                return True
+            cur = cur.obj
+        return isinstance(cur, ast.DerefExpr)
+
     def _target_traverses_const_deref(self, node: Any) -> bool:
         cur = node
         while isinstance(cur, (ast.Dot, ast.Index)):
@@ -2062,7 +2475,7 @@ class IntiChecker:
                 )
 
     def _lookup_struct_or_union_field(
-        self, owner_t: ast.TypeExpr, field_name: str, node: Any
+        self, owner_t: ast.TypeExpr, field_name: str, node: Any, is_read: bool = True
     ) -> ast.TypeExpr:
         ct = _canon_type(owner_t)
         if isinstance(ct, _ErrorType):
@@ -2079,13 +2492,39 @@ class IntiChecker:
                 udecl = self.unions[ct.name]
                 for f in udecl.fields:
                     if f.name == field_name:
+                        if is_read and self.unsafe_depth <= 0:
+                            self._emit(
+                                "E003",
+                                f"Membaca bidang gabungan (union) '{ct.name}.{field_name}' hanya diperbolehkan di dalam blok 'bahaya {{ ... }}'",
+                                node,
+                                hint=_BAHAYA_HINT,
+                            )
                         return f.type_expr
                 self._emit("E010", f"Bidang '{field_name}' tidak ditemukan pada gabungan '{ct.name}'", node)
                 return _ErrorType()
         self._emit("E010", f"Tipe '{_display_type(ct)}' tidak memiliki bidang '.{field_name}'", node)
         return _ErrorType()
 
+    def _is_bitfield_dot(self, dot_node: ast.Dot) -> bool:
+        obj_t = _canon_type(self.expr_types.get(id(dot_node.obj)))
+        if isinstance(obj_t, ast.TypePointer):
+            obj_t = _canon_type(obj_t.inner)
+        if isinstance(obj_t, ast.TypeNamed) and obj_t.name in self.structs:
+            return any(
+                f.name == dot_node.name and f.bit_width is not None
+                for f in self.structs[obj_t.name].fields
+            )
+        return False
+
     def _check_expr(
+        self, node: Any, expected: Optional[ast.TypeExpr] = None
+    ) -> Tuple[ast.TypeExpr, Optional[str]]:
+        t, orig = self._check_expr_inner(node, expected)
+        if node is not None and orig is not None:
+            self.expr_origins[id(node)] = orig
+        return t, orig
+
+    def _check_expr_inner(
         self, node: Any, expected: Optional[ast.TypeExpr] = None
     ) -> Tuple[ast.TypeExpr, Optional[str]]:
         if node is None:
@@ -2099,13 +2538,18 @@ class IntiChecker:
         if isinstance(node, ast.Var):
             return self._check_var_expr(node, expected)
 
-        # Blok bahaya di posisi ekspresi
+        # Blok bahaya di posisi ekspresi (diturunkan via lambda IIFE -> tolak escape kembalikan/berhenti/lanjut)
         if isinstance(node, ast.UnsafeBlock):
+            prev_loop = self._loop_depth_in_lambda
+            self._in_expr_lambda_depth += 1
+            self._loop_depth_in_lambda = 0
             self.unsafe_depth += 1
             try:
                 term = self._check_block(node.body, push_scope=True)
             finally:
                 self.unsafe_depth -= 1
+                self._in_expr_lambda_depth -= 1
+                self._loop_depth_in_lambda = prev_loop
             t = _t_prim("tak_kembali", node) if term else _t_prim("kosong", node)
             self._record_expr(node, t)
             return t, None
@@ -2317,7 +2761,7 @@ class IntiChecker:
     ) -> Tuple[ast.TypeExpr, Optional[str]]:
         ce = _canon_type(expected) if expected is not None else None
         elem_exp = ce.elem if isinstance(ce, ast.TypeArray) else None
-        val_t, val_orig = self._check_expr(node.value, expected=elem_exp)
+        val_t, val_orig = self._consume_expr(node.value, expected=elem_exp)
         final_elem = elem_exp if elem_exp is not None else self._finalize_type(val_t)
         if elem_exp is not None:
             self._check_assignable(elem_exp, val_t, node.value, "nilai pengulangan array")
@@ -2326,13 +2770,13 @@ class IntiChecker:
         except ConstEvalError as exc:
             self._emit("E012", f"Jumlah elemen '[nilai; N]' harus ekspresi konstan: {exc}", node.count)
             return _ErrorType(), None
-        if not isinstance(count_val, int) or isinstance(count_val, bool) or count_val < 0:
-            self._emit("E012", f"Jumlah elemen '[nilai; N]' harus bilangan bulat non-negatif, mendapat {count_val!r}", node.count)
+        if not isinstance(count_val, int) or isinstance(count_val, bool) or count_val <= 0:
+            self._emit("E012", f"Ukuran array tetap '[nilai; N]' harus lebih besar dari 0, mendapat {count_val!r}", node.count)
             return _ErrorType(), None
-        if count_val > 1 and isinstance(node.value, ast.Var) and self._is_owned_type(final_elem):
+        if count_val > 1 and self._is_owned_type(final_elem):
             self._emit(
                 "E005",
-                f"Tidak dapat menggandakan nilai '@milik' '{node.value.name}' sebanyak {count_val} kali dalam array",
+                f"Tidak dapat menggandakan nilai bertipe '@milik' sebanyak {count_val} kali dalam array",
                 node,
             )
         arr_t = ast.TypeArray(final_elem, ast.Literal(count_val, node.line, node.col), node.line, node.col)
@@ -2478,8 +2922,12 @@ class IntiChecker:
         # Pergeseran bit: `<<`, `>>`
         if op in ("<<", ">>"):
             if isinstance(clt, _UntypedInt) and isinstance(crt, _UntypedInt):
-                if crt.value < 0:
-                    self._emit("E002", "Jumlah geser bit tidak boleh negatif", node.right)
+                if crt.value < 0 or crt.value >= 64:
+                    self._emit(
+                        "E012",
+                        f"Jumlah geser bit konstan ({crt.value}) di luar rentang valid 0..63",
+                        node.right,
+                    )
                     return _ErrorType(), None
                 val = (clt.value << crt.value) if op == "<<" else (clt.value >> crt.value)
                 res = _UntypedInt(val, node.line, node.col)
@@ -2491,22 +2939,51 @@ class IntiChecker:
             if not (isinstance(crt, _UntypedInt) or _is_int_type(crt)):
                 self._emit("E002", f"Operator '{op}' membutuhkan bilangan bulat di sisi kanan, mendapat '{_display_type(crt)}'", node.right)
                 return _ErrorType(), None
+            res_t = self._finalize_type(clt) if isinstance(clt, _UntypedInt) else clt
+            bw = int_bit_width(res_t.name, self.ptr_bits) if isinstance(res_t, ast.TypePrimitive) else 64
+            shift_const = None
+            if isinstance(crt, _UntypedInt):
+                shift_const = crt.value
+            else:
+                try:
+                    sv = eval_const_expr(node.right, self.layout, self._current_const_env())
+                    if isinstance(sv, int) and not isinstance(sv, bool):
+                        shift_const = sv
+                except ConstEvalError:
+                    pass
+            if shift_const is not None and bw is not None and (shift_const < 0 or shift_const >= bw):
+                self._emit(
+                    "E012",
+                    f"Jumlah geser bit konstan ({shift_const}) di luar rentang valid 0..{bw - 1} untuk tipe '{_display_type(res_t)}'",
+                    node.right,
+                )
             if isinstance(crt, _UntypedInt):
                 self._record_expr(node.right, _t_prim("u32", node.right))
-            res_t = self._finalize_type(clt) if isinstance(clt, _UntypedInt) else clt
             self._record_expr(node, res_t)
             return res_t, None
 
         # Perbandingan kesetaraan & urutan
         if op in ("==", "!=", "<", "<=", ">", ">="):
             unified = self._unify_binary_operands(clt, crt, node.left, node.right, node, op)
-            if unified is not None and op in ("<", "<=", ">", ">="):
-                if not (_is_numeric_type(unified) or isinstance(unified, ast.TypePointer)):
-                    self._emit(
-                        "E002",
-                        f"Operator perbandingan '{op}' tidak berlaku pada tipe '{_display_type(unified)}'",
-                        node,
+            if unified is not None:
+                if op in ("<", "<=", ">", ">="):
+                    if not (_is_numeric_type(unified) or isinstance(unified, ast.TypePointer)):
+                        self._emit(
+                            "E002",
+                            f"Operator perbandingan '{op}' tidak berlaku pada tipe '{_display_type(unified)}'",
+                            node,
+                        )
+                else:
+                    is_opt_null_cmp = (
+                        (isinstance(clt, ast.TypeOptional) and isinstance(crt, _NullLitType))
+                        or (isinstance(crt, ast.TypeOptional) and isinstance(clt, _NullLitType))
                     )
+                    if not is_opt_null_cmp and not self._supports_equality(unified):
+                        self._emit(
+                            "E002",
+                            f"Operator '{op}' tidak mendukung tipe agregat '{_display_type(unified)}' secara langsung; bandingkan bidangnya",
+                            node,
+                        )
             res = _t_prim("logika", node)
             self._record_expr(node, res)
             return res, None
@@ -2625,6 +3102,10 @@ class IntiChecker:
             if var_info is not None:
                 self.var_state[var_info.var_id] = "init"
                 self.var_origin[var_info.var_id] = val_orig
+            elif val_orig is not None and not self._target_traverses_indirection(node.target):
+                root = self._root_var_of_lvalue(node.target)
+                if root is not None and not root.is_static:
+                    self.var_origin[root.var_id] = val_orig
             self._record_expr(node, target_t)
             return target_t, val_orig
 
@@ -2647,6 +3128,22 @@ class IntiChecker:
             if base_op in ("<<", ">>"):
                 if not _is_int_type(target_t) or not (isinstance(val_t, _UntypedInt) or _is_int_type(val_t)):
                     self._emit("E002", f"Operator '{node.op}' membutuhkan bilangan bulat", node)
+                else:
+                    bw = int_bit_width(target_t.name, self.ptr_bits) if isinstance(target_t, ast.TypePrimitive) else 64
+                    shift_const = val_t.value if isinstance(val_t, _UntypedInt) else None
+                    if shift_const is None:
+                        try:
+                            sv = eval_const_expr(node.value, self.layout, self._current_const_env())
+                            if isinstance(sv, int) and not isinstance(sv, bool):
+                                shift_const = sv
+                        except ConstEvalError:
+                            pass
+                    if shift_const is not None and bw is not None and (shift_const < 0 or shift_const >= bw):
+                        self._emit(
+                            "E012",
+                            f"Jumlah geser bit konstan ({shift_const}) di luar rentang valid 0..{bw - 1} untuk tipe '{_display_type(target_t)}'",
+                            node.value,
+                        )
             else:
                 self._check_assignable(target_t, val_t, node.value, f"penugasan '{node.op}'")
         self._record_expr(node, target_t)
@@ -2768,45 +3265,48 @@ class IntiChecker:
         if isinstance(inner_t, _ErrorType):
             return _ErrorType(), None
 
+        if isinstance(op, ast.Dot) and self._is_bitfield_dot(op):
+            self._emit("E002", f"Tidak dapat mengambil alamat bidang bitfield '.{op.name}'", node)
+            return _ErrorType(), None
+
         is_const = False
         origin: Optional[str] = None
 
-        # Tentukan asal stack & imutabilitas
+        # Tentukan asal stack & imutabilitas (berhenti saat melewati deref / auto-deref pointer / slice)
         cur = op
-        traverses_deref = False
+        traverses_indirection = False
         while isinstance(cur, (ast.Dot, ast.Index)):
+            obj_t = _canon_type(self.expr_types.get(id(cur.obj)))
+            if isinstance(obj_t, (ast.TypePointer, ast.TypeSlice)):
+                traverses_indirection = True
+                if obj_t.is_const:
+                    is_const = True
+                origin = self.expr_origins.get(id(cur.obj))
+                if origin is None and isinstance(cur.obj, ast.Var):
+                    vinfo = self._lookup_var(cur.obj.name)
+                    if vinfo is not None:
+                        origin = self.var_origin.get(vinfo.var_id)
+                break
             cur = cur.obj
-        if isinstance(cur, ast.DerefExpr):
-            traverses_deref = True
-            pt = self.expr_types.get(id(cur.operand))
-            if isinstance(pt, ast.TypePointer) and pt.is_const:
-                is_const = True
-            # Asal pointer berasal dari operan deref (mis. param ptr -> None, &lokal / p+1 -> lokal)
-            origin = self.expr_origins.get(id(cur.operand))
-            if origin is None and isinstance(cur.operand, ast.Var):
-                vinfo = self._lookup_var(cur.operand.name)
-                if vinfo is not None:
-                    origin = self.var_origin.get(vinfo.var_id)
-        elif isinstance(cur, ast.Var):
-            vinfo = self._lookup_var(cur.name)
-            if vinfo is not None:
-                if vinfo.is_const:
-                    is_const = True
-                if not vinfo.is_static:
-                    # Variabel lokal atau parameter by-value berada di stack fungsi ini!
-                    origin = vinfo.name
 
-        # Jika mengambil alamat elemen dari irisan `&tetap [T]`
-        if not traverses_deref and isinstance(op, ast.Index):
-            arr_or_sl = self.expr_types.get(id(op.obj))
-            if isinstance(arr_or_sl, ast.TypeSlice):
-                if arr_or_sl.is_const:
+        if not traverses_indirection:
+            if isinstance(cur, ast.DerefExpr):
+                pt = _canon_type(self.expr_types.get(id(cur.operand)))
+                if isinstance(pt, ast.TypePointer) and pt.is_const:
                     is_const = True
-                # Jika slice berasal dari parameter, bukan stack lokal
-                if isinstance(op.obj, ast.Var):
-                    sinfo = self._lookup_var(op.obj.name)
-                    if sinfo is not None:
-                        origin = self.var_origin.get(sinfo.var_id)
+                origin = self.expr_origins.get(id(cur.operand))
+                if origin is None and isinstance(cur.operand, ast.Var):
+                    vinfo = self._lookup_var(cur.operand.name)
+                    if vinfo is not None:
+                        origin = self.var_origin.get(vinfo.var_id)
+            elif isinstance(cur, ast.Var):
+                vinfo = self._lookup_var(cur.name)
+                if vinfo is not None:
+                    if vinfo.is_const:
+                        is_const = True
+                    if not vinfo.is_static:
+                        # Variabel lokal atau parameter by-value berada di stack fungsi ini!
+                        origin = vinfo.name
 
         ptr_t = ast.TypePointer(_canon_type(inner_t), is_const=is_const, is_volatile=False, line=node.line, col=node.col)
         self._record_expr(node, ptr_t)
@@ -2820,7 +3320,7 @@ class IntiChecker:
                 node,
                 hint=_BAHAYA_HINT,
             )
-        pt, _orig = self._check_expr(node.operand)
+        pt, orig = self._check_expr(node.operand)
         pt = _canon_type(pt)
         if isinstance(pt, _ErrorType):
             return _ErrorType(), None
@@ -2828,19 +3328,20 @@ class IntiChecker:
             self._emit("E002", f"Operator '*' membutuhkan tipe pointer, mendapat '{_display_type(pt)}'", node)
             return _ErrorType(), None
         self._record_expr(node, pt.inner)
-        return pt.inner, None
+        out_orig: Optional[str] = None
+        if self._may_contain_ref(pt.inner):
+            if isinstance(node.operand, ast.AddrOfExpr) and isinstance(node.operand.operand, ast.Var):
+                vinfo = self._lookup_var(node.operand.operand.name)
+                out_orig = self.var_origin.get(vinfo.var_id) if vinfo is not None else orig
+            else:
+                out_orig = orig
+        return pt.inner, out_orig
 
     def _check_move_expr(
         self, node: ast.MoveExpr, expected: Optional[ast.TypeExpr]
     ) -> Tuple[ast.TypeExpr, Optional[str]]:
         t, orig = self._check_expr(node.operand, expected=expected)
-        if isinstance(node.operand, ast.Var):
-            info = self._lookup_var(node.operand.name)
-            if info is not None:
-                if info.is_static:
-                    self._emit("E005", f"Tidak dapat menggunakan 'pindah' pada variabel statis '{info.name}'", node)
-                elif self.var_state.get(info.var_id) == "init":
-                    self.var_state[info.var_id] = "moved"
+        self._mark_moved_lvalue(node.operand, require_owned_msg=False)
         self._record_expr(node, t)
         return t, orig
 
@@ -2911,12 +3412,18 @@ class IntiChecker:
                     return ce, None
                 return _NullLitType(node.line, node.col), None
             if node.variant == "Ada":
+                inner_exp = ce.inner if isinstance(ce, ast.TypeOptional) else None
+                if _is_void(inner_exp) and not node.args and not node.named_args:
+                    res = ast.TypeOptional(inner_exp, node.line, node.col)
+                    self._record_expr(node, res)
+                    return res, None
                 if len(node.args) != 1 or node.named_args:
                     self._emit("E011", f"'Opsi::Ada' membutuhkan tepat 1 argumen, mendapat {len(node.args)}", node)
                     return _ErrorType(), None
-                inner_exp = ce.inner if isinstance(ce, ast.TypeOptional) else None
                 vt, vo = self._consume_expr(node.args[0], expected=inner_exp)
-                inner_t = inner_exp if inner_exp is not None else self._finalize_type(vt)
+                inner_t = inner_exp if inner_exp is not None else (
+                    _t_prim("kosong", node) if isinstance(vt, _NullLitType) else self._finalize_type(vt)
+                )
                 if inner_exp is not None:
                     self._check_assignable(inner_exp, vt, node.args[0], "nilai 'Opsi::Ada'")
                 res = ast.TypeOptional(inner_t, node.line, node.col)
@@ -2930,18 +3437,24 @@ class IntiChecker:
             if node.variant not in ("Ok", "Galat"):
                 self._emit("E010", f"Varian tidak dikenal '{node.variant}' pada 'Hasil' (gunakan Ok atau Galat)", node)
                 return _ErrorType(), None
-            if len(node.args) != 1 or node.named_args:
-                self._emit("E011", f"'Hasil::{node.variant}' membutuhkan tepat 1 argumen, mendapat {len(node.args)}", node)
-                return _ErrorType(), None
             if isinstance(ce, ast.TypeNamed) and ce.name == "Hasil" and len(ce.type_args) == 2:
                 ok_t, err_t = ce.type_args
                 target_arg = ok_t if node.variant == "Ok" else err_t
+                if _is_void(target_arg) and not node.args and not node.named_args:
+                    self._record_expr(node, ce)
+                    return ce, None
+                if len(node.args) != 1 or node.named_args:
+                    self._emit("E011", f"'Hasil::{node.variant}' membutuhkan tepat 1 argumen, mendapat {len(node.args)}", node)
+                    return _ErrorType(), None
                 vt, vo = self._consume_expr(node.args[0], expected=target_arg)
                 self._check_assignable(target_arg, vt, node.args[0], f"argumen 'Hasil::{node.variant}'")
                 self._record_expr(node, ce)
                 return ce, vo
+            if len(node.args) != 1 or node.named_args:
+                self._emit("E011", f"'Hasil::{node.variant}' membutuhkan tepat 1 argumen, mendapat {len(node.args)}", node)
+                return _ErrorType(), None
             vt, vo = self._consume_expr(node.args[0])
-            ft = self._finalize_type(vt)
+            ft = _t_prim("kosong", node) if isinstance(vt, _NullLitType) else self._finalize_type(vt)
             res = (
                 ast.TypeNamed("Hasil", [ft, _t_prim("i32", node)], node.line, node.col)
                 if node.variant == "Ok"
@@ -3035,13 +3548,13 @@ class IntiChecker:
                     node,
                     hint=_BAHAYA_HINT,
                 )
-            ft = self._lookup_struct_or_union_field(ct.inner, node.name, node)
+            ft = self._lookup_struct_or_union_field(ct.inner, node.name, node, is_read=False)
             self._record_expr(node, ft)
-            return ft, None
+            return ft, obj_orig if self._may_contain_ref(ft) else None
 
-        ft = self._lookup_struct_or_union_field(ct, node.name, node)
+        ft = self._lookup_struct_or_union_field(ct, node.name, node, is_read=True)
         self._record_expr(node, ft)
-        return ft, obj_orig if isinstance(_canon_type(ft), (ast.TypePointer, ast.TypeSlice)) else None
+        return ft, obj_orig if self._may_contain_ref(ft) else None
 
     def _check_index(self, node: ast.Index) -> Tuple[ast.TypeExpr, Optional[str]]:
         obj_t, obj_orig = self._check_expr(node.obj)
@@ -3052,11 +3565,11 @@ class IntiChecker:
         if isinstance(ct, ast.TypeArray):
             self._check_index_bounds(ct, node.index, idx_t, node)
             self._record_expr(node, ct.elem)
-            return ct.elem, obj_orig if isinstance(_canon_type(ct.elem), (ast.TypePointer, ast.TypeSlice)) else None
+            return ct.elem, obj_orig if self._may_contain_ref(ct.elem) else None
         if isinstance(ct, ast.TypeSlice):
             self._check_index_int(idx_t, node.index)
             self._record_expr(node, ct.elem)
-            return ct.elem, None
+            return ct.elem, obj_orig if self._may_contain_ref(ct.elem) else None
         if isinstance(ct, ast.TypePointer):
             if self.unsafe_depth <= 0:
                 self._emit(
@@ -3067,7 +3580,7 @@ class IntiChecker:
                 )
             self._check_index_int(idx_t, node.index)
             self._record_expr(node, ct.inner)
-            return ct.inner, None
+            return ct.inner, obj_orig if self._may_contain_ref(ct.inner) else None
         self._emit("E002", f"Tipe '{_display_type(ct)}' tidak mendukung pengindeksan '[...]'", node)
         return _ErrorType(), None
 
@@ -3440,6 +3953,12 @@ class IntiChecker:
                 else:
                     if pt.is_const:
                         self._emit("E009", "Target 'atomik_banding_tukar' tidak boleh '*tetap T'", args[0])
+                    if not (_is_int_type(pt.inner) or _is_bool(pt.inner) or isinstance(pt.inner, ast.TypePointer)):
+                        self._emit(
+                            "E002",
+                            f"'atomik_banding_tukar' membutuhkan pointer ke integer/logika/pointer, mendapat '{_display_type(pt)}'",
+                            args[0],
+                        )
                     if not isinstance(ht, _ErrorType):
                         if not isinstance(ht, ast.TypePointer) or not self._types_equal(ht.inner, pt.inner):
                             self._emit("E002", f"Argumen harapan harus bertipe '*{_display_type(pt.inner)}', mendapat '{_display_type(ht)}'", args[1])
@@ -3516,12 +4035,18 @@ class IntiChecker:
             return res, None
 
         if name == "Ada":
-            if not self._require_arity(name, args, 1, node):
-                return _ErrorType(), None
             ce = _canon_type(expected) if expected is not None else None
             inner_exp = ce.inner if isinstance(ce, ast.TypeOptional) else None
+            if _is_void(inner_exp) and len(args) == 0:
+                res = ast.TypeOptional(inner_exp, node.line, node.col)
+                self._record_expr(node, res)
+                return res, None
+            if not self._require_arity(name, args, 1, node):
+                return _ErrorType(), None
             vt, vo = self._consume_expr(args[0], expected=inner_exp)
-            inner_t = inner_exp if inner_exp is not None else self._finalize_type(vt)
+            inner_t = inner_exp if inner_exp is not None else (
+                _t_prim("kosong", node) if isinstance(vt, _NullLitType) else self._finalize_type(vt)
+            )
             if inner_exp is not None:
                 self._check_assignable(inner_exp, vt, args[0], "argumen 'Ada'")
             res = ast.TypeOptional(inner_t, node.line, node.col)
@@ -3529,15 +4054,20 @@ class IntiChecker:
             return res, vo
 
         if name in ("Ok", "Galat"):
-            if not self._require_arity(name, args, 1, node):
-                return _ErrorType(), None
             ce = _canon_type(expected) if expected is not None else None
             if isinstance(ce, ast.TypeNamed) and ce.name == "Hasil" and len(ce.type_args) == 2:
                 target_arg = ce.type_args[0] if name == "Ok" else ce.type_args[1]
+                if _is_void(target_arg) and len(args) == 0:
+                    self._record_expr(node, ce)
+                    return ce, None
+                if not self._require_arity(name, args, 1, node):
+                    return _ErrorType(), None
                 vt, vo = self._consume_expr(args[0], expected=target_arg)
                 self._check_assignable(target_arg, vt, args[0], f"argumen '{name}'")
                 self._record_expr(node, ce)
                 return ce, vo
+            if not self._require_arity(name, args, 1, node):
+                return _ErrorType(), None
             self._emit("E002", f"Konstruktor '{name}(...)' membutuhkan konteks tipe 'Hasil<T, E>' yang eksplisit", node)
             return _ErrorType(), None
 
@@ -3564,8 +4094,12 @@ class IntiChecker:
     def _check_match(
         self, node: ast.MatchExpr, expected: Optional[ast.TypeExpr]
     ) -> Tuple[ast.TypeExpr, Optional[str]]:
-        subj_t, subj_orig = self._check_expr(node.subject)
+        subj_t, subj_orig = self._consume_expr(node.subject)
         cs = _canon_type(subj_t)
+
+        is_direct = id(node) in self._direct_match_ids
+        if is_direct:
+            self._direct_match_ids.discard(id(node))
 
         # Analisis exhaustiveness (E007)
         has_unconditional_wild = False
@@ -3578,77 +4112,93 @@ class IntiChecker:
         non_term_snaps: List[Tuple[Dict[int, str], Dict[int, Optional[str]]]] = []
         all_arms_terminate = True
 
-        for arm in node.arms:
-            self._restore(snap)
-            self.scopes.append({})
-            try:
-                is_uncond = arm.guard is None
-                if is_uncond and arm.is_default:
-                    has_unconditional_wild = True
+        prev_loop = self._loop_depth_in_lambda
+        if not is_direct:
+            self._in_expr_lambda_depth += 1
+            self._loop_depth_in_lambda = 0
+        try:
+            for arm in node.arms:
+                self._restore(snap)
+                self.scopes.append({})
+                self._scope_deferred_moves.append(set())
+                try:
+                    is_uncond = arm.guard is None
+                    if is_uncond and arm.is_default:
+                        has_unconditional_wild = True
 
-                for pat in arm.patterns:
-                    if pat.kind == "wildcard":
-                        if is_uncond:
-                            has_unconditional_wild = True
-                    elif pat.kind == "bind":
-                        if is_uncond:
-                            has_unconditional_wild = True
-                        self._define_var(
-                            pat.value, cs, is_const=False, initialized=True,
-                            node=pat, origin=subj_orig,
-                        )
-                    elif pat.kind == "literal":
-                        lt, _ = self._check_expr(pat.value, expected=cs if not isinstance(cs, _ErrorType) else None)
-                        if isinstance(cs, ast.TypeOptional) and isinstance(pat.value, ast.Literal) and pat.value.value is None:
+                    for pat in arm.patterns:
+                        if pat.kind == "wildcard":
                             if is_uncond:
-                                covered_variants.add("Kosong")
-                        elif _is_bool(cs) and isinstance(pat.value, ast.Literal) and isinstance(pat.value.value, bool):
+                                has_unconditional_wild = True
+                        elif pat.kind == "bind":
                             if is_uncond:
-                                covered_bools.add(pat.value.value)
-                        elif not isinstance(cs, _ErrorType):
-                            self._check_assignable(cs, lt, pat.value, "pola literal 'cocokkan'")
-                    elif pat.kind == "range":
-                        lo_t, _ = self._check_expr(pat.value[0], expected=cs if _is_int_type(cs) else None)
-                        hi_t, _ = self._check_expr(pat.value[1], expected=cs if _is_int_type(cs) else None)
-                        if not isinstance(cs, _ErrorType):
-                            self._check_assignable(cs, lo_t, pat.value[0], "batas bawah pola rentang")
-                            self._check_assignable(cs, hi_t, pat.value[1], "batas atas pola rentang")
-                    elif pat.kind == "enum":
-                        self._check_enum_match_pattern(pat, cs, subj_orig, is_uncond, covered_variants)
+                                has_unconditional_wild = True
+                            self._define_var(
+                                pat.value, cs, is_const=False, initialized=True,
+                                node=pat, origin=subj_orig,
+                            )
+                        elif pat.kind == "literal":
+                            lt, _ = self._check_expr(pat.value, expected=cs if not isinstance(cs, _ErrorType) else None)
+                            if isinstance(cs, ast.TypeOptional) and isinstance(pat.value, ast.Literal) and pat.value.value is None:
+                                if is_uncond:
+                                    covered_variants.add("Kosong")
+                            elif _is_bool(cs) and isinstance(pat.value, ast.Literal) and isinstance(pat.value.value, bool):
+                                if is_uncond:
+                                    covered_bools.add(pat.value.value)
+                            elif not isinstance(cs, _ErrorType):
+                                self._check_assignable(cs, lt, pat.value, "pola literal 'cocokkan'")
+                        elif pat.kind == "range":
+                            lo_t, _ = self._check_expr(pat.value[0], expected=cs if _is_int_type(cs) else None)
+                            hi_t, _ = self._check_expr(pat.value[1], expected=cs if _is_int_type(cs) else None)
+                            if not isinstance(cs, _ErrorType):
+                                self._check_assignable(cs, lo_t, pat.value[0], "batas bawah pola rentang")
+                                self._check_assignable(cs, hi_t, pat.value[1], "batas atas pola rentang")
+                        elif pat.kind == "enum":
+                            self._check_enum_match_pattern(pat, cs, subj_orig, is_uncond, covered_variants)
 
-                if arm.guard is not None:
-                    gt, _ = self._check_expr(arm.guard, expected=_t_prim("logika", arm.guard))
-                    if not isinstance(gt, _ErrorType) and not _is_bool(gt):
-                        self._emit("E002", f"Penjaga 'jika' pada 'cocokkan' harus bertipe 'logika', mendapat '{_display_type(gt)}'", arm.guard)
+                    if arm.guard is not None:
+                        gt, _ = self._check_expr(arm.guard, expected=_t_prim("logika", arm.guard))
+                        if not isinstance(gt, _ErrorType) and not _is_bool(gt):
+                            self._emit("E002", f"Penjaga 'jika' pada 'cocokkan' harus bertipe 'logika', mendapat '{_display_type(gt)}'", arm.guard)
 
-                arm_term = False
-                if not arm.body_is_block:
-                    bt, bo = self._consume_expr(arm.body, expected=expected)
-                    arm_types.append(bt)
-                    arm_origins.append(bo)
-                    if _is_never(bt):
-                        arm_term = True
-                else:
-                    stmts = arm.body.statements
-                    last_t: ast.TypeExpr = _t_prim("kosong", arm)
-                    last_o: Optional[str] = None
-                    for idx, st in enumerate(stmts):
-                        is_last = idx == len(stmts) - 1
-                        if is_last and isinstance(st, ast.ExprStmt):
-                            last_t, last_o = self._consume_expr(st.expr, expected=expected)
-                            if _is_never(last_t):
-                                arm_term = True
-                        else:
-                            if self._check_stmt(st):
-                                arm_term = True
-                    arm_types.append(_t_prim("tak_kembali", arm) if arm_term else last_t)
-                    arm_origins.append(last_o)
+                    arm_term = False
+                    if not arm.body_is_block:
+                        bt, bo = self._consume_expr(arm.body, expected=expected)
+                        arm_types.append(bt)
+                        arm_origins.append(bo)
+                        if _is_never(bt):
+                            arm_term = True
+                    else:
+                        stmts = arm.body.statements
+                        last_t: ast.TypeExpr = _t_prim("kosong", arm)
+                        last_o: Optional[str] = None
+                        for idx, st in enumerate(stmts):
+                            is_last = idx == len(stmts) - 1
+                            if is_last and isinstance(st, ast.ExprStmt) and not (
+                                expected is not None
+                                and _is_void(expected)
+                                and isinstance(st.expr, (ast.AssignExpr, ast.UpdateExpr))
+                            ):
+                                last_t, last_o = self._consume_expr(st.expr, expected=expected)
+                                if _is_never(last_t):
+                                    arm_term = True
+                            else:
+                                if self._check_stmt(st):
+                                    arm_term = True
+                        arm_types.append(_t_prim("tak_kembali", arm) if arm_term else last_t)
+                        arm_origins.append(last_o)
 
-                if not arm_term:
-                    all_arms_terminate = False
-                    non_term_snaps.append(self._snapshot())
-            finally:
-                self.scopes.pop()
+                    if not arm_term:
+                        self._check_deferred_moves_at_exit(self._scope_deferred_moves[-1], arm)
+                        all_arms_terminate = False
+                        non_term_snaps.append(self._snapshot())
+                finally:
+                    self.scopes.pop()
+                    self._scope_deferred_moves.pop()
+        finally:
+            if not is_direct:
+                self._in_expr_lambda_depth -= 1
+                self._loop_depth_in_lambda = prev_loop
 
         # Verifikasi exhaustiveness (E007)
         is_exhaustive = has_unconditional_wild
@@ -3760,10 +4310,15 @@ class IntiChecker:
             if is_uncond:
                 covered_variants.add(pat.variant_name)
             if pat.variant_name == "Ada":
+                if _is_void(subj_t.inner) and len(pat.bindings) == 0:
+                    return
                 if len(pat.bindings) != 1:
                     self._emit("E011", f"Pola 'Opsi::Ada' mengharapkan 1 pengikatan, mendapat {len(pat.bindings)}", pat)
-                else:
-                    self._define_var(pat.bindings[0], subj_t.inner, initialized=True, node=pat, origin=subj_orig)
+                elif pat.bindings[0] != "_":
+                    if _is_void(subj_t.inner):
+                        self._emit("E002", "Tidak dapat mengikat variabel pada muatan 'Opsi<kosong>'; gunakan 'Opsi::Ada' atau 'Opsi::Ada(_)'", pat)
+                    else:
+                        self._define_var(pat.bindings[0], subj_t.inner, initialized=True, node=pat, origin=subj_orig)
             elif pat.bindings:
                 self._emit("E011", "Pola 'Opsi::Kosong' tidak menerima pengikatan", pat)
             return
@@ -3776,10 +4331,15 @@ class IntiChecker:
             if is_uncond:
                 covered_variants.add(pat.variant_name)
             bind_t = subj_t.type_args[0] if pat.variant_name == "Ok" else subj_t.type_args[1]
+            if _is_void(bind_t) and len(pat.bindings) == 0:
+                return
             if len(pat.bindings) != 1:
                 self._emit("E011", f"Pola 'Hasil::{pat.variant_name}' mengharapkan 1 pengikatan, mendapat {len(pat.bindings)}", pat)
-            else:
-                self._define_var(pat.bindings[0], bind_t, initialized=True, node=pat, origin=subj_orig)
+            elif pat.bindings[0] != "_":
+                if _is_void(bind_t):
+                    self._emit("E002", f"Tidak dapat mengikat variabel pada muatan 'kosong' di 'Hasil::{pat.variant_name}'; gunakan 'Hasil::{pat.variant_name}' atau 'Hasil::{pat.variant_name}(_)'", pat)
+                else:
+                    self._define_var(pat.bindings[0], bind_t, initialized=True, node=pat, origin=subj_orig)
             return
 
         # User-defined enum

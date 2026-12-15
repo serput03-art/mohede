@@ -37,9 +37,12 @@ ekspor tugas alokasi_dorong(
     bahaya {
         buat pos: usize = (*a).berikut
         buat batas: usize = (*a).akhir
+        jika pos > batas {
+            kembalikan Hasil::Galat(GalatAlokasi::HabisMemori)
+        }
         buat mask: usize = sejajar_byte -% 1usize
         // Cek luapan saat menaikkan penjajaran
-        jika pos > batas || (batas - pos) < mask && ((pos & mask) != 0usize) {
+        jika (batas - pos) < mask && ((pos & mask) != 0usize) {
             // Hitung padding eksak yang diperlukan
             buat sisa: usize = pos & mask
             buat pad: usize = sejajar_byte - sisa
@@ -156,7 +159,7 @@ ekspor tugas kunci_lepas(k: *KunciPutar): kosong {
     }
 }
 
-// ---------------------------------------------------------------- 4. SPSC Ring Buffer [u64; 64]
+// ---------------------------------------------------------------- 4. Ring Buffer deterministik tanpa alokasi [u64; 64] (single-threaded atau dengan kunci eksternal)
 struktur PenyanggaCincin {
     data: [u64; 64],
     kepala: usize,
