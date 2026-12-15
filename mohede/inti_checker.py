@@ -1719,6 +1719,8 @@ class IntiChecker:
                     node,
                     hint=f"Jangan pindahkan '{vname}' lagi setelah menjadwalkan pemindahannya di dalam 'tunda'",
                 )
+            else:
+                self.var_state[vid] = "moved"
 
     def _check_block(self, block: ast.Block, push_scope: bool = True) -> bool:
         if block is None:

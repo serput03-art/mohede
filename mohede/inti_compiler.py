@@ -494,6 +494,13 @@ struct MhdOpsi {
     static constexpr MhdOpsi<T> buat_kosong() noexcept {
         return MhdOpsi<T>{ T{}, false };
     }
+    constexpr bool operator==(const MhdOpsi<T>& o) const noexcept {
+        if (ada != o.ada) return false;
+        return !ada || (nilai == o.nilai);
+    }
+    constexpr bool operator!=(const MhdOpsi<T>& o) const noexcept {
+        return !(*this == o);
+    }
 };
 
 template<>
@@ -505,6 +512,12 @@ struct MhdOpsi<void> {
     }
     static constexpr MhdOpsi<void> buat_kosong() noexcept {
         return MhdOpsi<void>{ false };
+    }
+    constexpr bool operator==(const MhdOpsi<void>& o) const noexcept {
+        return ada == o.ada;
+    }
+    constexpr bool operator!=(const MhdOpsi<void>& o) const noexcept {
+        return ada != o.ada;
     }
 };
 
@@ -1837,7 +1850,13 @@ class FreestandingEmitter:
         lines: List[str] = []
         for idx, st in enumerate(stmts):
             is_last = idx == len(stmts) - 1
-            if is_last and isinstance(st, ast.ExprStmt) and mode in ("return", "assign"):
+            is_void_stmt_expr = (
+                mode == "return"
+                and _is_void(res_t)
+                and isinstance(st, ast.ExprStmt)
+                and isinstance(st.expr, (ast.AssignExpr, ast.UpdateExpr))
+            )
+            if is_last and isinstance(st, ast.ExprStmt) and mode in ("return", "assign") and not is_void_stmt_expr:
                 arm_t = self.ir.expr_types.get(id(st.expr))
                 expr_cpp = self._emit_expr(st.expr, expected=res_t)
                 if mode == "return":
@@ -2362,9 +2381,15 @@ class FreestandingEmitter:
         if isinstance(obj_t, ast.TypePointer):
             obj_t = obj_t.inner
         if isinstance(obj_t, ast.TypeNamed) and obj_t.name in self.ir.structs:
-            for f in self.ir.structs[obj_t.name].fields:
+            st = self.ir.structs[obj_t.name]
+            if st.is_packed:
+                return True
+            for f in st.fields:
                 if f.name == target.name and f.bit_width is not None:
                     return True
+        if isinstance(obj_t, ast.TypeNamed) and obj_t.name in self.ir.unions:
+            if self.ir.unions[obj_t.name].is_packed:
+                return True
         return False
 
     def _emit_assign(self, node: ast.AssignExpr) -> str:

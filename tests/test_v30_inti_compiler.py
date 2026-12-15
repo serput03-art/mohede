@@ -795,6 +795,67 @@ ekspor tugas isr_waktu(bingkai: *BingkaiInt): kosong {
             )
             self.assertTrue(res_arm_cpp.ok, f"Emisi cpp aarch64 gagal: {res_arm_cpp.diagnostics}")
 
+    def test_rereview_regressions_tunda_packed_void_match_and_nested_opsi(self):
+        # 1. Inner-block tunda move marks outer @milik moved at block exit (E005)
+        src_tunda_dm = """
+@milik
+struktur H { id: u64 }
+tugas tutup(h: H): kosong {}
+ekspor tugas f(): kosong {
+    buat h: H = H { id: 1u64 }
+    jika benar {
+        tunda { tutup(pindah h) }
+    } selainnya {
+        tunda { tutup(pindah h) }
+    }
+    tutup(pindah h)
+}
+"""
+        diags, _ = check_inti_program(Parser(Lexer(src_tunda_dm, "dm.mhd").tokenize(), "dm.mhd", src_tunda_dm).parse(), "dm.mhd", src_tunda_dm)
+        self.assertIn("E005", [d.code for d in diags], f"Harus deteksi double-move lintas blok tunda: {diags}")
+
+        # 2. @padat packed struct ++/-- and += under --aman, void kembalikan cocokkan
+        # with trailing a = cocokkan ... { kembalikan }, and nested Opsi<Opsi<u32>> ==
+        src_ok = """
+@padat
+struktur P {
+    a: u8
+    b: u32
+}
+
+ekspor tugas uji_padat_dan_void_match(x: u32, y: u32): u32 {
+    buat p: P = P { a: 1u8, b: 10u32 }
+    p.b++
+    p.b += 5u32
+    kembalikan p.b
+}
+
+ekspor tugas uji_void_match_nested(x: u32, y: u32): kosong {
+    buat a: u32 = 0u32
+    kembalikan cocokkan x {
+        pola 0u32 => {
+            a = cocokkan y {
+                pola 0u32 => { kembalikan }
+                lainnya => 1u32
+            }
+        }
+        lainnya => {}
+    }
+}
+
+ekspor tugas uji_nested_opsi(x: u32): logika {
+    buat a: Opsi<Opsi<u32>> = Opsi::Ada(Opsi::Ada(x))
+    buat b: Opsi<Opsi<u32>> = Opsi::Ada(Opsi::Ada(x))
+    kembalikan a == b
+}
+"""
+        with tempfile.TemporaryDirectory() as td:
+            obj = Path(td) / "re_reg.o"
+            res = compile_inti_source(src_ok, "re_reg.mhd", obj, fmt="objek", safety_mode="aman")
+            self.assertTrue(res.ok, f"Kompilasi regresi gagal: {res.diagnostics} {res.compiler_stderr}")
+            pur = verify_object_purity(obj)
+            self.assertTrue(pur.is_pure, f"Objek tidak murni: {pur}")
+
 
 if __name__ == "__main__":
     unittest.main()
