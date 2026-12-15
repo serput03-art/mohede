@@ -1,0 +1,67 @@
+// Contoh 26 — Interoperabilitas FFI C ABI Dua Arah & Tabel Dispatch Pointer Fungsi
+// 100% Mohede v3.0.0 profil inti — memanggil fungsi firmware C & dipanggil dari C11.
+
+eksternal "C" {
+    tugas fw_baca_register(alamat: u32): u32
+    tugas fw_tulis_register(alamat: u32, nilai: u32): kosong
+    tugas fw_jumlahkan(a: u64, b: u64): u64
+}
+
+tugas op_tambah(a: u64, b: u64): u64 {
+    kembalikan a +% b
+}
+
+tugas op_kurang(a: u64, b: u64): u64 {
+    kembalikan a -% b
+}
+
+tugas op_kali(a: u64, b: u64): u64 {
+    kembalikan a *% b
+}
+
+tugas op_xor(a: u64, b: u64): u64 {
+    kembalikan a ^ b
+}
+
+struktur TabelSyscall {
+    entri: [tugas(u64, u64): u64; 4],
+}
+
+statis tetap TABEL_SYSCALL: TabelSyscall = TabelSyscall {
+    entri: [
+        op_tambah,
+        op_kurang,
+        op_kali,
+        op_xor,
+    ],
+}
+
+pastikan_kompilasi(ukuran(TabelSyscall) == 32, "TabelSyscall (4 pointer fungsi) harus 32 byte")
+
+ekspor tugas driver_inisialisasi_perangkat(reg_ctrl: u32, reg_status: u32): u32 {
+    bahaya {
+        fw_tulis_register(reg_ctrl, 0x00000001u32)
+        buat st: u32 = fw_baca_register(reg_status)
+        fw_tulis_register(reg_ctrl, st | 0x80000000u32)
+        kembalikan fw_baca_register(reg_ctrl)
+    }
+}
+
+ekspor tugas driver_hitung_via_fw(a: u64, b: u64): u64 {
+    bahaya {
+        buat dasar: u64 = fw_jumlahkan(a, b)
+        kembalikan dasar *% 2u64
+    }
+}
+
+ekspor tugas driver_panggil_syscall(nomor: usize, a: u64, b: u64): u64 {
+    jika nomor >= 4usize {
+        kembalikan 0u64
+    }
+    buat fn_op: tugas(u64, u64): u64 = TABEL_SYSCALL.entri[nomor]
+    kembalikan fn_op(a, b)
+}
+
+ekspor tugas driver_terapkan_callback(cb: tugas(u64, u64): u64, x: u64, y: u64): u64 {
+    kembalikan cb(x, y)
+}

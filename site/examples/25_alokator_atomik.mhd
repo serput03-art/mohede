@@ -1,0 +1,230 @@
+// Contoh 25 — Alokator Memori, Kunci Putar Atomik, Penyangga Cincin, & Tunda LIFO
+// 100% Mohede v3.0.0 profil inti — nol libc, nol heap runtime, aman diuji lintas thread C11.
+
+enum GalatAlokasi {
+    HabisMemori = 1,
+    SejajarTidakValid = 2,
+    Penuh = 3,
+}
+
+// ---------------------------------------------------------------- 1. Bump Allocator
+struktur AlokatorDorong {
+    awal: usize,
+    akhir: usize,
+    berikut: usize,
+    jumlah_alokasi: usize,
+}
+
+pastikan_kompilasi(ukuran(AlokatorDorong) == 32, "AlokatorDorong harus 32 byte")
+
+ekspor tugas dorong_inisialisasi(a: *AlokatorDorong, awal: usize, ukuran_byte: usize): kosong {
+    bahaya {
+        (*a).awal = awal
+        (*a).akhir = awal +% ukuran_byte
+        (*a).berikut = awal
+        (*a).jumlah_alokasi = 0usize
+    }
+}
+
+ekspor tugas alokasi_dorong(
+    a: *AlokatorDorong,
+    ukuran_byte: usize,
+    sejajar_byte: usize
+): Hasil<*u8, GalatAlokasi> {
+    jika sejajar_byte == 0usize || (sejajar_byte & (sejajar_byte -% 1usize)) != 0usize {
+        kembalikan Hasil::Galat(GalatAlokasi::SejajarTidakValid)
+    }
+    bahaya {
+        buat pos: usize = (*a).berikut
+        buat batas: usize = (*a).akhir
+        jika pos > batas {
+            kembalikan Hasil::Galat(GalatAlokasi::HabisMemori)
+        }
+        buat mask: usize = sejajar_byte -% 1usize
+        // Cek luapan saat menaikkan penjajaran
+        jika (batas - pos) < mask && ((pos & mask) != 0usize) {
+            // Hitung padding eksak yang diperlukan
+            buat sisa: usize = pos & mask
+            buat pad: usize = sejajar_byte - sisa
+            jika pad > (batas - pos) {
+                kembalikan Hasil::Galat(GalatAlokasi::HabisMemori)
+            }
+        }
+        buat sej: usize = (pos +% mask) & (~mask)
+        jika sej < pos || sej > batas || ukuran_byte > (batas - sej) {
+            kembalikan Hasil::Galat(GalatAlokasi::HabisMemori)
+        }
+        (*a).berikut = sej +% ukuran_byte
+        (*a).jumlah_alokasi = (*a).jumlah_alokasi +% 1usize
+        kembalikan Hasil::Ok(sej sebagai *u8)
+    }
+}
+
+ekspor tugas dorong_reset(a: *AlokatorDorong): kosong {
+    bahaya {
+        (*a).berikut = (*a).awal
+        (*a).jumlah_alokasi = 0usize
+    }
+}
+
+// ---------------------------------------------------------------- 2. Fixed 64B Slab Allocator
+struktur AlokatorLempeng {
+    dasar: usize,
+    peta_bit: u64,
+    kapasitas: usize,
+}
+
+pastikan_kompilasi(ukuran(AlokatorLempeng) == 24, "AlokatorLempeng harus 24 byte")
+
+ekspor tugas lempeng_inisialisasi(s: *AlokatorLempeng, dasar: usize, kapasitas: usize): kosong {
+    buat kap: usize = (kapasitas > 64usize) ? 64usize : kapasitas
+    bahaya {
+        (*s).dasar = dasar
+        (*s).peta_bit = 0u64
+        (*s).kapasitas = kap
+    }
+}
+
+ekspor tugas lempeng_alokasi(s: *AlokatorLempeng): Hasil<*u8, GalatAlokasi> {
+    bahaya {
+        buat kap: usize = (*s).kapasitas
+        buat peta: u64 = (*s).peta_bit
+        buat i: usize = 0usize
+        selama i < kap {
+            buat bit: u64 = 1u64 << (i sebagai u32)
+            jika (peta & bit) == 0u64 {
+                (*s).peta_bit = peta | bit
+                buat alamat: usize = (*s).dasar +% (i *% 64usize)
+                kembalikan Hasil::Ok(alamat sebagai *u8)
+            }
+            i += 1usize
+        }
+        kembalikan Hasil::Galat(GalatAlokasi::HabisMemori)
+    }
+}
+
+ekspor tugas lempeng_bebas(s: *AlokatorLempeng, ptr: *u8): logika {
+    buat alamat: usize = ptr sebagai usize
+    bahaya {
+        buat dasar: usize = (*s).dasar
+        buat kap: usize = (*s).kapasitas
+        jika alamat < dasar {
+            kembalikan salah
+        }
+        buat selisih: usize = alamat - dasar
+        jika (selisih & 63usize) != 0usize {
+            kembalikan salah
+        }
+        buat idx: usize = selisih >> 6
+        jika idx >= kap {
+            kembalikan salah
+        }
+        buat bit: u64 = 1u64 << (idx sebagai u32)
+        jika ((*s).peta_bit & bit) == 0u64 {
+            kembalikan salah
+        }
+        (*s).peta_bit = (*s).peta_bit & (~bit)
+        kembalikan benar
+    }
+}
+
+// ---------------------------------------------------------------- 3. Atomic Ticket Spinlock
+struktur KunciPutar {
+    tiket: u64,
+    dilayani: u64,
+}
+
+pastikan_kompilasi(ukuran(KunciPutar) == 16, "KunciPutar harus 16 byte")
+
+ekspor tugas kunci_inisialisasi(k: *KunciPutar): kosong {
+    bahaya {
+        atomik_simpan(&(*k).tiket, 0u64, santai)
+        atomik_simpan(&(*k).dilayani, 0u64, lepas)
+    }
+}
+
+ekspor tugas kunci_ambil(k: *KunciPutar): kosong {
+    bahaya {
+        buat milikku: u64 = atomik_tambah(&(*k).tiket, 1u64, santai)
+        selama atomik_muat(&(*k).dilayani, ambil) != milikku {
+            cpu_jeda()
+        }
+    }
+}
+
+ekspor tugas kunci_lepas(k: *KunciPutar): kosong {
+    bahaya {
+        buat kini: u64 = atomik_muat(&(*k).dilayani, santai)
+        atomik_simpan(&(*k).dilayani, kini +% 1u64, lepas)
+    }
+}
+
+// ---------------------------------------------------------------- 4. Ring Buffer deterministik tanpa alokasi [u64; 64] (single-threaded atau dengan kunci eksternal)
+struktur PenyanggaCincin {
+    data: [u64; 64],
+    kepala: usize,
+    ekor: usize,
+    jumlah: usize,
+}
+
+pastikan_kompilasi(ukuran(PenyanggaCincin) == 536, "PenyanggaCincin harus 536 byte")
+
+ekspor tugas cincin_inisialisasi(r: *PenyanggaCincin): kosong {
+    bahaya {
+        (*r).kepala = 0usize
+        (*r).ekor = 0usize
+        (*r).jumlah = 0usize
+    }
+}
+
+ekspor tugas cincin_dorong(r: *PenyanggaCincin, nilai: u64): Hasil<usize, GalatAlokasi> {
+    bahaya {
+        jika (*r).jumlah >= 64usize {
+            kembalikan Hasil::Galat(GalatAlokasi::Penuh)
+        }
+        buat pos: usize = (*r).ekor
+        (*r).data[pos] = nilai
+        (*r).ekor = (pos +% 1usize) & 63usize
+        (*r).jumlah = (*r).jumlah +% 1usize
+        kembalikan Hasil::Ok((*r).jumlah)
+    }
+}
+
+ekspor tugas cincin_ambil(r: *PenyanggaCincin): u64? {
+    bahaya {
+        jika (*r).jumlah == 0usize {
+            kembalikan Opsi::Kosong
+        }
+        buat pos: usize = (*r).kepala
+        buat val: u64 = (*r).data[pos]
+        (*r).kepala = (pos +% 1usize) & 63usize
+        (*r).jumlah = (*r).jumlah -% 1usize
+        kembalikan Opsi::Ada(val)
+    }
+}
+
+// ---------------------------------------------------------------- 5. Bukti LIFO `tunda`
+ekspor tugas uji_tunda_lifo(log: *u32): u32 {
+    buat pos: usize = 0usize
+    {
+        tunda {
+            bahaya {
+                log[pos] = 1u32
+                pos += 1usize
+            }
+        }
+        tunda {
+            bahaya {
+                log[pos] = 2u32
+                pos += 1usize
+            }
+        }
+        tunda {
+            bahaya {
+                log[pos] = 3u32
+                pos += 1usize
+            }
+        }
+    }
+    kembalikan pos sebagai u32
+}

@@ -39,3 +39,6 @@ Thumbs.db
 *.tmp
 *.log
 aplikasiku.mhd
+
+# Website deploy-only release downloads (served via Firebase Hosting, excluded from git)
+site/downloads/

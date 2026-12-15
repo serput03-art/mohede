@@ -1,0 +1,81 @@
+// Contoh 09 — Gaya Kertas Ramah Anak (Mohede v2.2.0)
+// Tanpa titik koma (;), tanpa kurung kurawal wajib ({ }),
+// cukup tulis seperti menulis catatan Bahasa Indonesia di kertas!
+
+nama adalah "Nia"
+umur itu 10
+simpan bintang = 0
+
+tulis "Halo, nama saya", nama
+ucapkan "Umur saya", umur, "tahun"
+
+// 1. Percabangan alami: jika ... maka ... selain jika ... selainnya ... selesai
+jika umur lebih besar atau sama dengan 10 maka
+    tulis "Kategori: Anak Besar"
+selain jika umur sama dengan 9 maka
+    tulis "Kategori: Hampir 10 Tahun"
+selainnya
+    tulis "Kategori: Anak Kecil"
+selesai
+
+// 1-baris super ringkas (tanpa perlu kata selesai)
+jika umur tidak sama dengan 5 maka tulis "Umur bukan lima"
+
+// 2. Mengubah variabel seperti kalimat sehari-hari
+ubah bintang jadi 5
+tambah bintang dengan 3
+kurangi bintang dengan 1
+bintang jadi bintang + 2
+tulis "Total bintang:", bintang
+
+// 3. Berhitung naik, turun, dan melompat (otomatis inklusif!)
+tulis "Berhitung 1 sampai 4:"
+hitung i dari 1 sampai 4
+    tulis "  nomor", i
+selesai
+
+tulis "Hitung mundur peluncuran roket:"
+hitung dari 3 sampai 1
+    tulis "  roket...", angka
+selesai
+
+tulis "Bilangan genap 0 sampai 6:"
+hitung g dari 0 sampai 6 langkah 2
+    tulis "  genap", g
+selesai
+
+// 4. Mengulang sesuatu & membaca daftar
+ulangi 2 kali
+    bilang "Hore, belajar koding itu seru!"
+selesai
+
+buat buah = ["apel", "mangga", "jeruk"]
+untuk setiap b dari buah
+    tulis "Buah favorit:", b
+selesai
+
+// 5. Membuat tugas sendiri (tanpa kurung () kalau tanpa input)
+tugas sapaTeman
+    tulis "Ya'ahowu! Ayo berkarya dengan Mohede!"
+selesai
+jalankan sapaTeman
+
+// Tugas pendek 1 baris bertipe ketat (langsung jadi C++23 unboxed!)
+tugas duaKali(x: bulat): bulat => x * 2
+tulis "Dua kali 15 =", duaKali(15)
+
+// 6. Pencocokan nilai ramah kertas
+buat pujian = cocokkan bintang
+    pola 9 maka "Luar biasa!"
+    pola 5..8 maka "Bagus sekali!"
+    lainnya maka "Terus berlatih!"
+selesai
+tulis "Pujian:", pujian
+
+// 7. Menangkap kesalahan dengan aman
+coba
+    buat salahHitung = 10 / 0
+    tulis salahHitung
+tangkap pesan
+    tulis "Kesalahan tertangkap aman!"
+selesai
