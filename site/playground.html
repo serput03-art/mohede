@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Playground interaktif Mohede 3.0.0 — jalankan kode Bahasa Indonesia, Gaya Kertas, fungsi, cocokkan, dan inspeksi tata letak ABI profil inti langsung di browser.">
+  <meta name="theme-color" content="#0b6b57">
+  <title>Playground Interaktif — Mohede 3.0.0</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/mohede-icon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body id="top">
+  <a class="skip-link" href="#konten">Langsung ke konten</a>
+
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="/">
+        <img class="brand-icon" src="/assets/mohede-icon.svg" alt="" width="34" height="34">
+        <span>Mohede</span>
+        <span class="version-pill">3.0.0</span>
+      </a>
+      <nav class="nav-desktop" aria-label="Navigasi utama">
+        <a href="/install">Pasang</a>
+        <a href="/learn">Dokumentasi</a>
+        <a href="/playground" aria-current="page">Playground</a>
+        <a href="/community">Komunitas</a>
+        <a class="nav-github" href="https://github.com/serput03-art/mohede" target="_blank" rel="noreferrer">GitHub ↗</a>
+      </nav>
+      <button class="menu-btn" type="button" aria-label="Buka menu navigasi" aria-expanded="false" aria-controls="nav-drawer" data-nav-toggle>☰</button>
+    </div>
+    <nav class="nav-drawer" id="nav-drawer" aria-label="Navigasi seluler" data-nav-drawer>
+      <a href="/">Beranda</a>
+      <a href="/install">Pasang</a>
+      <a href="/learn">Dokumentasi</a>
+      <a href="/playground" aria-current="page">Playground</a>
+      <a href="/community">Komunitas</a>
+      <a href="https://github.com/serput03-art/mohede" target="_blank" rel="noreferrer">GitHub ↗</a>
+    </nav>
+  </header>
+
+  <main id="konten">
+    <section class="page-hero">
+      <div class="wrap">
+        <p class="eyebrow">PLAYGROUND MOHEDE · 100% DI BROWSER</p>
+        <h1>Ucapkan dan uji programmu sekarang.</h1>
+        <p>Pilih contoh bawaan, ubah kodenya, lalu tekan <strong>Jalankan</strong> atau <kbd>Ctrl</kbd>+<kbd>Enter</kbd>. Anda juga dapat membagikan kode langsung lewat tombol <strong>Salin Tautan</strong>.</p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <div class="playground-shell" data-playground="full">
+          <div class="pg-toolbar">
+            <div class="pg-toolbar-group">
+              <label for="pg-preset" class="sr-only">Pilih contoh program Mohede</label>
+              <select class="pg-select" id="pg-preset" data-pg-preset></select>
+              <button class="btn btn-primary btn-sm" type="button" data-pg-run>▶ Jalankan</button>
+              <button class="code-btn" type="button" data-pg-reset>Pulihkan</button>
+            </div>
+            <div class="pg-toolbar-group">
+              <button class="code-btn is-try" type="button" data-pg-share>Salin Tautan</button>
+              <button class="code-btn" type="button" data-pg-clear>Bersihkan Output</button>
+              <span class="pg-status" data-pg-status>siap</span>
+            </div>
+          </div>
+
+          <div class="pg-panes">
+            <div class="pg-editor-wrap">
+              <pre class="pg-gutter" aria-hidden="true" data-pg-gutter>1</pre>
+              <textarea class="pg-textarea" aria-label="Editor kode Mohede" spellcheck="false" data-pg-code></textarea>
+            </div>
+            <div class="pg-output-pane">
+              <div class="pg-output-head">
+                <span>Keluaran Konsol</span>
+                <span data-pg-time></span>
+              </div>
+              <pre class="pg-output" data-pg-output>Memuat contoh...</pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="pg-note">
+          <strong style="color: var(--ink);">Cakupan Playground Browser vs CLI Resmi</strong><br>
+          Playground ini menjalankan mesin interpreter Mohede sisi klien (mendukung Gaya Kertas, blok kurawal, interpolasi <code>${...}</code>, <code>tugas</code>/lambda/rekursi, daftar, peta, <code>cocokkan</code>, <code>coba/tangkap</code>, pelindung batas langkah &amp; rekursi, serta inspeksi tata letak ABI <code>profil inti</code> untuk <code>struktur</code>/<code>@padat</code>/<code>@sejajar</code>/bitfield/<code>pastikan_kompilasi</code>). Untuk kompilasi biner native C++23 (<code>mohede build</code>), <code>Layanan</code> HTTP, <code>Lumbung</code>, <code>Akal</code> AI, dan keluaran objek bare-metal <code>.o</code>/<code>.bin</code>, <a href="/install" style="color: var(--green-dark); text-decoration: underline;">pasang CLI resmi Mohede 3.0.0</a>.
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-grid">
+        <div>
+          <a class="footer-brand" href="/">
+            <img class="brand-icon" src="/assets/mohede-icon.svg" alt="" width="30" height="30">
+            <span>Mohede</span>
+          </a>
+          <p style="margin: 0; font-size: 0.9rem; max-width: 320px;">Bahasa pemrograman dual-profil 100% Bahasa Indonesia — dari program pertama hingga fondasi sistem operasi bare-metal.</p>
+        </div>
+        <div class="footer-col">
+          <h3>Mulai</h3>
+          <ul>
+            <li><a href="/install">Pasang Mohede</a></li>
+            <li><a href="/playground">Playground Interaktif</a></li>
+            <li><a href="/downloads/Bahasa-Pemrograman-Mohede.pdf">Buku Panduan PDF</a></li>
+            <li><a href="/downloads/mohede-3.0.0.vsix">Ekstensi VS Code</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Dokumentasi</h3>
+          <ul>
+            <li><a href="/learn#mulai-cepat">Mulai Cepat &amp; CLI</a></li>
+            <li><a href="/learn#dasar">Dasar &amp; Gaya Kertas</a></li>
+            <li><a href="/learn#aplikasi">Profil Aplikasi</a></li>
+            <li><a href="/learn#inti">Profil Inti &amp; ABI</a></li>
+            <li><a href="/learn#diagnostik">Diagnostik E001–E012</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Komunitas</h3>
+          <ul>
+            <li><a href="/community">Serikat Novan</a></li>
+            <li><a href="https://github.com/serput03-art/mohede" target="_blank" rel="noreferrer">Repositori GitHub ↗</a></li>
+            <li><a href="https://github.com/serput03-art/mohede/issues" target="_blank" rel="noreferrer">Laporkan Masalah ↗</a></li>
+            <li><a href="/community#contoh">Galeri Contoh v3.0.0</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>© 2026 Serikat Novan · Mohede 3.0.0</span>
+        <a href="#top">Kembali ke atas ↑</a>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="/js/site.js"></script>
+  <script type="module" src="/js/playground.js"></script>
+</body>
+</html>

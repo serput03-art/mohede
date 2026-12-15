@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Dokumentasi lengkap sintaks Mohede 3.0.0: Gaya Kertas, fungsi, profil aplikasi, profil inti bare-metal, dan tabel diagnostik E001-E012.">
+  <meta name="theme-color" content="#0b6b57">
+  <title>Dokumentasi &amp; Sintaks Mohede 3.0.0</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/mohede-icon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body id="top">
+  <a class="skip-link" href="#konten">Langsung ke konten</a>
+
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="/">
+        <img class="brand-icon" src="/assets/mohede-icon.svg" alt="" width="34" height="34">
+        <span>Mohede</span>
+        <span class="version-pill">3.0.0</span>
+      </a>
+      <nav class="nav-desktop" aria-label="Navigasi utama">
+        <a href="/install">Pasang</a>
+        <a href="/learn" aria-current="page">Dokumentasi</a>
+        <a href="/playground">Playground</a>
+        <a href="/community">Komunitas</a>
+        <a class="nav-github" href="https://github.com/serput03-art/mohede" target="_blank" rel="noreferrer">GitHub ↗</a>
+      </nav>
+      <button class="menu-btn" type="button" aria-label="Buka menu navigasi" aria-expanded="false" aria-controls="nav-drawer" data-nav-toggle>☰</button>
+    </div>
+    <nav class="nav-drawer" id="nav-drawer" aria-label="Navigasi seluler" data-nav-drawer>
+      <a href="/">Beranda</a>
+      <a href="/install">Pasang</a>
+      <a href="/learn" aria-current="page">Dokumentasi</a>
+      <a href="/playground">Playground</a>
+      <a href="/community">Komunitas</a>
+      <a href="https://github.com/serput03-art/mohede" target="_blank" rel="noreferrer">GitHub ↗</a>
+    </nav>
+  </header>
+
+  <main id="konten">
+    <section class="page-hero">
+      <div class="wrap">
+        <p class="eyebrow">DOKUMENTASI RESMI · v3.0.0</p>
+        <h1>Belajar Mohede dari dasar hingga fondasi OS.</h1>
+        <p>Setiap contoh dapat disalin langsung atau dijalankan seketika di Playground. Gunakan kolom pencarian di samping untuk menyaring sintaks, perintah CLI, atau kode diagnostik <code>E001–E012</code>.</p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap docs-layout">
+        <aside class="docs-sidebar" aria-label="Navigasi dokumentasi">
+          <div class="search-box">
+            <label for="doc-search" class="sr-only">Cari di dokumentasi Mohede</label>
+            <input class="search-input" id="doc-search" type="search" placeholder="Cari sintaks, E005, Lumbung..." data-doc-search>
+            <span class="search-status" data-doc-search-status></span>
+          </div>
+          <h2>Daftar Isi</h2>
+          <ul class="docs-toc">
+            <li><a href="#mulai-cepat">1. Mulai Cepat &amp; CLI</a></li>
+            <li><a href="#dasar">2. Dasar &amp; Gaya Kertas</a></li>
+            <li><a href="#fungsi-pola">3. Tugas, Pola &amp; Galat</a></li>
+            <li><a href="#aplikasi">4. Ekosistem Profil Aplikasi</a></li>
+            <li><a href="#inti">5. Profil Inti &amp; ABI Bare-Metal</a></li>
+            <li><a href="#diagnostik">6. Diagnostik Statis E001–E012</a></li>
+          </ul>
+          <div style="margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line);">
+            <a class="btn btn-secondary btn-sm" style="width: 100%;" href="/downloads/Bahasa-Pemrograman-Mohede.pdf">Unduh Buku PDF (64 hal) ↓</a>
+          </div>
+        </aside>
+
+        <div>
+          <div class="empty-search" hidden data-doc-empty>
+            Tidak ada bagian dokumentasi yang cocok. Coba kata kunci seperti <code>tugas</code>, <code>cocokkan</code>, <code>Lumbung</code>, <code>bahaya</code>, atau <code>E003</code>.
+          </div>
+
+          <!-- 1. Mulai Cepat & CLI -->
+          <article class="doc-section" id="mulai-cepat" data-searchable>
+            <p class="eyebrow">01 / MULAI CEPAT</p>
+            <h2>Program Pertama &amp; Referensi CLI</h2>
+            <p>Simpan berkas dengan ekstensi resmi <code>.mhd</code> (kompatibel mundur dengan <code>.ns</code>), lalu jalankan menggunakan <code>mohede</code> atau alias <code>jalan.kode</code>.</p>
+
+            <div class="code-block">
+              <div class="code-block-bar">
+                <span>halo.mhd</span>
+                <div class="code-block-actions">
+                  <button class="code-btn" type="button" data-copy-btn>Salin</button>
+                  <a class="code-btn is-try" href="/playground" data-try-playground>Coba di Playground →</a>
+                </div>
+              </div>
+              <pre><code>buat nama: teks = "Nia"
+tetap TAHUN = 2026
+tulis "Yaahowu, ${nama}! Selamat berkarya di Mohede ${TAHUN}."</code></pre>
+            </div>
+
+            <h3>Perintah Utama CLI</h3>
+            <div class="doc-table-wrap">
+              <table class="doc-table">
+                <thead>
+                  <tr><th>Perintah</th><th>Kegunaan</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>mohede run berkas.mhd</code></td><td>Menjalankan program secara langsung (mode native cepat atau interpreter).</td></tr>
+                  <tr><td><code>mohede build berkas.mhd -o app.exe</code></td><td>Mengompilasi menjadi biner native C++23 mandiri tanpa Python.</td></tr>
+                  <tr><td><code>mohede build kernel.mhd --profil inti --format objek</code></td><td>Mengompilasi subsistem OS bare-metal menjadi <code>.o</code> murni (<code>nm -u = 0</code>), <code>.a</code>, atau <code>.bin</code>.</td></tr>
+                  <tr><td><code>mohede check berkas.mhd --ketat</code></td><td>Pemeriksaan statis ketat (<code>--profil inti --dump-ir --laporan-stack</code> untuk kode OS).</td></tr>
+                  <tr><td><code>mohede uji</code> / <code>mohede rapikan</code></td><td>Menjalankan unit test bawaan atau memformat berkas <code>.mhd</code> secara atomik.</td></tr>
+                  <tr><td><code>mohede bersih</code> / <code>mohede bench --sistem</code></td><td>Membersihkan cache <code>.mohede_build/</code> atau menjalankan benchmark sistem lintas bahasa.</td></tr>
+                  <tr><td><code>mohede rekam</code> / <code>mohede putar</code> / <code>mohede lsp</code></td><td>Perekaman jejak <code>.mhdtrace</code> deterministik dan Language Server JSON-RPC untuk editor.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <!-- 2. Dasar & Gaya Kertas -->
+          <article class="doc-section" id="dasar" data-searchable>
+            <p class="eyebrow">02 / SINTAKS DASAR &amp; GAYA KERTAS</p>
+            <h2>Variabel, Percabangan &amp; Perulangan</h2>
+            <p>Mohede mendukung dua gaya penulisan yang saling kompatibel: <strong>Gaya Kertas</strong> tanpa kurung kurawal wajib (<code>maka ... selesai</code>) dan <strong>gaya blok kurawal</strong> (<code>{ ... }</code>). Percabangan menggunakan <code>jika</code>, <code>selain jika</code>, dan <code>selainnya</code>.</p>
+
+            <div class="code-block">
+              <div class="code-block-bar">
+                <span>gaya_kertas.mhd</span>
+                <div class="code-block-actions">
+                  <button class="code-btn" type="button" data-copy-btn>Salin</button>
+                  <a class="code-btn is-try" href="/playground" data-try-playground>Coba di Playground →</a>
+                </div>
+              </div>
+              <pre><code>nama adalah "Nia"
+umur itu 10
+simpan bintang = 5
+
+jika umur lebih besar atau sama dengan 10 maka
+    tulis "Kategori: Anak Besar"
+selain jika umur sama dengan 9 maka
+    tulis "Kategori: Hampir 10"
+selainnya
+    tulis "Kategori: Anak Kecil"
+selesai
+
+tambah bintang dengan 3
+hitung i dari 1 sampai 3
+    tulis "Langkah", i, "bintang =", bintang
+selesai</code></pre>
+            </div>
+
+            <h3>Operator &amp; Literal v3.0.0</h3>
+            <p>Mendukung basis desimal (<code>1_000_000</code>), heksadesimal (<code>0xE85250D6u32</code>), biner (<code>0b1010_0101u8</code>), oktal (<code>0o755u32</code>), pangkat (<code>**</code>), nilai cadangan (<code>??</code>), operator bit (<code>&amp;</code>, <code>|</code>, <code>^</code>, <code>~</code>, <code>&lt;&lt;</code>, <code>&gt;&gt;</code> dengan presedensi di atas perbandingan), dan aritmetika wrapping eksplisit (<code>+%</code>, <code>-%</code>, <code>*%</code>).</p>
+          </article>
+
+          <!-- 3. Tugas, Pola & Galat -->
+          <article class="doc-section" id="fungsi-pola" data-searchable>
+            <p class="eyebrow">03 / TUGAS, POLA &amp; PENANGANAN GALAT</p>
+            <h2>Fungsi, Lambda, <code>cocokkan</code> &amp; <code>coba/tangkap</code></h2>
+            <p>Fungsi dideklarasikan dengan <code>tugas</code>, mendukung parameter bawaan, fungsi panah <code>=&gt;</code>, rekursi, pencocokan pola <code>cocokkan</code> dengan rentang <code>a..b</code>, serta penanganan galat <code>coba ... tangkap</code>.</p>
+
+            <div class="code-block">
+              <div class="code-block-bar">
+                <span>fungsi_dan_pola.mhd</span>
+                <div class="code-block-actions">
+                  <button class="code-btn" type="button" data-copy-btn>Salin</button>
+                  <a class="code-btn is-try" href="/playground" data-try-playground>Coba di Playground →</a>
+                </div>
+              </div>
+              <pre><code>tugas faktorial(n) {
+    jika n &lt;= 1 { kembalikan 1 }
+    kembalikan n * faktorial(n - 1)
+}
+
+buat nilai = 88
+buat mutu = cocokkan nilai {
+    pola 90..100 =&gt; "A (Sangat Baik)"
+    pola 80..89 =&gt; "B (Baik)"
+    lainnya =&gt; "C (Perlu Latihan)"
+}
+
+tulis "5! =", faktorial(5), "| Mutu:", mutu
+
+coba {
+    buat uji = 10 / 0
+    tulis uji
+} tangkap gagal {
+    tulis "Tertangkap aman: ${gagal}"
+}</code></pre>
+            </div>
+          </article>
+
+          <!-- 4. Ekosistem Profil Aplikasi -->
+          <article class="doc-section" id="aplikasi" data-searchable>
+            <p class="eyebrow">04 / PROFIL APLIKASI</p>
+            <h2>Lumbung, Layanan Web, Paralelisme &amp; Kontrak</h2>
+            <p>Pada <code>profil aplikasi</code> (bawaan), Mohede menyediakan modul siap pakai tanpa ketergantungan eksternal: <code>Lumbung</code> (basis data LMB2 atomik ber-CRC32 hingga 2 GiB), <code>BasisData</code> (SQLite), <code>Layanan</code> HTTP + <code>Tampilan</code> + <code>klien { ... }</code>, <code>KlienHTTP</code>, <code>Kripto</code>, <code>Regex</code>, <code>JSON</code>, <code>Akal</code> AI, serta pemrosesan multi-core bebas GIL lewat <code>paralelPeta</code>.</p>
+
+            <div class="code-block">
+              <div class="code-block-bar">
+                <span>lumbung_transaksi.mhd (CLI lokal)</span>
+                <div class="code-block-actions">
+                  <button class="code-btn" type="button" data-copy-btn>Salin</button>
+                </div>
+              </div>
+              <pre><code>buat buku = "saldo.lmb"
+buat berhasil = Lumbung.transaksi(buku, [
+    ["absen", "akun/nia"],
+    ["simpan", "akun/nia", "100"],
+    ["simpan", "akun/edi", "0"]
+])
+tulis berhasil
+tulis Lumbung.awalan(buku, "akun/")</code></pre>
+            </div>
+
+            <p>Anda juga dapat menjaga keandalan logika bisnis menggunakan kontrak <code>syarat</code>/<code>jamin</code>, pembatasan hak akses <code>izin</code>, serta nilai reaktif/persisten <code>reaktif</code> dan <code>kekal</code>.</p>
+          </article>
+
+          <!-- 5. Profil Inti & ABI Bare-Metal -->
+          <article class="doc-section" id="inti" data-searchable>
+            <p class="eyebrow">05 / PROFIL INTI (FONDASI SISTEM OPERASI)</p>
+            <h2>Tipe Eksak, Tata Letak ABI, <code>bahaya</code>, <code>tunda</code> &amp; FFI</h2>
+            <p>Aktifkan mode kompilator sistem bare-metal dengan <code>--profil inti</code>. Tidak ada libc, STL heap, GC, exception, RTTI, red-zone, maupun instruksi SSE/XMM otomatis. Mode optimasi: <code>--aman</code> (bawaan, cek luapan aktif), <code>--cepat</code> (<code>-O3</code> nol overhead), dan <code>--kecil</code> (<code>-Os</code>).</p>
+
+            <h3>Tabel Tipe Skalar &amp; Majemuk (x86-64)</h3>
+            <div class="doc-table-wrap">
+              <table class="doc-table">
+                <thead>
+                  <tr><th>Tipe Mohede</th><th>Ukuran</th><th>Sejajar</th><th>Keterangan</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>u8</code>, <code>i8</code>, <code>logika</code></td><td>1 B</td><td>1 B</td><td>Integer 8-bit &amp; boolean (<code>benar</code>/<code>salah</code>)</td></tr>
+                  <tr><td><code>u16</code>, <code>i16</code></td><td>2 B</td><td>2 B</td><td>Integer 16-bit eksak</td></tr>
+                  <tr><td><code>u32</code>, <code>i32</code>, <code>f32</code></td><td>4 B</td><td>4 B</td><td>Integer 32-bit &amp; IEEE 754 presisi tunggal</td></tr>
+                  <tr><td><code>u64</code>, <code>i64</code>/<code>bulat</code>, <code>usize</code>, <code>isize</code>, <code>f64</code></td><td>8 B</td><td>8 B</td><td>Integer 64-bit, lebar pointer, dan pecahan ganda</td></tr>
+                  <tr><td><code>*T</code>, <code>*tetap T</code>, <code>*volatil T</code></td><td>8 B</td><td>8 B</td><td>Pointer mentah &amp; MMIO; dereferensi wajib dalam <code>bahaya { ... }</code></td></tr>
+                  <tr><td><code>&amp;[T]</code>, <code>&amp;tetap [T]</code>, <code>teks</code></td><td>16 B</td><td>8 B</td><td>Irisan (<em>slice</em>) non-owning dengan panjang eksplisit</td></tr>
+                  <tr><td><code>Opsi&lt;T&gt;</code> / <code>T?</code>, <code>Hasil&lt;T, E&gt;</code></td><td>Statis</td><td>Eksak</td><td>Penanganan nilai kosong &amp; galat deterministik tanpa exception</td></tr>
+                  <tr><td><code>tak_kembali</code></td><td>0 B</td><td>1 B</td><td>Tipe <em>never</em> untuk <code>@masuk</code> dan <code>@panik</code></td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3>Atribut ABI, Bitfield &amp; <code>pastikan_kompilasi</code></h3>
+            <p>Atribut <code>@tataletak(c)</code>, <code>@padat</code>, <code>@sejajar(N)</code>, <code>@milik</code>, <code>@masuk</code>, <code>@panik</code>, <code>@ekspor</code>, <code>@bagian(".multiboot2")</code>, <code>@interupsi</code>, <code>@tanpa_prolog</code>, dan <code>@konvensi("sysv")</code> dipadukan dengan intrinsik kompilasi <code>ukuran(T)</code>, <code>sejajar(T)</code>, dan <code>geser(Struktur, bidang)</code>.</p>
+
+            <div class="code-block">
+              <div class="code-block-bar">
+                <span>abi_kernel.mhd (Inspeksi ABI langsung di Playground)</span>
+                <div class="code-block-actions">
+                  <button class="code-btn" type="button" data-copy-btn>Salin</button>
+                  <a class="code-btn is-try" href="/playground" data-try-playground>Coba di Playground →</a>
+                </div>
+              </div>
+              <pre><code>@padat
+struktur GerbangIDT {
+    offset_bawah: u16,
+    selektor: u16,
+    ist: u8,
+    atribut: u8,
+    offset_tengah: u16,
+    offset_atas: u32,
+    cadangan: u32,
+}
+
+pastikan_kompilasi(ukuran(GerbangIDT) == 16, "GerbangIDT harus 16 byte")
+pastikan_kompilasi(geser(GerbangIDT, offset_atas) == 8, "offset_atas di +8")</code></pre>
+            </div>
+
+            <h3>Atomik, Pembersihan <code>tunda</code>, <code>rakitan</code> &amp; FFI C ABI</h3>
+            <p>Operasi atomik (<code>atomik_muat</code>, <code>atomik_simpan</code>, <code>atomik_tambah</code>, <code>atomik_banding_tukar</code>, <code>pagar_memori</code>) mendukung urutan memori <code>santai</code>, <code>ambil</code>, <code>lepas</code>, <code>ambil_lepas</code>, dan <code>urut</code>. Pembersihan deterministik menggunakan <code>tunda</code> (urutan LIFO), perangkat keras diakses lewat blok <code>bahaya</code> + <code>rakitan { ... }</code>, dan interoperabilitas C tanpa bindgen lewat <code>eksternal "C"</code> dan <code>ekspor tugas</code>.</p>
+          </article>
+
+          <!-- 6. Diagnostik Statis E001-E012 -->
+          <article class="doc-section" id="diagnostik" data-searchable>
+            <p class="eyebrow">06 / JAMINAN KEAMANAN STATIS</p>
+            <h2>Referensi Diagnostik <code>profil inti</code> (E001–E012)</h2>
+            <p>Seluruh pelanggaran pada <code>profil inti</code> dihentikan pada waktu kompilasi oleh <code>mohede/inti_checker.py</code> dan ditampilkan langsung di editor melalui <code>mohede lsp</code>.</p>
+
+            <div class="doc-table-wrap">
+              <table class="doc-table">
+                <thead>
+                  <tr><th>Kode</th><th>Kategori</th><th>Contoh Pelanggaran yang Ditolak</th></tr>
+                </thead>
+                <tbody>
+                  <tr data-diag-row><td><span class="diag-code">E001</span></td><td>Kemurnian <code>profil inti</code></td><td>Pemakaian fitur dinamis (<code>kelas</code>, <code>tampilan</code>, <code>klien</code>, <code>semua</code>, <code>daftar</code>, <code>Layanan</code>, <code>cetak</code>, <code>reaktif</code>, <code>kekal</code>).</td></tr>
+                  <tr data-diag-row><td><span class="diag-code">E002</span></td><td>Tipe &amp; Konversi</td><td>Ketidakcocokan tipe, konversi menyempit/tanda implisit tanpa <code>sebagai</code>, jalur fungsi tidak mengembalikan nilai.</td></tr>
+                  <tr data-diag-row><td><span class="diag-code">E003</span></td><td>Gerbang <code>bahaya</code></td><td>Dereferensi <code>*p</code>, indeks pointer, cast int→ptr, <code>baca_volatil</code>/<code>tulis_volatil</code>, <code>rakitan</code>, <code>port_*</code>, bidang <code>gabungan</code>, atau <code>eksternal "C"</code> di luar <code>bahaya { ... }</code>.</td></tr>
+                  <tr data-diag-row><td><span class="diag-code">E004</span></td><td>Inisialisasi Pasti</td><td>Membaca variabel lokal <code>buat x: u64</code> sebelum diberi nilai pada seluruh jalur kontrol.</td></tr>
+                  <tr data-diag-row><td><span class="diag-code">E005</span></td><td>Kepemilikan (<code>@milik</code>)</td><td><em>Use-after-move</em>: membaca atau memindahkan ulang nilai <code>@milik</code> setelah <code>pindah x</code>.</td></tr>
+                  <tr data-diag-row><td><span class="diag-code">E006</span></td><td>Anti Kebocoran Stack</td><td>Mengembalikan alamat variabel/parameter lokal (<code>kembalikan &amp;lokal</code>) atau irisan stack keluar dari fungsi.</td></tr>
+                  <tr data-diag-row><td><span class="diag-code">E007</span></td><td>Kelengkapan <code>cocokkan</code></td><td>Pencocokan pola pada <code>enum</code>, <code>Opsi&lt;T&gt;</code>, atau <code>Hasil&lt;T, E&gt;</code> yang melewatkan varian tanpa <code>lainnya</code> / <code>pola _</code>.</td></tr>
+                  <tr data-diag-row><td><span class="diag-code">E008</span></td><td>Asersi Kompilasi</td><td><code>pastikan_kompilasi(...)</code> bernilai <code>salah</code> atau ekspresinya tidak konstan saat kompilasi.</td></tr>
+                  <tr data-diag-row><td><span class="diag-code">E009</span></td><td>Imutabilitas</td><td>Mengubah variabel <code>tetap</code>, <code>statis tetap</code>, target <code>*tetap T</code>, atau elemen <code>&amp;tetap [T]</code>.</td></tr>
+                  <tr data-diag-row><td><span class="diag-code">E010</span></td><td>Resolusi Simbol/Tipe</td><td>Variabel, fungsi, tipe, bidang struktur/gabungan, atau varian enum tak dikenal; siklus ukuran tipe by-value.</td></tr>
+                  <tr data-diag-row><td><span class="diag-code">E011</span></td><td>Arity &amp; Bitfield</td><td>Jumlah argumen panggilan tidak sesuai; lebar bitfield <code>&lt;= 0</code> atau melebihi lebar bit tipe dasarnya.</td></tr>
+                  <tr data-diag-row><td><span class="diag-code">E012</span></td><td>Batas &amp; Atribut</td><td>Indeks array konstan di luar <code>[0..N-1]</code>, atribut tak dikenal/salah target, atau tanda tangan <code>@masuk</code>/<code>@panik</code> keliru.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-grid">
+        <div>
+          <a class="footer-brand" href="/">
+            <img class="brand-icon" src="/assets/mohede-icon.svg" alt="" width="30" height="30">
+            <span>Mohede</span>
+          </a>
+          <p style="margin: 0; font-size: 0.9rem; max-width: 320px;">Bahasa pemrograman dual-profil 100% Bahasa Indonesia — dari program pertama hingga fondasi sistem operasi bare-metal.</p>
+        </div>
+        <div class="footer-col">
+          <h3>Mulai</h3>
+          <ul>
+            <li><a href="/install">Pasang Mohede</a></li>
+            <li><a href="/playground">Playground Interaktif</a></li>
+            <li><a href="/downloads/Bahasa-Pemrograman-Mohede.pdf">Buku Panduan PDF</a></li>
+            <li><a href="/downloads/mohede-3.0.0.vsix">Ekstensi VS Code</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Dokumentasi</h3>
+          <ul>
+            <li><a href="/learn#mulai-cepat">Mulai Cepat &amp; CLI</a></li>
+            <li><a href="/learn#dasar">Dasar &amp; Gaya Kertas</a></li>
+            <li><a href="/learn#aplikasi">Profil Aplikasi</a></li>
+            <li><a href="/learn#inti">Profil Inti &amp; ABI</a></li>
+            <li><a href="/learn#diagnostik">Diagnostik E001–E012</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Komunitas</h3>
+          <ul>
+            <li><a href="/community">Serikat Novan</a></li>
+            <li><a href="https://github.com/serput03-art/mohede" target="_blank" rel="noreferrer">Repositori GitHub ↗</a></li>
+            <li><a href="https://github.com/serput03-art/mohede/issues" target="_blank" rel="noreferrer">Laporkan Masalah ↗</a></li>
+            <li><a href="/community#contoh">Galeri Contoh v3.0.0</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>© 2026 Serikat Novan · Mohede 3.0.0</span>
+        <a href="#top">Kembali ke atas ↑</a>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="/js/site.js"></script>
+</body>
+</html>

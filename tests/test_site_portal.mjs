@@ -262,3 +262,88 @@ test('all PLAYGROUND_PRESETS execute cleanly and include a profil inti ABI prese
   assert.equal(sawInti, true, 'expected at least one profil inti ABI preset');
 });
 
+const ALL_PAGES = ['index.html', 'install.html', 'learn.html', 'playground.html', 'community.html', '404.html'];
+const PRIMARY_PAGES = ['index.html', 'install.html', 'learn.html', 'playground.html', 'community.html'];
+
+function resolveSiteTarget(rawUrl) {
+  const clean = rawUrl.split('#')[0].split('?')[0].trim();
+  if (!clean || clean === '/') return path.join(SITE, 'index.html');
+  const rel = clean.startsWith('/') ? clean.slice(1) : clean;
+  const direct = path.join(SITE, rel);
+  if (fs.existsSync(direct) && fs.statSync(direct).isFile()) return direct;
+  const withHtml = path.join(SITE, `${rel}.html`);
+  if (fs.existsSync(withHtml) && fs.statSync(withHtml).isFile()) return withHtml;
+  return null;
+}
+
+test('Review Focus: all 6 HTML pages exist with shared chrome, valid internal links, and authentic Mohede 3.0.0 copy', () => {
+  const verifyDownloads = fs.existsSync(path.join(SITE, 'downloads')) || process.env.MOHEDE_VERIFY_DOWNLOADS === '1';
+
+  for (const file of ALL_PAGES) {
+    const full = path.join(SITE, file);
+    assert.ok(fs.existsSync(full), `missing HTML page site/${file}`);
+    const html = fs.readFileSync(full, 'utf8');
+    assert.match(html, /<html\s+lang="id"/, `${file} missing lang="id"`);
+    assert.match(html, /href="\/?styles\.css"/, `${file} missing styles.css link`);
+    assert.match(html, /href="\/?assets\/mohede-icon\.svg"/, `${file} missing favicon mohede-icon.svg`);
+    assert.match(html, /src="\/?js\/site\.js"/, `${file} missing js/site.js module`);
+    assert.match(html, /data-nav-toggle/, `${file} missing mobile nav toggle`);
+    assert.match(html, /data-nav-drawer/, `${file} missing mobile nav drawer`);
+    assert.doesNotMatch(html, /href="https:\/\/github\.com\/"/, `${file} still has placeholder GitHub URL`);
+    assert.match(html, /https:\/\/github\.com\/serput03-art\/mohede/, `${file} missing real GitHub repo link`);
+
+    if (PRIMARY_PAGES.includes(file)) {
+      assert.match(html, /aria-current="page"/, `${file} missing aria-current="page"`);
+    }
+
+    // Audit every local href / src attribute
+    const attrRe = /\b(?:href|src)="([^"]+)"/g;
+    let m;
+    while ((m = attrRe.exec(html)) !== null) {
+      const target = m[1];
+      if (/^(?:https?:|mailto:|tel:|data:|javascript:|#)/.test(target)) continue;
+      if (target.includes('downloads/') && !verifyDownloads) continue;
+      const resolved = resolveSiteTarget(target);
+      assert.ok(resolved, `broken local link/asset "${target}" in site/${file}`);
+    }
+  }
+
+  // Index benchmarks check
+  const indexHtml = fs.readFileSync(path.join(SITE, 'index.html'), 'utf8');
+  assert.match(indexHtml, /16\.115 ms/);
+  assert.match(indexHtml, /1\.048 B/);
+  assert.match(indexHtml, /0xaf1f0c4d46b46380/);
+  assert.match(indexHtml, /data-playground="mini"/);
+
+  // Install commands & download links
+  const installHtml = fs.readFileSync(path.join(SITE, 'install.html'), 'utf8');
+  assert.match(installHtml, /\.\\pasang\.ps1 -TambahPath/);
+  assert.match(installHtml, /sh pasang\.sh/);
+  assert.match(installHtml, /downloads\/mohede-3\.0\.0-windows-x64\.zip/);
+  assert.match(installHtml, /downloads\/mohede-3\.0\.0\.vsix/);
+  assert.match(installHtml, /downloads\/Bahasa-Pemrograman-Mohede\.pdf/);
+
+  // Learn docs: E001-E012, search, authentic syntax (no invented `lain {` / `lain maka`)
+  const learnHtml = fs.readFileSync(path.join(SITE, 'learn.html'), 'utf8');
+  assert.match(learnHtml, /data-doc-search/);
+  for (let i = 1; i <= 12; i++) {
+    const code = `E${String(i).padStart(3, '0')}`;
+    assert.ok(learnHtml.includes(code), `site/learn.html missing diagnostic ${code}`);
+  }
+  assert.doesNotMatch(learnHtml, /\blain\s*(?:\{|maka)\b/, 'site/learn.html used non-existent keyword "lain" instead of "selainnya"');
+
+  // Playground page check
+  const pgHtml = fs.readFileSync(path.join(SITE, 'playground.html'), 'utf8');
+  assert.match(pgHtml, /data-playground="full"/);
+  assert.match(pgHtml, /src="\/?js\/playground\.js"/);
+
+  // Community page check: all 7 self-hosted examples linked
+  const commHtml = fs.readFileSync(path.join(SITE, 'community.html'), 'utf8');
+  for (const ex of [
+    '01_dasar.mhd', '09_gaya_kertas_anak.mhd', '11_lumbung.mhd',
+    '19_layanan.mhd', '24_kernel_inti.mhd', '25_alokator_atomik.mhd', '26_ffi_c_driver.mhd',
+  ]) {
+    assert.ok(commHtml.includes(`examples/${ex}`), `site/community.html missing link to examples/${ex}`);
+  }
+});
+
