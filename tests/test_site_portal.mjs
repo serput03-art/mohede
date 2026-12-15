@@ -8,6 +8,8 @@ import {
   encodeShareCode,
   decodeShareCode,
 } from '../site/js/mohede-engine.js';
+import { PLAYGROUND_PRESETS } from '../site/js/playground.js';
+import { initSiteUI } from '../site/js/site.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const SITE = path.join(ROOT, 'site');
@@ -244,5 +246,19 @@ pastikan_kompilasi(ukuran(EntriGDT) == 99, "harus 99")
 `);
   assert.equal(failing.ok, false);
   assert.match(failing.error.message, /harus 99|pastikan_kompilasi/i);
+});
+
+test('all PLAYGROUND_PRESETS execute cleanly and include a profil inti ABI preset', () => {
+  assert.equal(typeof initSiteUI, 'function');
+  assert.ok(Array.isArray(PLAYGROUND_PRESETS) && PLAYGROUND_PRESETS.length >= 7);
+  let sawInti = false;
+  for (const preset of PLAYGROUND_PRESETS) {
+    assert.ok(preset.id && preset.title && preset.tag && preset.code, `invalid preset metadata: ${preset?.id}`);
+    const res = runMohede(preset.code);
+    assert.equal(res.ok, true, `preset "${preset.id}" failed: ${res.error?.message}`);
+    assert.ok(res.output.length > 0, `preset "${preset.id}" produced empty output`);
+    if (res.mode === 'inti' && res.layoutReport?.length > 0) sawInti = true;
+  }
+  assert.equal(sawInti, true, 'expected at least one profil inti ABI preset');
 });
 
