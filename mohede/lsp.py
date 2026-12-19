@@ -41,7 +41,7 @@ _CLIENT_RUNTIME_NAMES = frozenset({
 try:
     from . import __version__
 except Exception:  # pragma: no cover
-    __version__ = "3.0.0"
+    __version__ = "3.2.0"
 
 _SYSTEMS_FIXED_TYPES = frozenset({
     "u8", "u16", "u32", "u64",
@@ -267,6 +267,7 @@ def _module_member_names():
             "AI": list(akal_members()),
             "Inti": ["tombol", "bersihkan", "henti", "perintah"],
             "Dunia3D": ["tampilkan", "simulasikan"],
+            "Pentas3D": ["buka", "objek"],
             "Lumbung": list(lumbung_members()),
             "Berkas": list(berkas_members()),
             "File": list(berkas_members()),
@@ -303,6 +304,28 @@ def _module_member_names():
 
 
 MODULE_MEMBERS = _module_member_names()
+
+_AKAL_BANTUAN = {
+    "latih": ("data, opsi?", "Latih klasifikasi dari pasangan [teks atau vektor, label]."),
+    "lanjutLatih": ("model, data, opsi?", "Latih salinan model dengan arsitektur dan kosakata yang sama."),
+    "latihBahasa": ("teks, opsi?", "Latih Transformer karakter dengan konteks, lebar dan kepala."),
+    "prediksi": ("model, masukan", "Periksa label, peluang, distribusi dan apakah masukan dikenal."),
+    "evaluasi": ("model, data", "Hitung rugi dan akurasi klasifikasi atau perpleksitas bahasa."),
+    "hasilkan": ("model, awalan, opsi?", "Lanjutkan awalan dengan panjang, suhu, teratas dan benih."),
+    "vektor": ("model, masukan", "Ambil aktivasi lapisan tersembunyi model klasifikasi."),
+    "kemiripan": ("a, b", "Kosinus antara dua vektor bukan nol dengan dimensi sama."),
+    "simpanModel": ("model, jalur", "Simpan model ke JSON secara atomik dengan izin berkas."),
+    "muatModel": ("jalur", "Baca dan periksa model JSON dengan izin berkas."),
+    "cari": ("pertanyaan, dokumen, jumlah?", "Urutkan dokumen menurut kecocokan kata dengan BM25."),
+    "agen": ("tujuan, opsi", "Gunakan rencana lokal atau llm dengan alat terdaftar dan batas langkah."),
+}
+
+
+def _bantuan_akal(modul, nama):
+    if modul in ("Akal", "AI") and nama in _AKAL_BANTUAN:
+        arg, doc = _AKAL_BANTUAN[nama]
+        return f"{modul}.{nama}({arg})", doc
+    return None
 
 INSTANCE_MEMBERS = {
     "app": ["dapatkan", "tambah", "ubah", "hapus", "perbarui", "get",
@@ -801,9 +824,10 @@ class LspServer:
                 names = INSTANCE_MEMBERS.get(receiver) \
                     or GENERIC_MEMBERS
             for name in names:
+                bantuan = _bantuan_akal(receiver, name)
                 items.append({
                     "label": name, "kind": 2,
-                    "detail": f"Anggota {receiver}"})
+                    "detail": bantuan[0] if bantuan else f"Anggota {receiver}"})
             return items
         attr_match = re.search(r"@[A-Za-z_]*$", prefix)
         if attr_match:
@@ -902,7 +926,10 @@ class LspServer:
             receiver = dot_match.group(1)
         value = None
         if receiver:
-            if receiver in MODULE_MEMBERS and word in MODULE_MEMBERS[receiver]:
+            if bantuan := _bantuan_akal(receiver, word):
+                sig, doc = bantuan
+                value = f"```mohede\n{sig}\n```\n\n{doc}"
+            elif receiver in MODULE_MEMBERS and word in MODULE_MEMBERS[receiver]:
                 value = (f"```mohede\n{receiver}.{word}\n```\n\n"
                          f"Anggota modul **{receiver}**.")
             elif word in (INSTANCE_MEMBERS.get(receiver) or ()) \
@@ -1321,7 +1348,11 @@ class LspServer:
             return None
         name = name_match.group(1)
         sig = BUILTIN_SIGS.get(name)
+        modul = re.search(r"\b(Akal|AI)\s*\.\s*$", prefix[:name_match.start()])
+        bantuan = _bantuan_akal(modul.group(1), name) if modul else None
         doc_text = f"Fungsi bawaan `{name}`."
+        if bantuan:
+            sig, doc_text = bantuan
         if sig is None and name in SYSTEMS_INTRINSICS:
             sig, detail, idoc = SYSTEMS_INTRINSICS[name]
             doc_text = f"**{detail}**\n\n{idoc}"

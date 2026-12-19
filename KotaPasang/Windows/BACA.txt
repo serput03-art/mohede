@@ -1,0 +1,35 @@
+KOTA PASANG    /    PAKET TERAKHIR
+Prototipe pembanding Mohede 3.2.0 · Pemain tunggal · Tanpa server
+
+Ekstrak seluruh folder. Buka KotaPasang.exe atau buka langsung KotaPasang.html.
+Peluncur memakai Edge, Chrome atau peramban bawaan Windows. Memerlukan WebGL 2.
+Sistem permainan dan aset berada di HTML. Versi ini tidak memuat Unreal Engine.
+
+Dekati loket di bawah neon. Tekan E untuk mengambil paket. Mobil jingga
+di sebelah kanan bisa dipakai. Jalan kaki sampai tujuan juga sah.
+Saat surut, terus lurus lewat kolom. Saat portal tutup, belok kanan
+sebelum portal, lalu kiri dua kali menuju Gudang Sembilan.
+Berhenti di depan gudang. Turun lalu tekan E di pintu kuning.
+
+W A S D      Jalan. Di van, W gas, S rem lalu mundur, A/D setir.
+Panah        Atas/bawah maju/mundur. Kiri/kanan putar kamera atau setir van.
+Shift        Lari
+Spasi        Lompat atau rem tangan
+E / F        Ambil, masuk, turun saat berhenti, serahkan
+Seret mouse  Putar kamera. Gulir roda untuk mengatur jarak.
+C            Aktifkan atau matikan kamera bebas tanpa menahan tombol mouse.
+H            Klakson van
+R            Tahan 1,5 detik saat van berhenti untuk kembali ke titik kering.
+Esc / P      Jeda, lanjut, kontrol layar, audio, sensitivitas, resolusi, ulang
+Alt + F4     Tutup jendela permainan
+
+Jika jendela kehilangan fokus, gim dijeda. Klik Lanjutkan untuk bermain lagi.
+Jika kamera bebas diblokir peramban, tahan dan seret mouse di area permainan.
+Radar menunjukkan rute di pojok kiri bawah saat kontrol layar dimatikan.
+
+Stik standar (opsional) memakai tuas kiri untuk bergerak, tuas kanan untuk
+kamera, Y untuk aksi, LB untuk lari, A untuk lompat atau rem tangan, RT/LT
+untuk gas dan rem/mundur, tahan B untuk pemulihan dan Start untuk jeda.
+
+Progres hanya selama sesi. Bunyi disintesis setelah input pertama.
+Kredit Three.js dan lisensi MIT disertakan di dalam HTML dan LICENSE.three.

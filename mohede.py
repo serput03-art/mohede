@@ -400,6 +400,20 @@ def _build_profil_inti(args):
 
 
 def cmd_build(args):
+    if getattr(args, "format", None) in ("gim3d", "apk"):
+        from mohede.gim3d import bangun
+        try:
+            if args.profil == "inti":
+                raise ValueError("Pentas3D memerlukan profil aplikasi")
+            hasil = bangun(Path(args.file), args.format, args.output, args.aset)
+        except (ValueError, RuntimeError, OSError) as err:
+            print(f"Gagal membangun gim 3D: {err}", file=sys.stderr)
+            return 1
+        print(f"Berhasil: {hasil} ({hasil.stat().st_size // 1024} KB, offline)")
+        return 0
+    if getattr(args, "aset", None):
+        print("--aset hanya untuk --format gim3d atau apk", file=sys.stderr)
+        return 1
     if getattr(args, "profil", "aplikasi") == "inti":
         return _build_profil_inti(args)
     source = _read_source(args.file)
@@ -1171,6 +1185,7 @@ def cmd_bench(args):
 # CLI All-in-One v1.1.0: init, fmt, uji
 # =====================================================================
 _INIT_TEMPLATES = {
+    "ai": Path(__file__).resolve().parent / "mohede" / "templat" / "ai",
     "cli": {
         "utama.mhd": (
             "// Proyek CLI Mohede\n"
@@ -1306,6 +1321,12 @@ def cmd_init(args):
     target = Path(args.nama).resolve()
     tmpl_name = getattr(args, "template", "cli") or "cli"
     files = _INIT_TEMPLATES[tmpl_name]
+    if isinstance(files, Path):
+        if not (files / "utama.mhd").is_file():
+            print(f"Templat {tmpl_name} belum terpasang. Gunakan paket Mohede lengkap.", file=sys.stderr)
+            return 1
+        files = {p.name: p.read_text(encoding="utf-8") for p in sorted(files.iterdir())
+                 if p.is_file() and (p.suffix == ".mhd" or p.name == "README.md")}
     target.mkdir(parents=True, exist_ok=True)
     created = []
     for rel, content in files.items():
@@ -2099,9 +2120,11 @@ def build_parser():
                          help="path output (default: <file>.exe untuk aplikasi, .o/.a/.bin/.cpp untuk inti)")
     p_build.add_argument("--profil", choices=["aplikasi", "inti"], default="aplikasi",
                          help="profil kompilasi: 'aplikasi' (default) atau 'inti' (freestanding bare-metal)")
-    p_build.add_argument("--format", choices=["objek", "pustaka", "biner", "eksekusi", "cpp"],
+    p_build.add_argument("--format", choices=["objek", "pustaka", "biner", "eksekusi", "cpp", "gim3d", "apk"],
                          default="objek",
-                         help="format keluaran untuk --profil inti (default: objek)")
+                         help="gim3d (HTML) atau apk (Android), atau format --profil inti (bawaan objek)")
+    p_build.add_argument("--aset", action="append", default=[], metavar="NAMA=JALUR",
+                         help="sematkan berkas lokal untuk asetGim[NAMA], dapat diulang")
     p_build.add_argument("--target", default="x86_64-bebas",
                          help="target arsitektur untuk --profil inti (default: x86_64-bebas)")
     p_build.add_argument("--aman", action="store_true",
@@ -2168,10 +2191,10 @@ def build_parser():
                        help="port HTTP server (default mengikuti env PORT/8000)")
     p_dev.set_defaults(func=cmd_dev)
     p_init = sub.add_parser(
-        "init", help="buat kerangka proyek Mohede baru (cli/web/api/game)")
+        "init", help="buat kerangka proyek Mohede baru (cli/web/api/game/ai)")
 
     p_init.add_argument("nama", help="nama folder proyek baru")
-    p_init.add_argument("--template", "-t", choices=["cli", "web", "api", "game"],
+    p_init.add_argument("--template", "-t", choices=list(_INIT_TEMPLATES),
                         default="cli", help="pilihan template proyek")
     p_init.set_defaults(func=cmd_init)
     p_fmt = sub.add_parser(

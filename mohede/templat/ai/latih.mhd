@@ -1,0 +1,8 @@
+impor "topik.mhd" sebagai Topik
+
+buat model = Topik.latihContoh()
+buat proses = model.latihan
+tulis "Galat awal", proses.rugiAwal
+tulis "Galat akhir", proses.rugiAkhir
+Akal.simpanModel(model, "topik.akal.json")
+tulis "Model disimpan di topik.akal.json pada folder kerja."

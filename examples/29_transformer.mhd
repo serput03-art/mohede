@@ -1,0 +1,13 @@
+// Transformer kecil tingkat karakter. Tidak mengunduh bobot atau mengirim data.
+buat teksLatih = "pagi sore pagi sore pagi sore pagi sore pagi sore "
+buat model = Akal.latihBahasa(teksLatih, {
+    lebar: 12, kepala: 2, konteks: 10, langkah: 120, benih: 7
+})
+tulis "Galat awal", model.latihan.rugiAwal
+tulis "Galat akhir", model.latihan.rugiAkhir
+buat laporan = Akal.evaluasi(model, "sore pagi sore pagi ")
+tulis "Perpleksitas pola berulang", laporan.perpleksitas
+tulis Akal.hasilkan(model, "pagi ", {suhu: 0, panjang: 14})
+
+buat revisi = Akal.lanjutLatih(model, "sore pagi sore pagi ", {langkah: 20, laju: 0.005})
+tulis Akal.hasilkan(revisi, "sore ", {suhu: 0, panjang: 14})

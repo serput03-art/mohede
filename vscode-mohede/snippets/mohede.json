@@ -1,4 +1,17 @@
 {
+  "Game 3D offline": {
+    "prefix": "gim3d",
+    "body": [
+      "buat judul = \"${1:Pentas}\"",
+      "buat permainan = klien {",
+      "    buat dunia = Pentas3D.buka()",
+      "    dunia.pandang(4, 3, 6, 0, 0, 0)",
+      "    buat kubus = dunia.kotak(2, 2, 2, \"#22d3b1\")",
+      "    dunia.mulai(tugas(dt) { kubus.rotation.y += dt })",
+      "}"
+    ],
+    "description": "Buat game 3D dengan mohede build berkas.mhd --format gim3d"
+  },
   "Elemen HTML mandiri": {
     "prefix": "lamanMandiri",
     "body": ["buat judul = Tampilan.elemen(\"h1\", Tampilan.teksAman(\"$1\"))", "tulis Tampilan.dokumen(\"$2\", judul)"],
@@ -682,6 +695,34 @@
       "kekal ${5:penghitung} = ${6:0}$0"
     ],
     "description": "Turunan otomatis reaktif & state persisten kekal"
+  },
+  "Latih pengklasifikasi": {
+    "prefix": "akalLatih",
+    "body": [
+      "buat data = [[\"pasang paket\", \"instalasi\"], [\"jalankan berkas\", \"eksekusi\"]]",
+      "buat model = Akal.latih(data, {benih: 7})",
+      "tulis Akal.prediksi(model, \"pasang\").label"
+    ],
+    "description": "Klasifikasi teks dengan jaringan saraf lokal"
+  },
+  "Transformer karakter": {
+    "prefix": "akalBahasa",
+    "body": [
+      "buat model = Akal.latihBahasa(\"abcabcabcabc\", {langkah: 90, konteks: 6})",
+      "tulis Akal.hasilkan(model, \"a\", {panjang: 8, suhu: 0})"
+    ],
+    "description": "Latih dan jalankan Transformer lokal"
+  },
+  "Agen dengan sumber lokal": {
+    "prefix": "akalAgen",
+    "body": [
+      "tugas putuskan(s) {",
+      "    jika panjang(s.sumber) == 0 { kembalikan {jawaban: \"Belum ada sumber\"} }",
+      "    kembalikan {jawaban: s.sumber[0].teks}",
+      "}",
+      "tulis Akal.agen(\"jalankan\", {rencana: putuskan, dokumen: [\"Jalankan mohede run halo.mhd\"]}).jawaban"
+    ],
+    "description": "Agen berbasis dokumen dengan perencana lokal"
   },
   "Tanya AI Terstruktur (Akal)": {
     "prefix": ["akal", "tanyaai", "ai"],

@@ -1,0 +1,49 @@
+// Pembelajaran penguatan tabular. Keadaan dan aksi diberi indeks mulai dari nol.
+kelas AgenQ {
+    tugas baru(banyakKeadaan, banyakAksi, laju, diskon, benih) {
+        assert(banyakKeadaan > 0 dan banyakAksi > 0, "Tabel perlu keadaan dan aksi")
+        assert(laju > 0 dan laju <= 1, "Laju di luar rentang")
+        assert(diskon >= 0 dan diskon <= 1, "Diskon di luar rentang")
+        assert(benih > 0 dan benih < 2147483647, "Benih di luar rentang")
+        ini.laju = laju
+        ini.diskon = diskon
+        ini.benih = benih
+        ini.banyakAksi = banyakAksi
+        ini.q = []
+        untuk setiap i dari rentang(banyakKeadaan) {
+            buat baris = []
+            untuk setiap j dari rentang(banyakAksi) { baris.push(0.0) }
+            ini.q.push(baris)
+        }
+    }
+
+    tugas terbaik(posisi) {
+        buat nilai = ini.q[posisi]
+        buat terpilih = 0
+        untuk setiap i dari rentang(ini.banyakAksi) {
+            jika nilai[i] > nilai[terpilih] { terpilih = i }
+        }
+        kembalikan terpilih
+    }
+
+    tugas pilih(posisi, eksplorasi) {
+        assert(eksplorasi >= 0 dan eksplorasi <= 1, "Eksplorasi di luar rentang")
+        // Generator Park-Miller agar percobaan dengan benih sama bisa diulang.
+        ini.benih = (ini.benih * 48271) % 2147483647
+        jika ini.benih < eksplorasi * 2147483647 {
+            ini.benih = (ini.benih * 48271) % 2147483647
+            kembalikan ini.benih % ini.banyakAksi
+        }
+        kembalikan ini.terbaik(posisi)
+    }
+
+    tugas pelajari(posisi, aksi, imbalan, berikut, terminal) {
+        buat sasaran = imbalan
+        jika bukan terminal {
+            buat terbaik = ini.terbaik(berikut)
+            sasaran = sasaran + ini.diskon * ini.q[berikut][terbaik]
+        }
+        buat lama = ini.q[posisi][aksi]
+        ini.q[posisi][aksi] = lama + ini.laju * (sasaran - lama)
+    }
+}

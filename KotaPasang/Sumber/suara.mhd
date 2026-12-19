@@ -1,0 +1,99 @@
+// Foley sintetis lokal. Konteks baru dibuat saat interaksi pertama.
+buat kode = klien {
+    tetap g=window.kota
+    buat ctx=kosong
+    buat master=kosong
+    buat derau=kosong
+    buat kapal=24
+    tetap lapis={}
+    tugas salur(nama,sumber,hz,volume) {
+        tetap gain=ctx.createGain()
+        gain.gain.value=volume
+        tetap saring=ctx.createBiquadFilter()
+        saring.type="lowpass"
+        saring.frequency.value=hz
+        sumber.connect(saring)
+        saring.connect(gain)
+        gain.connect(master)
+        sumber.start()
+        tetap baris={s:sumber,v:gain.gain,f:saring.frequency}
+        lapis[nama]=baris
+        kembalikan baris
+    }
+    tugas desis() {
+        tetap s=ctx.createBufferSource()
+        s.buffer=derau
+        s.loop=benar
+        kembalikan s
+    }
+    tugas nada(hz,t,tingkat,jenis="sine",jeda=0) {
+        tetap s=jenis=="noise" ? desis() : ctx.createOscillator()
+        jika jenis!="noise" { s.type=jenis ; s.frequency.value=hz }
+        tetap v=ctx.createGain()
+        tetap awal=ctx.currentTime+jeda
+        v.gain.setValueAtTime(0.0001,awal)
+        v.gain.linearRampToValueAtTime(tingkat,awal+0.012)
+        v.gain.exponentialRampToValueAtTime(0.0001,awal+t)
+        s.connect(v)
+        v.connect(master)
+        s.start(awal)
+        s.stop(awal+t+0.02)
+    }
+    tugas buka() {
+        jika ctx { jika ctx.state=="suspended" { ctx.resume() } ; kembalikan }
+        jika bukan window.AudioContext { kembalikan }
+        ctx=Reflect.construct(window.AudioContext,[])
+        master=ctx.createGain()
+        master.gain.value=0
+        master.connect(ctx.destination)
+        derau=ctx.createBuffer(1,ctx.sampleRate*3,ctx.sampleRate)
+        tetap data=derau.getChannelData(0)
+        untuk i dari rentang(data.length) { data[i]=Math.random()*2-1 }
+        salur("laut",desis(),400,0)
+        salur("ban",desis(),900,0)
+        untuk nama dari ["kipas","mesin","rantai"] {
+            tetap s=ctx.createOscillator()
+            s.type=nama=="rantai" ? "triangle" : "sawtooth"
+            s.frequency.value=nama=="kipas" ? 77 : (nama=="mesin" ? 48 : 927)
+            salur(nama,s,nama=="rantai" ? 1400 : 210,0)
+        }
+    }
+    tugas atur(v,n) { v.setTargetAtTime(n,ctx.currentTime,0.1) }
+    tugas main() {
+        jika bukan ctx { g.bunyi.length=0 ; kembalikan }
+        atur(master.gain,g.jeda ? 0 : Number(pilih("#volume").value)/100)
+        jika g.jeda { kembalikan }
+        tetap p=g.aktif()
+        tetap v=abs(g.mobil.v)
+        jika g.t<1 { kapal=24 }
+        jika g.t>=kapal {
+            tetap bobot=0.017+0.055*max(0,1-g.jarak(p,g.pintu)/85)
+            nada(109,3.2,bobot,"triangle")
+            nada(147,2.8,bobot*0.69,"sine",0.1)
+            kapal=g.t+37
+        }
+        tetap luar=g.mode=="Driving" ? 0.58 : 1
+        tetap kolom=abs(p.x)<7 dan abs(p.z+8)<12
+        atur(lapis.laut.f,kolom ? 180 : 450)
+        atur(lapis.laut.v,(0.12+0.046*Math.sin(g.t*0.73))*luar)
+        atur(lapis.kipas.v,0.069*luar*max(0,1-g.jarak(p,g.warung)/10))
+        atur(lapis.rantai.v,0.024*luar*max(0,1-g.jarak(p,g.pintu)/9)*max(0,Math.sin(g.t*4)))
+        atur(lapis.mesin.s.frequency,38+v*4.2)
+        atur(lapis.mesin.v,g.mode=="Driving" ? 0.03+v*0.006 : 0)
+        atur(lapis.ban.v,v*0.005)
+        atur(lapis.ban.f,g.basah ? 2100 : 630)
+        untuk nama dari g.bunyi {
+            jika nama=="klakson" { nada(332,0.55,0.16,"triangle") ; nada(416,0.48,0.135,"triangle") }
+            jika nama=="langkah" { nada(96,0.13,0.13,"triangle") ; nada(0,0.09,0.024,"noise") }
+            jika nama=="air" { nada(0,0.5,0.11,"noise") }
+            jika nama=="pintu" { nada(83,0.32,0.26,"triangle") ; nada(0,0.08,0.064,"noise") }
+            jika nama=="ambil" { nada(440,0.25,0.16) ; nada(660,0.35,0.14,"sine",0.09) }
+            jika nama=="selesai" {
+                untuk i dari rentang(4) { nada([392,494,587,784][i],0.66,0.16,"sine",i*0.126) }
+            }
+            jika nama=="portal" dan abs(p.x)<28 dan abs(p.z+8)<56 { nada(466,0.73,0.095,"triangle") }
+        }
+        g.bunyi.length=0
+    }
+    window.audioKota={buka:buka,main:main}
+}

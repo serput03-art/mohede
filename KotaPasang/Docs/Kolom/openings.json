@@ -1,0 +1,19 @@
+{
+  "schema": "game-room.opening-schedule.v1",
+  "roomId": "kolom-jembatan",
+  "primaryArrival": {
+    "openingId": "",
+    "exception": "Koridor jalan terbuka pada kedua ujung. Portal adalah palang kendali air tanpa kusen atau lubang pada dinding."
+  },
+  "openings": [],
+  "existingPortals": [
+    {
+      "z": 20,
+      "destination": "Pasar Sore"
+    },
+    {
+      "z": -36,
+      "destination": "Gudang Sembilan"
+    }
+  ]
+}

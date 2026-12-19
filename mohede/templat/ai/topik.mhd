@@ -1,0 +1,66 @@
+// Ubah pasangan [pesan, label] dan isi panduan sesuai bidang aplikasimu.
+buat contoh = [
+    ["pasang mohede", "instalasi"], ["memasang paket", "instalasi"],
+    ["unduh mohede", "instalasi"], ["instal bahasa", "instalasi"],
+    ["instalasi paket", "instalasi"], ["mengunduh mohede", "instalasi"],
+    ["pasang bahasa", "instalasi"], ["instalasi windows", "instalasi"],
+    ["jalankan program", "eksekusi"], ["menjalankan kode", "eksekusi"],
+    ["jalankan berkas", "eksekusi"], ["mulai program", "eksekusi"],
+    ["jalankan aplikasi", "eksekusi"], ["eksekusi kode", "eksekusi"],
+    ["membuka aplikasi", "eksekusi"], ["jalankan mhd", "eksekusi"],
+    ["uji program", "pengujian"], ["tes kode", "pengujian"],
+    ["periksa kode", "pengujian"], ["jalankan tes", "pengujian"],
+    ["menguji kode", "pengujian"], ["pengujian program", "pengujian"],
+    ["cek sintaks", "pengujian"], ["periksa kesalahan", "pengujian"],
+    // Contoh negatif membantu membedakan kata umum di luar konteks Mohede.
+    ["koneksi internet", "asing"], ["paket data seluler", "asing"],
+    ["langganan paket internet", "asing"], ["tagihan pulsa", "asing"],
+    ["pasang internet rumah", "asing"], ["pasang televisi", "asing"],
+    ["belanja daring", "asing"], ["kode pos", "asing"],
+    ["bahasa asing", "asing"], ["siaran televisi", "asing"]
+]
+buat panduan = {
+    instalasi: [
+        "Unduh paket dan instal Mohede di Windows dengan pasang.ps1 -DenganAkal -TambahPath.",
+        "Setelah mengunduh paket bahasa Mohede dan memasang CLI, buka terminal baru untuk memeriksa instalasi."
+    ],
+    eksekusi: [
+        "Jalankan program dengan mohede run utama.mhd.",
+        "Untuk eksekusi aplikasi, mulai dengan membuka terminal di folder berkas .mhd. Gunakan mohede run utama.mhd untuk menjalankan kode."
+    ],
+    pengujian: [
+        "Jalankan mohede uji . di folder proyek untuk menguji kode dengan semua tes yang tersedia.",
+        "Periksa kesalahan sintaks dan tipe dengan mohede check --ketat utama.mhd sebelum pengujian program."
+    ]
+}
+
+tugas latihContoh() {
+    kembalikan Akal.latih(contoh, {putaran: 80, benih: 7})
+}
+
+tugas jawab(model, pesan, riwayat) {
+    tugas perencana(s) {
+        jika s.tujuan == "/ulang" {
+            jika panjang(s.riwayat) == 0 { kembalikan {jawaban: "Belum ada percakapan."} }
+            kembalikan {jawaban: s.riwayat[panjang(s.riwayat)-1].jawaban}
+        }
+        jika panjang(s.jejak) > 0 {
+            buat cocok = s.jejak[0].hasil
+            jika panjang(cocok) > 0 { kembalikan {jawaban: cocok[0].teks} }
+            kembalikan {jawaban: "Belum ada panduan yang cocok."}
+        }
+        buat p = Akal.prediksi(model, s.tujuan)
+        // Satu kata umum seperti "pasang" belum cukup untuk memilih panduan.
+        buat petunjuk = Akal.cari(s.tujuan, model.kata, 2)
+        jika panjang(petunjuk) < 2 atau p.peluang < 0.75 atau p.label == "asing" {
+            kembalikan {jawaban: "Topiknya belum jelas. Coba pasang, jalankan, atau uji program."}
+        }
+        kembalikan {alat: "panduan", masukan: p.label}
+    }
+    tugas cariPanduan(topik) {
+        kembalikan Akal.cari(pesan, panduan[topik], 1)
+    }
+    kembalikan Akal.agen(pesan, {
+        rencana: perencana, alat: {panduan: cariPanduan}, riwayat: riwayat, batas: 2
+    })
+}

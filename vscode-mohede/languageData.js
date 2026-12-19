@@ -1801,6 +1801,14 @@ const MODULES = {
       }
     }
   },
+  Pentas3D: {
+    detail: "Game 3D offline untuk HTML dan Android",
+    doc: "Pakai dalam blok klien di target --format gim3d atau apk. Koordinat Y ke atas.",
+    members: {
+      buka: { kind: "Method", sig: "Pentas3D.buka(opsi?)", params: ["opsi?: langit, sudut, bayangan, dpr"], detail: "Buka panggung WebGL 2", doc: "Siapkan kamera perspektif, kanvas, masukan, cahaya dan fisika." },
+      objek: { kind: "Method", sig: "Pentas3D.objek(nama, ...argumen)", params: ["nama", "...argumen"], detail: "Buat objek Three.js", doc: "Contoh Pentas3D.objek(\"Vector3\", 0, 1, 2)." }
+    }
+  },
   Dunia3D: {
     detail: "Simulasi fisika dan OpenGL",
     doc: "Renderer Windows dengan bola dinamis dan mode uji tanpa layar.",
@@ -2107,9 +2115,26 @@ const MODULES = {
     }
   },
   Akal: {
-    detail: "Modul AI/LLM Kelas Satu, Skema Terstruktur & Fallback Offline (v2.0)",
+    detail: "Pelatihan saraf, Transformer, pencarian, agen dan penyedia model",
     doc: "**`Akal`** — Primitif AI sebagai tipe data kelas satu. `Akal.tanyaAI(prompt, { skema: {...} })` mengembalikan data terstruktur tervalidasi tipe; tanpa API key/endpoint, Akal memakai **fallback offline deterministik** (tidak crash). Endpoint OpenAI-compatible/Gemini/Ollama diatur via env `MOHEDE_AI_ENDPOINT`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OLLAMA_HOST`. Alias: `AI`.",
     members: {
+      ...Object.fromEntries([
+        ["latih", "data, opsi?", "Latih pengklasifikasi dari [masukan, label]. Masukan berupa teks atau vektor angka. Opsi meliputi lebar, putaran, kelompok, laju dan benih."],
+        ["lanjutLatih", "model, data, opsi?", "Latih salinan model dengan bobot awal yang sama dan pengoptimal baru."],
+        ["prediksi", "model, masukan", "Kembalikan label, peluang, distribusi dan dikenal."],
+        ["evaluasi", "model, data", "Hitung rugi, akurasi dan matriks klasifikasi atau perpleksitas bahasa."],
+        ["latihBahasa", "teks, opsi?", "Latih Transformer karakter dengan konteks, lebar, kepala, langkah, laju dan benih."],
+        ["hasilkan", "model, awalan, opsi?", "Lanjutkan awalan. Atur panjang, suhu, teratas dan benih."],
+        ["vektor", "model, masukan", "Ambil aktivasi tersembunyi dari pengklasifikasi."],
+        ["kemiripan", "a, b", "Hitung kemiripan kosinus dua vektor tidak nol."],
+        ["simpanModel", "model, jalur", "Simpan model JSON secara atomik dengan izin berkas."],
+        ["muatModel", "jalur", "Baca dan periksa struktur model JSON dengan izin berkas."],
+        ["cari", "pertanyaan, dokumen, jumlah?", "Peringkat BM25 atas daftar teks. Hasil memuat indeks, teks dan skor."],
+        ["agen", "tujuan, opsi", "Gunakan rencana lokal atau llm, daftar alat, dokumen, riwayat dan batas keputusan."]
+      ].map(([nama, arg, doc]) => [nama, {
+        kind: "Method", sig: "Akal." + nama + "(" + arg + ")", params: arg.split(", "),
+        detail: doc.split(".")[0], doc: doc + " Profil aplikasi dengan Python 3.10+."
+      }])),
       klasifikasi: { kind: "Method", sig: "Akal.klasifikasi(pesan, contoh)", params: ["pesan","contoh"], detail: "Naive Bayes lokal dari pasangan [label, teks].", doc: "Naive Bayes lokal dari pasangan [label, teks]." },
       tanyaAI: { kind: "Method", sig: "Akal.tanyaAI(prompt, opsi?)", params: ["prompt: Instruksi/diajuan teks", "opsi?: Peta { skema, model, endpoint, timeout, ketat }"], insertText: "tanyaAI(\"${1:prompt}\", { skema: { ${2:jawaban}: \"teks\" } })", isSnippet: true, detail: "Tanya AI dengan skema output terstruktur", doc: "Memanggil LLM (OpenAI/Gemini/Ollama) atau fallback offline deterministik; hasil divalidasi terhadap `skema` bila diberikan. Alias global: `tanyaAI(...)`." },
       tanya: { kind: "Method", sig: "Akal.tanya(prompt, opsi?)", params: ["prompt: Teks pertanyaan"], insertText: "tanya(\"${1:prompt}\")", isSnippet: true, detail: "Alias tanyaAI", doc: "Alias singkat `tanyaAI`." },
@@ -2210,6 +2235,29 @@ const INSTANCE_MEMBERS = {
     tutup: { kind: "Method", sig: "db.tutup()", params: [], insertText: "tutup()", isSnippet: false, detail: "Tutup koneksi database", doc: "Menutup koneksi SQLite dengan bersih." },
     path: { kind: "Property", detail: "Path file database SQLite", doc: "Jalur file SQLite atau `\":memory:\"`." }
   },
+  PentasInstance: Object.fromEntries([
+    ["kotak", "lebar, tinggi, tebal, warna", "Buat balok"],
+    ["bola", "radius, warna", "Buat bola"],
+    ["tabung", "radius, tinggi, warna", "Buat tabung"],
+    ["kelompok", "", "Kelompokkan objek dalam ruang lokal"],
+    ["pandang", "x, y, z, tx, ty, tz", "Tempatkan kamera dan arahkan ke target"],
+    ["posisi", "objek, x, y, z", "Atur posisi objek"],
+    ["putar", "objek, x, y, z", "Atur rotasi dalam radian"],
+    ["badan", "objek, opsi", "Tambahkan fisika. Massa nol untuk benda statis"],
+    ["lepasBadan", "objek", "Lepas benda dari simulasi fisika"],
+    ["sentuh", "a, b", "Uji irisan dua benda"],
+    ["bidik", "x, y", "Cari objek pada koordinat layar"],
+    ["model", "teksOBJ, warna", "Muat model Wavefront OBJ sederhana"],
+    ["fisika", "dt", "Simulasikan satu langkah manual"],
+    ["gambar", "", "Gambar satu bingkai"],
+    ["tombol", "kode", "Periksa tombol yang sedang ditekan"],
+    ["mulai", "langkah, gambar?", "Jalankan simulasi 60 langkah per detik"],
+    ["henti", "", "Hentikan animasi"],
+    ["hapus", "objek, bersihkan?", "Keluarkan objek dari adegan"],
+    ["tutup", "", "Lepas pengendali dan sumber daya"]
+  ].map(([nama, args, detail]) => [nama, {
+    kind: "Method", sig: `dunia.${nama}(${args})`, params: args ? args.split(", ") : [], detail, doc: detail
+  }])),
   GameInstance: {
     saatUpdate: { kind: "Method", sig: "g.saatUpdate(tugas(dt) { ... })", params: ["callback: Fungsi pembaruan logika per frame menerima dt (detik)"], insertText: "saatUpdate(tugas(dt) {\n\t$0\n})", isSnippet: true, detail: "Daftarkan callback logika game loop", doc: "Dipanggil setiap frame (~60 FPS) dengan delta waktu `dt` (detik). Alias: `onUpdate`." },
     saatGambar: { kind: "Method", sig: "g.saatGambar(tugas() { ... })", params: ["callback: Fungsi render frame"], insertText: "saatGambar(tugas() {\n\tg.bersihkan(\"#0f172a\")\n\t$0\n})", isSnippet: true, detail: "Daftarkan callback render kanvas", doc: "Dipanggil setiap frame untuk menggambar objek pada kanvas. Alias: `onDraw`." },
@@ -2355,6 +2403,8 @@ function inferVariableTypes(text) {
         types[varName] = "DBInstance";
       } else if (/^(?:Permainan|Game|Kanvas)\.(?:buat|create|baru|newGame)\s*\(/.test(rhs)) {
         types[varName] = "GameInstance";
+      } else if (/^Pentas3D\.buka\s*\(/.test(rhs)) {
+        types[varName] = "PentasInstance";
       } else if (/^(?:saluran|buatSaluran|channel)\s*\(/.test(rhs)) {
         types[varName] = "ChannelInstance";
       } else if (/^jalankan\s+latar\b/.test(rhs) ||

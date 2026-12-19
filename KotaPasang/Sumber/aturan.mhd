@@ -1,0 +1,304 @@
+// Satuan meter dan detik. Modul ini juga berjalan tanpa DOM untuk pengujian.
+buat kode = klien {
+    tetap pi = Math.PI
+    tetap fase = [
+        {nama:"Surut", detik:78, awal:0.025, akhir:0.025, warna:"#8bf3ce", info:"Jalur bawah terbuka"},
+        {nama:"Naik", detik:24, awal:0.025, akhir:0.92, warna:"#ffcd58", info:"Segera tinggalkan ramp"},
+        {nama:"Pasang", detik:130, awal:0.92, akhir:0.92, warna:"#ff8063", info:"Lewat Jalan Pasar"},
+        {nama:"Turun", detik:24, awal:0.92, akhir:0.025, warna:"#ffcd58", info:"Tunggu portal dibuka"}
+    ]
+    tetap tapak = []
+    // x,z pusat, lebar, kedalaman, tinggi, jenis, nama.
+    tugas bidang(x,z,l,p,t,jenis,nama="") {
+        tapak.push({x:x,z:z,l:l,p:p,t:t,jenis:jenis,nama:nama})
+    }
+    bidang(-78,0,1,149,1.5,"pagar")
+    bidang(90,0,1,149,1.5,"pagar")
+    bidang(6,74,169,1,1.5,"pagar")
+    bidang(6,-74,169,1,1.5,"pagar")
+    bidang(-42,-8,70,56,4.6,"beton")
+    bidang(33.5,-8,53,56,5.2,"beton")
+    bidang(-11,45,12,10,4.4,"warung","Warung Penjaga Ombak")
+    bidang(-22,45,9,10,6.3,"kios","Toko Arus")
+    bidang(-33,45,12,10,4.9,"kios")
+    bidang(16,49,14,20,7.2,"kios")
+    bidang(47,55,47,32,6.2,"kios")
+    bidang(-60,52,33,29,7,"kios")
+    bidang(82,-3,12,107,8,"kios")
+    bidang(49,-62,52,20,6,"kios")
+    bidang(0,-69,32,8,8.6,"gudang","Gudang Sembilan")
+    bidang(-46,-62,53,21,5.6,"kios")
+    bidang(59,8,7,8,3.5,"kios")
+    untuk z dari [-17,1] {
+        untuk x dari [-6.4,6.4] { bidang(x,z,1.15,1.5,6.4,"pilar") }
+    }
+    untuk x dari [-15.8,-5.28] { bidang(x,51.42,0.16,0.16,3.25,"tiang") }
+    bidang(-14.2,51.6,1.9,0.8,0.82,"meja")
+    bidang(-7.2,50.31,1.3,0.62,0.9,"peti")
+    untuk z dari [20,-36] {
+        untuk x dari [-6.2,6.2] { bidang(x,z,0.6,0.6,4.7,"portal") }
+    }
+    tetap warung = {x:-10,z:51}
+    tetap pintu = {x:0,z:-64}
+    tetap kurir = {}
+    tetap mobil = {}
+    tetap g = {kurir:kurir,mobil:mobil,tapak:tapak,fase:fase,warung:warung,pintu:pintu}
+    tugas batas(n,a,b) { kembalikan max(a,min(b,n)) }
+    tugas jarak(a,b) { kembalikan Math.hypot(a.x-b.x,a.z-b.z) }
+    tugas beda(a,b) { kembalikan Math.atan2(Math.sin(a-b), Math.cos(a-b)) }
+    tugas diRamp(x,z,r=0) { kembalikan abs(x)<7+r dan z<20+r dan z> -36-r }
+    tugas tanah(x,z) {
+        jika x<= -4.7 dan z>=38 dan z<68 { kembalikan 0.12 }
+        jika bukan diRamp(x,z) { kembalikan 0 }
+        kembalikan -1.25*batas((28-abs(z+8))/15,0,1)
+    }
+    tugas basah(x,z) {
+        kembalikan (diRamp(x,z) dan tanah(x,z)< -1.25+g.air) atau ((x-67)**2/16+(z+13)**2/70 < 1) atau ((x+1)**2/9+(z-36)**2/16 < 1)
+    }
+    tugas pengumuman(teksBaru,lama=2.5) {
+        g.pesan = teksBaru
+        g.sisa = lama
+    }
+    tugas aturAir(n,waktu=0) {
+        tetap f = fase[n]
+        g.indeks = n
+        g.f = f
+        g.waktu = waktu
+        g.air = f.awal+(f.akhir-f.awal)*waktu/f.detik
+        g.tutup = n>=2
+    }
+    tugas kosongDi(x,z,r,tinggi=0) {
+        untuk b dari tapak {
+            jika tinggi>b.t+0.16 { lanjut }
+            tetap dx = abs(x-b.x)-b.l/2
+            tetap dz = abs(z-b.z)-b.p/2
+            jika dx<r dan dz<r dan max(dx,0)**2+max(dz,0)**2<r*r { kembalikan salah }
+        }
+        kembalikan abs(x)<95 dan abs(z)<79
+    }
+    tugas amanMobil(x,z,a) {
+        untuk i dari [-1.13,0,1.13] {
+            jika bukan kosongDi(x+i*Math.sin(a),z-i*Math.cos(a),1.07) { kembalikan salah }
+        }
+        kembalikan benar
+    }
+    tugas kenaMobil(x,z,r) {
+        tetap dx = x-mobil.x
+        tetap dz = z-mobil.z
+        tetap s = Math.sin(mobil.a)
+        tetap c = Math.cos(mobil.a)
+        kembalikan abs(dx*c+dz*s)<1+r dan abs(dx*s-dz*c)<2.1+r
+    }
+    tugas terlihat(a,b,r=0.1) {
+        tetap n = ceil(jarak(a,b)/0.14)
+        untuk i dari rentang(1,n) {
+            jika bukan kosongDi(a.x+(b.x-a.x)*i/n,a.z+(b.z-a.z)*i/n,r) { kembalikan salah }
+        }
+        kembalikan benar
+    }
+    tugas pintuKeluar() {
+        untuk sisi dari [[1.65,0.55],[-1.65,0.55],[0,-2.9],[0,2.9]] {
+            tetap x = mobil.x+sisi[0]*Math.cos(mobil.a)+sisi[1]*Math.sin(mobil.a)
+            tetap z = mobil.z+sisi[0]*Math.sin(mobil.a)-sisi[1]*Math.cos(mobil.a)
+            jika bukan kosongDi(x,z,0.39) atau kenaMobil(x,z,0.35) { lanjut }
+            jika diRamp(x,z) dan (tanah(x,z)< -1.25+g.air-0.12 atau (g.tutup dan bukan diRamp(mobil.x,mobil.z))) { lanjut }
+            jika abs(tanah(x,z)-tanah(mobil.x,mobil.z))>0.35 { lanjut }
+            jika terlihat(mobil,{x:x,z:z},0.36) { kembalikan {x:x,z:z} }
+        }
+        kembalikan kosong
+    }
+    tugas aktif() { kembalikan g.mode=="OnFoot" atau g.mode=="Entering" ? kurir : mobil }
+    tugas target() {
+        jika g.mode=="Driving" { kembalikan abs(mobil.v)<0.15 ? "Turun" : "" }
+        jika g.mode!="OnFoot" atau kurir.h>0 { kembalikan "" }
+        jika jarak(kurir,warung)<2.3 dan g.misi=="BelumDiambil" dan terlihat(kurir,warung) { kembalikan "Ambil paket" }
+        jika jarak(kurir,pintu)<2.6 dan g.misi!="Selesai" dan terlihat(kurir,pintu) {
+            kembalikan g.misi=="BelumDiambil" ? "Tanya petugas" : "Serahkan paket"
+        }
+        jika jarak(kurir,mobil)<3.25 dan terlihat(kurir,mobil,0.28) dan (bukan g.tutup atau bukan diRamp(mobil.x,mobil.z) atau diRamp(kurir.x,kurir.z)) { kembalikan "Masuk mobil" }
+        kembalikan ""
+    }
+    tugas mulai(n=0) {
+        Object.assign(kurir,{x:-10,z:59,a:0,h:0,vy:0,laju:0,ayun:0})
+        Object.assign(mobil,{x:0,z:49,a:0,v:0,rem:salah,setir:0,putaran:0,diam:0})
+        Object.assign(g,{misi:"BelumDiambil",mode:"OnFoot",arah:0.17,elevasi:0.092,zoom:0,jeda:salah,beku:salah,
+            t:0,mulai:0,durasi:0,selesai:0,rute:"",jejak:"",bunyi:[],sisa:0,pesan:"",tahan:0,kunci:0,
+            transisi:0,campur:0,putar:0,basah:salah,cipratan:0,pulih:0,cek:{x:0,z:49,a:0},bahaya:0})
+        aturAir(n)
+    }
+    tugas aksi() {
+        jika g.jeda atau g.kunci>0 atau g.transisi>0 { kembalikan }
+        tetap tujuan = target()
+        g.kunci = 0.32
+        jika tujuan=="Ambil paket" {
+            g.misi = "DalamPengantaran"
+            g.mulai = g.t
+            g.bunyi.push("ambil")
+            pengumuman("“Gudang Sembilan. Cari pintu kuning. Kalau air naik, putar lewat pasar.”",5)
+        } selain jika tujuan=="Serahkan paket" {
+            g.misi = "Selesai"
+            g.selesai += 1
+            g.durasi = g.t-g.mulai
+            g.rute = g.jejak
+            g.bunyi.push("selesai")
+            pengumuman("Paket diterima  ·  Terima kasih, Kurir!",5)
+        } selain jika tujuan=="Tanya petugas" {
+            pengumuman("Paketmu masih di Warung Penjaga Ombak.")
+        } selain jika tujuan=="Masuk mobil" {
+            g.mode = "Entering"
+            g.transisi = 0.48
+        } selain jika tujuan=="Turun" {
+            tetap keluar=pintuKeluar()
+            jika bukan keluar { pengumuman("Pintu terhalang atau tergenang. Geser mobil.") ; kembalikan }
+            // Kamera membaur ke sisi mobil sekarang, bukan ke lokasi naik sebelumnya.
+            Object.assign(kurir,keluar,{a:mobil.a,laju:0})
+            g.mode = "Exiting"
+            g.transisi = 0.48
+        } selain jika g.mode=="Driving" { pengumuman("Berhenti dahulu untuk turun.") }
+    }
+    tugas alih(dt) {
+        g.transisi = max(0,g.transisi-dt)
+        tetap masuk = g.mode=="Entering"
+        g.campur = masuk ? 1-g.transisi/0.48 : g.transisi/0.48
+        jika g.transisi>0 { kembalikan }
+        jika masuk {
+            g.mode = "Driving"
+            mobil.v = 0
+            g.basah=basah(mobil.x,mobil.z)
+            g.putar = 0
+        } selain {
+            tetap lokasi = pintuKeluar()
+            jika bukan lokasi {
+                g.mode = "Driving"
+                g.campur = 1
+                pengumuman("Air berubah. Pindahkan mobil dahulu.")
+                kembalikan
+            }
+            Object.assign(kurir,lokasi,{a:mobil.a,laju:0})
+            g.mode = "OnFoot"
+        }
+        g.kunci = 0.25
+        g.bunyi.push("pintu")
+    }
+    tugas pulihkan() {
+        untuk p dari [g.cek,{x:0,z:49,a:0},{x:68,z:27,a:0}] {
+            jika diRamp(p.x,p.z,2.3) atau bukan amanMobil(p.x,p.z,p.a) { lanjut }
+            Object.assign(mobil,p,{v:0,rem:salah,setir:0,diam:0})
+            g.arah = p.a
+            g.tahan = 0
+            g.pulih += 1
+            g.mode = "Driving"
+            g.campur = 1
+            g.transisi = 0
+            g.bahaya = 0
+            g.basah = salah
+            pengumuman("Mobil kembali ke titik kering.")
+            kembalikan
+        }
+    }
+    // Akses satu arah. Begitu badan menyentuh garis dari dalam, kedua jalan keluar tetap sah.
+    tugas dilarang(a,x,z,r) {
+        jika g.tutup dan diRamp(x,z,r) dan bukan diRamp(a.x,a.z,r) {
+            jika g.sisa<=0 { pengumuman("⚠ Portal ditutup. Ikuti Jalan Pasar.") }
+            kembalikan benar
+        }
+        kembalikan salah
+    }
+    tugas jalan(dt,k) {
+        tetap maju = Number.isFinite(k.sumbuY) ? k.sumbuY : Number(!!k.KeyW)-Number(!!k.KeyS)
+        tetap kanan = Number.isFinite(k.sumbuX) ? k.sumbuX : Number(!!k.KeyD)-Number(!!k.KeyA)
+        tetap skala = (k.ShiftLeft atau k.ShiftRight ? 5.6 : 3.15)/max(1,Math.hypot(maju,kanan))
+        tetap dx = (maju*Math.sin(g.arah)+kanan*Math.cos(g.arah))*skala*dt
+        tetap dz = (kanan*Math.sin(g.arah)-maju*Math.cos(g.arah))*skala*dt
+        tetap sebelum = {x:kurir.x,z:kurir.z}
+        untuk sumbu dari ["x","z"] {
+            tetap x = kurir.x+(sumbu=="x" ? dx : 0)
+            tetap z = kurir.z+(sumbu=="z" ? dz : 0)
+            jika kosongDi(x,z,0.36) dan bukan kenaMobil(x,z,0.36) dan bukan dilarang(kurir,x,z,0.36) {
+                kurir.x=x
+                kurir.z=z
+            }
+        }
+        kurir.laju = jarak(sebelum,kurir)/dt
+        jika kurir.laju>0.02 { kurir.a += beda(Math.atan2(dx,-dz),kurir.a)*0.28 }
+        jika k.Space dan kurir.h==0 { kurir.vy=4.7 ; k.Space=salah }
+        kurir.vy -= 12*dt
+        kurir.h = max(0,kurir.h+kurir.vy*dt)
+        jika kurir.h==0 {
+            kurir.vy=0
+            tetap lama = floor(kurir.ayun/pi)
+            kurir.ayun += kurir.laju*dt*3.55
+            jika floor(kurir.ayun/pi)!=lama { g.bunyi.push("langkah") }
+        }
+    }
+    tugas kemudi(dt,k) {
+        tetap m = mobil
+        tetap bas = basah(m.x,m.z)
+        tetap gas = Number.isFinite(k.sumbuY) ? k.sumbuY : Number(!!k.KeyW)-Number(!!k.KeyS)
+        tetap belok = Number.isFinite(k.sumbuX) ? k.sumbuX : Number(!!k.KeyD)-Number(!!k.KeyA)
+        m.rem = !!k.Space atau m.v*gas<0
+        jika m.rem atau gas==0 {
+            tetap perlambatan = k.Space ? 13 : (m.rem ? 8.5 : 2.25)
+            m.v = Math.sign(m.v)*max(0,abs(m.v)-perlambatan*dt*(bas ? 0.82 : 1))
+            m.diam = 0
+        } selain {
+            m.diam += dt
+            jika gas>0 dan m.diam<0.16 dan m.v<0.24 { m.v+=dt*1.35 }
+            selain jika m.diam>=0.16 atau m.v!=0 { m.v = batas(m.v+gas*dt*(gas>0 ? 4.5 : 3.1),-5,14.5) }
+        }
+        m.setir += (belok-m.setir)*dt*8
+        tetap a = m.a+m.setir*m.v*dt*(bas ? 0.85 : 1)/(3.35+abs(m.v)*0.34)
+        tetap x = m.x+m.v*dt*Math.sin(a)
+        tetap z = m.z-m.v*dt*Math.cos(a)
+        jika amanMobil(x,z,a) dan bukan dilarang(m,x,z,2.18) {
+            Object.assign(m,{x:x,z:z,a:a})
+            m.putaran += m.v*dt/0.36
+            jika bukan diRamp(x,z,3) dan bukan bas dan tanah(x,z)==0 dan jarak(m,g.cek)>4 dan kosongDi(x,z,3.6) {
+                g.cek = {x:x,z:z,a:a}
+            }
+        } selain { m.v = 0 }
+        jika abs(m.v)<0.15 dan k.KeyR {
+            g.tahan += dt
+            jika g.tahan>=1.5 { pulihkan() ; k.KeyR=salah }
+        } selain { g.tahan=0 }
+        jika g.putar<=0 { g.arah += beda(m.a,g.arah)*dt*6 }
+        jika bas dan bukan g.basah dan abs(m.v)>1 dan g.t>g.cipratan {
+            g.bunyi.push("air")
+            g.cipratan = g.t+1.2
+        }
+        g.basah = bas
+    }
+    tugas langkah(dt,k) {
+        jika g.jeda { kembalikan }
+        g.t+=dt
+        g.sisa-=dt
+        g.putar-=dt
+        g.kunci-=dt
+        jika bukan g.beku {
+            jika g.waktu+dt>=g.f.detik {
+                aturAir((g.indeks+1)%fase.length)
+                g.bunyi.push("portal")
+                jika g.indeks==1 { pengumuman("⚠ Air naik. Bersiaplah mengambil Jalan Pasar.",4) }
+            } selain { aturAir(g.indeks,g.waktu+dt) }
+        }
+        jika g.transisi>0 { alih(dt) ; kembalikan }
+        jika g.mode=="OnFoot" { jalan(dt,k) } selain { kemudi(dt,k) }
+        tetap p = aktif()
+        jika g.misi=="DalamPengantaran" dan abs(p.z+8)<2 {
+            g.jejak = p.x>50 ? "Jalan Pasar" : "Kolom Jembatan"
+        }
+        jika g.tutup dan diRamp(p.x,p.z) dan g.sisa<=0 {
+            pengumuman("⚠ Terus ke ujung ramp. Jalan keluar tetap terbuka.",2)
+        }
+        jika g.mode=="Driving" dan g.tutup dan tanah(p.x,p.z)< -0.75 dan diRamp(p.x,p.z) dan abs(mobil.v)<0.15 {
+            g.bahaya+=dt
+            jika g.bahaya>5 { pengumuman("⚠ Air tinggi. Bergerak atau mobil dipulihkan dalam "+ceil(10-g.bahaya)+" dtk.",1) }
+            jika g.bahaya>=10 { pulihkan() }
+        } selain { g.bahaya=0 }
+    }
+    mulai()
+    Object.assign(g,{langkah:langkah,mulaiUlang:mulai,aksi:aksi,aktif:aktif,target:target,aturAir:aturAir,
+        jarak:jarak,batas:batas,beda:beda,tanah:tanah,diRamp:diRamp,kosongDi:kosongDi,amanMobil:amanMobil,
+        pintuKeluar:pintuKeluar,basahDi:basah})
+    window.kota=g
+}

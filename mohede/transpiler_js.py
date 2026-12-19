@@ -130,8 +130,15 @@ _BUILTIN_CALL_MAP = {
 
 
 class _JSEmitter:
-    def __init__(self):
+    def __init__(self, gim3d=False):
         self._repeat_id = 0
+        self.gim3d = gim3d
+
+    def _unsupported(self, node, fallback):
+        if self.gim3d:
+            from .transpiler import UnsupportedFeature
+            raise UnsupportedFeature(f"{type(node).__name__} belum didukung di klien 3D", node)
+        return fallback
 
     def emit_block_body(self, block, indent=2):
         lines = []
@@ -228,7 +235,7 @@ class _JSEmitter:
             return f"{pad}break;"
         if isinstance(node, ast.ContinueStmt):
             return f"{pad}continue;"
-        return f"{pad}/* unsupported stmt */"
+        return self._unsupported(node, f"{pad}/* unsupported stmt */")
 
     def _emit_params(self, params):
         parts = []
@@ -302,7 +309,7 @@ class _JSEmitter:
             return f"({node.op}{t})" if node.prefix else f"({t}{node.op})"
         if isinstance(node, ast.Call):
             if (isinstance(node.callee, ast.Dot) and isinstance(node.callee.obj, ast.Var)
-                    and (node.callee.obj.name in ("Lumbung", "Inti", "Dunia3D", "Akal", "Jendela", "Tampilan")
+                    and (node.callee.obj.name in ("Lumbung", "Inti", "Dunia3D", "Akal", "AI", "Jendela", "Tampilan")
                          or (node.callee.obj.name == "Layanan" and node.callee.name == "sajikan"))):
                 from .transpiler import UnsupportedFeature
                 raise UnsupportedFeature(f"{node.callee.obj.name} tidak tersedia di blok klien", node)
@@ -326,6 +333,10 @@ class _JSEmitter:
         if isinstance(node, ast.Index):
             return f"{self.emit_expr(node.obj)}[{self.emit_expr(node.index)}]"
         if isinstance(node, ast.Dot):
+            if (self.gim3d and isinstance(node.obj, ast.Var)
+                    and node.obj.name == "Pentas3D" and node.name not in ("buka", "objek")):
+                from .transpiler import UnsupportedFeature
+                raise UnsupportedFeature(f"Pentas3D.{node.name} tidak dikenal. Gunakan buka atau objek", node)
             return f"{self.emit_expr(node.obj)}.{node.name}"
         if isinstance(node, ast.Lambda):
             params = self._emit_params(node.params)
@@ -368,11 +379,11 @@ class _JSEmitter:
                 parts.append(f"{{ {decls} if ({cond}) {{ {ret_part} }} }}")
             parts.append("return null;")
             return "(() => { " + " ".join(parts) + " })()"
-        return "null"
+        return self._unsupported(node, "null")
 
 
-def transpile_js_block(block):
+def transpile_js_block(block, *, gim3d=False):
     """Kompilasi ast.Block (dari `klien { ... }`) menjadi string ES2022 JS."""
-    emitter = _JSEmitter()
+    emitter = _JSEmitter(gim3d=gim3d)
     body = emitter.emit_block_body(block, 2)
     return f"(function() {{\n  'use strict';\n{_JS_PRELUDE}\n{body}\n}})();"

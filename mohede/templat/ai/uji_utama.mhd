@@ -1,0 +1,27 @@
+impor "topik.mhd" sebagai Topik
+
+tugas uji_pesan_baru() {
+    buat dataUji = [
+        ["pasang paket", "instalasi"], ["unduh bahasa", "instalasi"],
+        ["jalankan kode", "eksekusi"], ["mulai berkas", "eksekusi"],
+        ["uji kode", "pengujian"], ["periksa program", "pengujian"]
+    ]
+    buat skor = Akal.evaluasi(Topik.latihContoh(), dataUji)
+    assert(skor.akurasi == 1, "Periksa prediksi data uji")
+}
+
+tugas uji_agen() {
+    buat model = Topik.latihContoh()
+    buat hasil = Topik.jawab(model, "pasang paket", [])
+    assert(hasil.jejak[0].masukan == "instalasi", "Topik keliru")
+    buat jalan = Topik.jawab(model, "jalankan kode", [])
+    assert(jalan.jejak[0].masukan == "eksekusi", "Agen melewatkan panduan eksekusi")
+    buat asing = Topik.jawab(model, "jadwal kereta", [])
+    assert(panjang(asing.jejak) == 0, "Agen seharusnya meminta penjelasan")
+    untuk setiap pesan dari ["tolong pasang lampu", "cara pasang paket internet"] {
+        buat ambigu = Topik.jawab(model, pesan, [])
+        assert(panjang(ambigu.jejak) == 0, "Agen keliru memberi panduan Mohede")
+    }
+    buat ulang = Topik.jawab(model, "/ulang", [{jawaban: "halo"}])
+    assert(ulang.jawaban == "halo", "Riwayat hilang")
+}

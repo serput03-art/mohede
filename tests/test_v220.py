@@ -503,11 +503,11 @@ class TestGayaKertasV220(unittest.TestCase):
         self.assertEqual(_run_interp(src).strip(), "true\n3 4 5 1 2 3")
 
     def test_versi_230_dan_vscode_language_data_node(self):
-        self.assertEqual(__version__, "3.0.0")
+        self.assertEqual(__version__, "3.2.0")
         ext = ROOT / "vscode-mohede"
         pkg = json.loads((ext / "package.json").read_text(encoding="utf-8"))
-        self.assertEqual(pkg["version"], "3.0.0")
-        self.assertTrue((ext / "mohede-3.0.0.vsix").is_file())
+        self.assertEqual(pkg["version"], "3.2.0")
+        self.assertTrue((ext / "mohede-3.2.0.vsix").is_file())
 
         node = shutil.which("node")
         self.assertIsNotNone(node)

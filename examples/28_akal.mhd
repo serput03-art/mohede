@@ -1,0 +1,37 @@
+// Asisten dokumentasi lokal. Jalankan dengan python mohede.py run examples/28_akal.mhd
+buat dataLatih = [
+    ["pasang mohede", "instalasi"], ["cara memasang paket", "instalasi"],
+    ["unduh paket mohede", "instalasi"], ["jalankan program", "eksekusi"],
+    ["cara menjalankan kode", "eksekusi"], ["jalankan berkas", "eksekusi"]
+]
+buat dataUji = [["pasang paket", "instalasi"], ["jalankan kode", "eksekusi"]]
+buat model = Akal.latih(dataLatih, {benih: 7, putaran: 60})
+buat nilai = Akal.evaluasi(model, dataUji)
+tulis "Akurasi untuk dua pesan uji", nilai.akurasi
+
+buat bahan = [
+    "Pasang paket Mohede di Windows dengan PowerShell dari folder hasil ekstraksi.",
+    "Jalankan program dengan mohede run diikuti nama berkas."
+]
+tugas petunjuk(topik) {
+    jika topik == "instalasi" { kembalikan ".\\pasang.ps1 -TambahPath" }
+    kembalikan "mohede run halo.mhd"
+}
+
+tugas tentukan(s) {
+    jika panjang(s.jejak) > 0 {
+        kembalikan {jawaban: s.sumber[0].teks + " Contoh perintah " + s.jejak[0].hasil}
+    }
+    buat kelasPesan = Akal.prediksi(model, s.tujuan)
+    jika bukan kelasPesan.dikenal atau panjang(s.sumber) == 0 atau kelasPesan.peluang < 0.7 {
+        kembalikan {jawaban: "Saya belum menemukan petunjuk yang cocok."}
+    }
+    kembalikan {alat: "panduan", masukan: kelasPesan.label}
+}
+
+untuk setiap pesan dari ["pasang paket", "jalankan program", "jadwal kereta"] {
+    buat hasil = Akal.agen(pesan, {
+        rencana: tentukan, alat: {panduan: petunjuk}, dokumen: bahan, batas: 2
+    })
+    tulis pesan, hasil.jawaban
+}

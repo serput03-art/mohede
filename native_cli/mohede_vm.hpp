@@ -307,6 +307,9 @@ inline void scan_expr(const ExprP& e,
                     (mod=="Akal" && (e->name=="klasifikasi" || e->name=="tanyaAI" || e->name=="tanya" ||
                     e->name=="askAI" || e->name=="status" || e->name=="ringkas" || e->name=="summarize" ||
                     e->name=="validasi" || e->name=="validate"))) return;
+                if (mod == "Akal" || mod == "AI") {
+                    throw NeedsPythonFallback("metode " + mod + "." + e->name + " (profil aplikasi, Python 3.10+)");
+                }
                 if ((mod == "Kripto" || mod == "Crypto") && !is_native_kripto_method(e->name)) {
                     throw NeedsPythonFallback("method '" + mod + "." + e->name + "' (runtime Python)");
                 }

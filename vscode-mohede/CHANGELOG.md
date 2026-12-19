@@ -2,6 +2,15 @@
 
 Semua perubahan penting pada ekstensi resmi **Mohede for VS Code** (`.mhd`) dicatat di sini.
 
+## [3.2.0] — 2026-12-17 — Akal
+
+- Pelengkapan dan bantuan parameter untuk klasifikasi, Transformer karakter, pencarian dokumen, penyimpanan model dan agen.
+- Snippet baru untuk pelatihan dan pengambilan jawaban dari dokumen.
+
+## [3.1.0] — 2026-12-16 — Game 3D offline
+
+- Tambahkan snippet `gim3d`, penyorotan `Pentas3D`, pelengkapan metode dunia dan petunjuk build HTML serta APK.
+
 ## [3.0.0] — 2026-12-14 — Fondasi Sistem Operasi (Dual-Profile: `profil aplikasi` + Freestanding Bare-Metal `profil inti`)
 ### Mesin Bahasa & Kompilator Bare-Metal (`profil inti`)
 - **Dual-Profile Architecture**: `profil aplikasi` (100% kompatibel mundur untuk fullstack web, SQLite, AI, GUI, Game 2D) + `profil inti` (kompilator sistem bare-metal freestanding tanpa libc, tanpa STL heap, tanpa GC, tanpa exception, tanpa RTTI, tanpa red-zone, dan tanpa SSE otomatis).

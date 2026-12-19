@@ -1,0 +1,118 @@
+// Radar berputar sesuai kamera. Ikon di luar jangkauan dijepit di tepi.
+buat kode = klien {
+    tetap g=window.kota
+    tetap k=pilih("#peta").getContext("2d")
+    tetap pi=Math.PI
+    tetap emas="#ffcb5a"
+    tetap krem="#fffff4"
+    tetap hijau="#65efcc"
+    tetap gelap="#081722"
+    tugas bundar(x,y,r,w) {
+        k.fillStyle=w
+        k.beginPath()
+        k.arc(x,y,r,0,2*pi)
+        k.fill()
+    }
+    tugas garis(titik,w,l) {
+        k.beginPath()
+        untuk a dari titik { k.lineTo(a[0],a[1]) }
+        k.lineWidth=l
+        k.strokeStyle=w
+        k.stroke()
+    }
+    tugas ket(x,y,v,w,ukuran) {
+        k.font="900 "+ukuran+"px Segoe UI"
+        k.fillStyle=w
+        k.textAlign="center"
+        k.textBaseline="middle"
+        k.fillText(v,x,y)
+    }
+    tugas radar() {
+        tetap p=g.aktif()
+        tetap a=g.arah
+        tetap s=g.mode=="Driving" ? 2.22 : 3.77
+        tetap antar=g.misi=="DalamPengantaran"
+        tetap tujuan=antar ? g.pintu : g.warung
+        tetap pasar=g.tutup atau g.indeks==1 atau p.x>16
+        k.save()
+        k.clearRect(0,0,400,400)
+        bundar(200,200,200,gelap)
+        k.beginPath()
+        k.arc(200,200,189,0,pi*2)
+        k.clip()
+        k.translate(200,200)
+        k.save()
+        k.rotate(-a)
+        k.scale(s,s)
+        k.translate(-p.x,-p.z)
+        k.fillStyle="#1d4555"
+        k.fillRect(-210,-195,430,390)
+        k.fillStyle="#566370"
+        k.fillRect(-78,-74,168,148)
+        k.fillStyle="#73808a"
+        k.fillRect(-4.7,20,11.7,48)
+        k.fillRect(-7,-64,14,28)
+        k.fillRect(0,20,76,16)
+        k.fillRect(60,-50,16,76)
+        k.fillRect(0,-51,72,15)
+        k.fillStyle=g.tutup ? "#2e5969" : "#697786"
+        k.fillRect(-7,-36,14,56)
+        untuk b dari g.tapak {
+            k.fillStyle=b.jenis=="pagar" ? "#9ca7a6" : "#263848"
+            k.fillRect(b.x-b.l/2,b.z-b.p/2,b.l,b.p)
+        }
+        k.lineJoin="round"
+        k.lineCap="round"
+        jika g.tutup {
+            untuk z dari [20,-36] { garis([[-6,z],[6,z]],"#fd7358",2.1) }
+        }
+        jika antar {
+            buat rute=[[0,49],[0,-60]]
+            jika pasar { rute=[[0,49],[0,27],[68,27],[68,-43],[0,-43],[0,-60]] }
+            jika p.z<= -36 dan p.x<15 { rute=[[0,-43],[0,-60]] }
+            jika g.diRamp(p.x,p.z) { rute=[[0,19],[0,-60]] }
+            garis(rute,"#503a27",12/s)
+            garis(rute,emas,6/s)
+        }
+        k.restore()
+        tugas punjuk(x,z,lambang,warna,r) {
+            tetap xx=((x-p.x)*Math.cos(a)+(z-p.z)*Math.sin(a))*s
+            tetap yy=((z-p.z)*Math.cos(a)-(x-p.x)*Math.sin(a))*s
+            tetap sk=max(1,Math.hypot(xx,yy)/138)
+            tetap u=xx/sk
+            tetap v=yy/sk
+            bundar(u,v,r+3,gelap)
+            bundar(u,v,r,warna)
+            jika lambang=="van" {
+                k.fillStyle=gelap
+                k.fillRect(u-11,v-4,22,10)
+                k.fillRect(u-7,v-9,14,6)
+                bundar(u-7,v+7,3,gelap)
+                bundar(u+7,v+7,3,gelap)
+            } selain { ket(u,v,lambang,gelap,26) }
+        }
+        jika g.mode=="OnFoot" dan g.jarak(p,g.mobil)>3 { punjuk(g.mobil.x,g.mobil.z,"van",hijau,18) }
+        jika g.misi!="Selesai" dan g.jarak(p,tujuan)>3 { punjuk(tujuan.x,tujuan.z,antar ? "9" : "!",emas,20) }
+        k.rotate(-a)
+        bundar(0,-175,12,gelap)
+        k.save()
+        k.translate(0,-175)
+        k.rotate(a)
+        ket(0,0,"U",krem,20)
+        k.restore()
+        k.rotate(a)
+        k.beginPath()
+        k.moveTo(0,-24)
+        k.lineTo(16,16)
+        k.lineTo(0,9)
+        k.lineTo(-16,16)
+        k.closePath()
+        k.strokeStyle=gelap
+        k.lineWidth=6
+        k.stroke()
+        k.fillStyle=krem
+        k.fill()
+        k.restore()
+    }
+    window.radarKota=radar
+}

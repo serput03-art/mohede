@@ -1,0 +1,681 @@
+// Geometri asli dalam meter. Kotak statis dibagi menjadi batch menurut bahan.
+buat kode = klien {
+    tetap d=window.pentas
+    tetap g=window.kota
+    tetap baru=Pentas3D.objek
+    tetap pi=Math.PI
+    tetap laut="#345474"
+    tetap kuning="#ffbd47"
+    tetap biru="#182739"
+    tetap karat="#944a35"
+    tetap lampu="#ffe69a"
+    tetap putih="#ffecc7"
+    tetap toska="#71ffff"
+    tetap kubus=baru("BoxGeometry",1,1,1)
+    tetap bulat=baru("CylinderGeometry",1,1,1,10)
+    tetap bidang=baru("PlaneGeometry",1,1)
+    tetap contoh=baru("Object3D")
+    tetap kumpulan={}
+    tetap papanAir=[]
+    tetap pantulan=[]
+    tetap lurus=[]
+    tetap batang=[]
+    tetap perahu=[]
+    tetap riak=[]
+    buat benih=991
+    tugas acak() {
+        benih=(benih*1664525+1013904223)%4294967296
+        kembalikan benih/4294967296
+    }
+    tugas kanvas(w,h) {
+        tetap k=document.createElement("canvas")
+        k.width=w
+        k.height=h
+        kembalikan k.getContext("2d")
+    }
+    tugas tekstur(k,u=1,v=1) {
+        tetap t=baru("CanvasTexture",k.canvas)
+        t.colorSpace=THREE.SRGBColorSpace
+        t.wrapS=THREE.RepeatWrapping
+        t.wrapT=THREE.RepeatWrapping
+        t.repeat.set(u,v)
+        t.anisotropy=4
+        kembalikan t
+    }
+    tugas bahan(warna,terang=salah) {
+        jika sudahBahan(warna) { kembalikan warna }
+        kembalikan baru(terang ? "MeshBasicMaterial" : "MeshLambertMaterial",{color:warna})
+    }
+    tugas sudahBahan(w) { kembalikan w.isMaterial==benar }
+    tugas bentuk(induk,geo,w,x,y,z,l,t,p,terang=salah) {
+        tetap b=baru("Mesh",geo,bahan(w,terang))
+        b.position.set(x,y,z)
+        b.scale.set(l,t,p)
+        induk.add(b)
+        kembalikan b
+    }
+    tugas blok(induk,x,y,z,l,t,p,w,terang=salah) {
+        kembalikan bentuk(induk,kubus,w,x,y,z,l,t,p,terang)
+    }
+    tugas cetakBentuk(geo,x,y,z,l,t,p,w,rx=0,ry=0,rz=0,terang=salah) {
+        tetap id=geo.type+teks(terang)+(sudahBahan(w) ? w.uuid : w)
+        jika bukan kumpulan[id] { kumpulan[id]={geo:geo,bhn:bahan(w,terang),isi:[]} }
+        contoh.position.set(x,y,z)
+        contoh.rotation.set(rx,ry,rz,"YXZ")
+        contoh.scale.set(l,t,p)
+        contoh.updateMatrix()
+        kumpulan[id].isi.push(contoh.matrix.clone())
+    }
+    tugas kotak(x,y,z,l,t,p,w,rx=0,ry=0,rz=0,terang=salah) {
+        cetakBentuk(kubus,x,y,z,l,t,p,w,rx,ry,rz,terang)
+    }
+    tugas tiang(x,y,z,r,t,w,rx=0,rz=0,terang=salah) {
+        cetakBentuk(bulat,x,y,z,r,t,r,w,rx,0,rz,terang)
+    }
+    tugas pasangBatch() {
+        untuk b dari Object.values(kumpulan) {
+            tetap m=baru("InstancedMesh",b.geo,b.bhn,b.isi.length)
+            b.isi.forEach(tugas(mat,i){ m.setMatrixAt(i,mat) })
+            d.adegan.add(m)
+        }
+    }
+    tugas pendar(k,x,y,r,w) {
+        tetap gr=k.createRadialGradient(x,y,0,x,y,r)
+        gr.addColorStop(0,w)
+        gr.addColorStop(1,w.slice(0,7)+"00")
+        k.fillStyle=gr
+        k.fillRect(x-r,y-r,2*r,2*r)
+    }
+    tetap cahaya=kanvas(128,128)
+    pendar(cahaya,64,64,64,"#ffffffce")
+    tetap halo=tekstur(cahaya)
+    tugas bias(x,y,z,l,t,w,op=0.45,datar=salah) {
+        tetap m=baru("MeshBasicMaterial",{map:halo,transparent:benar,opacity:op,color:w,depthWrite:salah,blending:THREE.AdditiveBlending})
+        tetap b=bentuk(d.adegan,bidang,m,x,y,z,l,t,1)
+        jika datar { b.rotation.x= -pi/2 }
+        kembalikan b
+    }
+    tugas papan(x,y,z,l,t,judul,dasar,huruf,ry=0,uk=0.65) {
+        tetap k=kanvas(1024,max(80,Math.round(1024*t/l)))
+        tetap h=k.canvas.height
+        k.fillStyle=dasar
+        k.fillRect(0,0,1024,h)
+        k.strokeStyle=huruf
+        k.lineWidth=4
+        k.strokeRect(10,9,1004,h-18)
+        k.font="900 "+floor(h*uk)+"px Arial, sans-serif"
+        k.textAlign="center"
+        k.textBaseline="middle"
+        k.fillStyle=huruf
+        k.fillText(judul,512,h*0.53,954)
+        tetap b=bentuk(d.adegan,bidang,baru("MeshBasicMaterial",{map:tekstur(k)}),x,y,z,l,t,1)
+        b.rotation.y=ry
+        kembalikan b
+    }
+    tugas langit() {
+        d.adegan.fog=baru("FogExp2","#537694",0.0095)
+        d.cahayaLangit.color.set("#bedaff")
+        d.cahayaLangit.groundColor.set("#685569")
+        d.cahayaLangit.intensity=1.42
+        d.matahari.intensity=1.18
+        d.matahari.color.set("#a7c5e6")
+        d.matahari.position.set(-28,42,28)
+        tetap k=kanvas(2048,1024)
+        tetap gr=k.createLinearGradient(0,75,0,549)
+        gr.addColorStop(0,"#050f29")
+        gr.addColorStop(0.67,"#153664")
+        gr.addColorStop(0.87,"#355c89")
+        gr.addColorStop(0.958,"#7a99af")
+        gr.addColorStop(1,"#878b96")
+        k.fillStyle=gr
+        k.fillRect(0,0,2048,1024)
+        ulangi 1250 kali {
+            k.fillStyle="rgba(246,252,255,"+acak()*0.63+")"
+            k.fillRect(acak()*2048,180+acak()*294,1.2,1.2)
+        }
+        k.save()
+        k.scale(1,0.28)
+        ulangi 38 kali {
+            tetap x=acak()*2048
+            tetap y=1300+acak()*458
+            ulangi 12 kali { pendar(k,x+acak()*145,y+acak()*46,25+acak()*76,"#152c4d4a") }
+        }
+        k.restore()
+        pendar(k,1590,389,62,"#9ac9ff66")
+        pendar(k,1590,389,23,"#eaf8ffb0")
+        k.fillStyle="#fff7d9"
+        k.beginPath()
+        k.arc(1590,389,9,0,pi*2)
+        k.fill()
+        bentuk(d.adegan,baru("SphereGeometry",310,64,40),baru("MeshBasicMaterial",{map:tekstur(k),side:THREE.BackSide,fog:salah}),0,0,0,1,1,1)
+    }
+    // Pita pantulan memakai warna lampu setempat dengan pecahan kecil mengikuti aspal.
+    tetap pita=kanvas(256,512)
+    pendar(pita,128,250,125,"#ffffff57")
+    untuk i dari rentang(910) {
+        tetap y=acak()*512
+        tetap tengah=130+Math.sin(y*0.07)*6+(acak()-0.5)*98
+        tetap lebar=acak()*87*(0.4+0.6*y/512)
+        pita.fillStyle="rgba(255,255,255,"+acak()*0.46*Math.sin(y*pi/512)+")"
+        pita.fillRect(tengah-lebar/2,y,lebar,1+acak()*2)
+    }
+    tetap tPita=tekstur(pita)
+    tugas kilau(x,z,w,l,p,y=0.027,op=0.66) {
+        tetap mat=baru("MeshBasicMaterial",{color:w,map:tPita,blending:THREE.AdditiveBlending,transparent:benar,opacity:op,depthWrite:salah})
+        bentuk(d.adegan,bidang,mat,x,y,z,l,p,1).rotation.x= -pi/2
+    }
+    tetap teduh=baru("MeshBasicMaterial",{color:"#000919",map:halo,transparent:benar,opacity:0.83,depthWrite:salah})
+    tugas gelap(x,z,l,p,y=0.032) {
+        cetakBentuk(bidang,x,y,z,l,p,1,teduh,-pi/2)
+    }
+    tugas basahJalan() {
+        // Bayang kontak sepanjang alas kios dan pilar.
+        untuk b dari g.tapak {
+            jika b.jenis=="kios" atau b.jenis=="gudang" atau b.jenis=="beton" {
+                untuk i dari rentang(0,floor(b.l/3)) {
+                    tetap x=b.x-b.l/2+1.5+i*3
+                    untuk sisi dari [-1,1] {
+                        tetap z=b.z+sisi*b.p/2
+                        gelap(x,z,7,4,g.tanah(x,z)+0.034)
+                    }
+                }
+            } selain jika b.jenis!="pagar" {
+                gelap(b.x,b.z,b.l+2.9,b.p+2.4,g.tanah(b.x,b.z)+0.038)
+            }
+        }
+        untuk i dari rentang(10) { gelap(-16.2+i*1.16,50.3,3.9,2.6,0.154) }
+        untuk x dari [-10,-14.6,-6.6] {
+            kilau(x,53.85,"#ffa13b",2.34,7.3,0.153,1.05)
+            kilau(x+0.17,53.4,"#ffdc92",0.49,5,0.155,0.81)
+        }
+        kilau(-10.5,56.1,"#4ed9fe",11,4.9,0.156,0.55)
+        kilau(-11,55.4,"#54ffff",3.5,3.2,0.157,0.43)
+        untuk x dari [-2,2] {
+            kilau(x,-59,"#ffaf3c",2.8,12)
+            kilau(x,-60,"#ffe89c",0.78,7,0.028,0.95)
+        }
+        untuk z dari [21.4,-37.4] {
+            untuk x dari [-5.23,5.23] {
+                tetap b=bias(x,0.027,z,1.36,4.8,"#79ffcf",0.66,benar)
+                b.material.map=tPita
+                papanAir.push([b.material])
+            }
+        }
+        tetap k=kanvas(256,256)
+        // Bordes genangan tidak beraturan, tepian menyatu ke tekstur jalan.
+        untuk i dari rentang(16) {
+            pendar(k,82+acak()*88,77+acak()*99,30+acak()*48,"#bddfff66")
+        }
+        k.globalCompositeOperation="destination-out"
+        ulangi 1900 kali { k.fillStyle="#0004" ; k.fillRect(acak()*256,acak()*256,3+acak()*12,acak()*3) }
+        tetap endapan=baru("MeshPhongMaterial",{map:tekstur(k),color:"#5792ad",transparent:benar,opacity:0.36,depthWrite:salah,shininess:82,specular:"#cbe9ff"})
+        untuk i dari rentang(36) {
+            tetap x=acak()*13-5
+            tetap z=22+acak()*45
+            cetakBentuk(bidang,x,0.023,z,acak()*6+2,acak()*3+1,1,endapan,-pi/2)
+        }
+        untuk i dari rentang(22) {
+            cetakBentuk(bidang,-17+acak()*11,0.149,52.8+acak()*10,1+acak()*4.8,1+acak()*2,1,endapan,-pi/2)
+        }
+    }
+    tugas pasarMalam() {
+        // Lis kayu terpakai, gantungan sachet, kipas, kap lampu dan jalur kabel.
+        untuk i dari rentang(42) {
+            tetap x= -16.87+0.283*i
+            kotak(x,0.623,50.012,0.269,0.92,0.019,i%3==0 ? "#8c3828" : "#b95734")
+            jika i%2==0 { kotak(x,1.01,50.023,0.023,0.023,0.018,biru) }
+        }
+        kotak(-11,0.22,50.03,11.99,0.17,0.09,"#63332c")
+        untuk i dari rentang(4) {
+            tetap x= -9.27+i*0.212
+            tiang(x,2.71,50.19,0.008,0.95,biru)
+            untuk j dari rentang(4) {
+                kotak(x,2.78-j*0.19,50.25,0.174,0.186,0.065,[kuning,"#ba3929","#52956a",putih][(i+j)%4],0.13,0,0.04)
+                kotak(x,2.8-j*0.19,50.287,0.125,0.028,0.018,putih)
+            }
+        }
+        untuk i dari rentang(2) {
+            papan(-15.62+1.7*i,1.005,50.087,1.6,0.39,i==0 ? "TEH MANIS  4" : "NASI IKAN  15","#362923","#ffdc98")
+        }
+        untuk x dari [-15.3,-13.2] {
+            gelap(x,52.11,1.85,1.72,0.153)
+            tiang(x,0.21,52.1,0.38,0.084,"#8d3124")
+            tiang(x,0.72,52.1,0.37,0.045,"#ffc664")
+        }
+        untuk j dari rentang(12) {
+            tetap b=pi*2*j/12
+            kotak(-11.64+Math.cos(b)*0.44,2.18+Math.sin(b)*0.44,50.255,0.024,0.246,0.044,biru,0,0,b)
+        }
+        tiang(-11.64,2.18,50.25,0.084,0.13,karat,pi/2)
+        untuk x dari [-16.48,-12.72,-8.24,-5.19] {
+            kotak(x,3.15,51,0.095,0.11,2.98,biru,0.17)
+        }
+        untuk x dari [-16.22,-12.95,-8.05,-5.43] {
+            kotak(x,3.59,52.09,0.079,1.83,0.094,biru)
+        }
+        // Lampu membentang di atas ruas, seluruh gantungan berada di atas van.
+        untuk z dari [39.83,53] {
+            tetap kiri= -16.98
+            tetap kanan=8.94
+            tiang(kiri,3.8,z,0.084,7.6,biru)
+            untuk i dari rentang(32) {
+                tetap f=(i+0.5)/32
+                tetap x=kiri+(kanan-kiri)*f
+                tetap y=7.2-1.73*Math.sin(f*pi)
+                kotak(x,y,z,0.86,0.029,0.032,hitamKabel,0,0,-0.206*Math.cos(f*pi))
+                jika i%2==1 {
+                    tiang(x,y-0.104,z,0.022,0.22,biru)
+                    tiang(x,y-0.252,z,0.071,0.14,i%4==1 ? "#ffbc69" : lampu,0,0,benar)
+                    cetakBentuk(bidang,x,y-0.25,z+0.11,1.25,1.25,1,kabutLampu)
+                }
+            }
+        }
+        // Jendela aktif dan kisi lantai atas membedakan kios di sisi jalan.
+        untuk b dari g.tapak {
+            jika b.jenis!="kios" { lanjut }
+            untuk arah dari [-1,1] {
+                tetap x=b.x+b.l*arah/2
+                untuk j dari rentang(floor(b.p/5)) {
+                    tetap z=b.z-b.p/2+2.5+j*5
+                    untuk i dari rentang(1,11) {
+                        kotak(x+arah*0.105,0.295*i,z,0.04,0.213,4.23,"#394555")
+                    }
+                    kotak(x+arah*0.15,1.66,z+2.29,0.18,3.36,0.21,"#7e7060")
+                    jika b.t>5 {
+                        untuk u dari [-1.37,-0.46,0.46,1.37] { kotak(x+arah*0.163,4.7,z+u,0.115,1.6,0.103,biru) }
+                        kotak(x+arah*0.248,3.91,z,0.56,0.135,3.1,"#a58871")
+                        kotak(x+arah*0.138,5.46,z,0.34,0.14,2.9,biru)
+                        kotak(x+arah*0.29,4.18,z,0.18,0.058,2.8,biru)
+                        jika j%2==1 {
+                            kotak(x+arah*0.27,4.68,z+1.98,0.47,0.57,0.92,"#c3b39a")
+                            untuk i dari rentang(5) { kotak(x+arah*0.517,4.5+i*0.09,z+2.08,0.043,0.047,0.58,biru) }
+                        }
+                    }
+                }
+            }
+        }
+        papan(8.69,2.53,46.6,4.4,0.84,"BENGKEL  SAMUDRA","#253239","#fbcc75",-pi/2)
+        papan(75.67,2.67,1,4.35,0.82,"JAHIT    •    SURI","#863920",putih,-pi/2)
+        papan(75.67,2.67,-19,4.35,0.82,"TOKO  PANCING","#193a44","#fbcc75",-pi/2)
+        papan(75.67,2.67,21,4.35,0.82,"KEDAI  BINTANG","#774014",putih,-pi/2)
+        untuk i dari rentang(20) {
+            tetap z= -18+i*1.1
+            kotak(0,4.57,z,13.8,0.31,0.18,biru)
+        }
+        untuk x dari [-5.1,5.1] {
+            kotak(x,4.46,-8,0.24,0.22,22,karat)
+            untuk z dari [-15,-7,1] {
+                kotak(x,4.18,z,0.33,0.31,1.61,biru)
+                kotak(x,4.02,z,0.29,0.056,1.46,"#ffe2aa",0,0,0,benar)
+                pantulan.push(bias(x,0,z,2.3,7.5,kuning,0.39,benar))
+            }
+        }
+    }
+    tetap hitamKabel="#15202b"
+    tetap kabutLampu=baru("MeshBasicMaterial",{map:halo,color:"#ff8a31",transparent:benar,opacity:0.6,depthWrite:salah,blending:THREE.AdditiveBlending,side:THREE.DoubleSide})
+    tugas aspal() {
+        tetap k=kanvas(512,512)
+        k.fillStyle="#40495b"
+        k.fillRect(0,0,512,512)
+        ulangi 37000 kali {
+            k.fillStyle=acak()>0.5 ? "#b5becc28" : "#050c2930"
+            k.fillRect(acak()*512,acak()*512,1+acak()*3,1+acak()*2)
+        }
+        ulangi 18 kali { pendar(k,acak()*512,acak()*512,20+acak()*80,"#1a203745") }
+        k.strokeStyle="#1b203470"
+        k.lineWidth=1
+        k.beginPath()
+        buat x=287
+        buat y=66
+        k.moveTo(x,y)
+        ulangi 14 kali {
+            x+=acak()*40-16
+            y+=acak()*12
+            k.lineTo(x,y)
+        }
+        k.stroke()
+        tugas hampar(x,z,l,p,y=0,sudut=0) {
+            tetap m=baru("MeshPhongMaterial",{map:tekstur(k,l/8,p/8),specular:"#475876",shininess:32})
+            bentuk(d.adegan,bidang,m,x,y,z,l,p,1).rotation.x= -pi/2+sudut
+        }
+        hampar(-42.5,0,71,149)
+        hampar(48.5,0,83,149)
+        hampar(0,47.25,14,54.5)
+        hampar(0,-55.25,14,38.5)
+        hampar(0,-8,14,26,-1.25)
+        tetap s=Math.atan2(1.25,15)
+        hampar(0,12.5,14,Math.hypot(15,1.25),-0.625,-s)
+        hampar(0,-28.5,14,Math.hypot(15,1.25),-0.625,s)
+        tetap trotoar=baru("MeshLambertMaterial",{map:tekstur(k,18,7),color:"#e3ded7"})
+        kotak(-41.4,0.026,53,73.4,0.19,30,trotoar)
+        untuk x dari rentang(-39,-4,3) { kotak(x,0.123,53,0.023,0.009,30,"#545762") }
+        untuk z dari rentang(38,68,2) {
+            kotak(-4.85,0.089,z+1,0.29,0.08,1.93,z%4==0 ? "#d5ac65" : "#dad0bc")
+            kotak(-12,0.122,z,14,0.006,0.025,"#545762")
+        }
+        untuk z dari rentang(-46,66,5) {
+            jika z>20 dan z<36 { lanjut }
+            jika z> -36 dan z<20 { lanjut }
+            kotak(2.8,0.014,z,0.13,0.02,2.1,"#ddc691")
+        }
+        untuk z dari [27,-43] {
+            untuk x dari rentang(8,67,5) { kotak(x,0.014,z,2.3,0.019,0.13,"#ecd5a1") }
+        }
+        untuk z dari rentang(-37,25,5) { kotak(68,0.014,z,0.14,0.017,2,"#ecd5a1") }
+        untuk x dari [-10,-5,5,10] { kotak(x,0.015,-57,0.14,0.023,8,"#f6d69e") }
+        untuk x dari [-8,-6.6] { kotak(x,0.014,-56,0.34,0.021,6,"#282b39",0,0.09) }
+        untuk x dari rentang(-3,6) { kotak(x,0.018,38,0.56,0.012,2.1,"#c1bcad") }
+        untuk titik dari [[-1,36,3,4],[67,-13,4,8],[1,-59,2,3],[-3.6,55,1,2]] {
+            tetap genang=baru("MeshPhongMaterial",{color:"#354359",shininess:98,specular:"#6b95aa",transparent:benar,opacity:0.41,depthWrite:salah})
+            bentuk(d.adegan,bulat,genang,titik[0],0.008,titik[1],titik[2],0.012,titik[3])
+            kilau(titik[0],titik[1],"#ffc17b",1.14,titik[3]*1.6,0.037,0.71)
+        }
+    }
+    tugas ruko(b) {
+        tetap x=b.x
+        tetap z=b.z
+        tetap l=b.l
+        tetap t=b.t
+        tetap p=b.p
+        tetap depan=z+p/2
+        tetap w=["#ab7653","#566573","#946153","#976b60","#486372"][floor(acak()*5)]
+        kotak(x,t/2,z,l,t,p,w)
+        kotak(x,0.42,z,l+0.07,0.84,p+0.07,"#374656")
+        kotak(x,t,z,l+0.45,0.35,p+0.45,biru)
+        kotak(x,t+0.3,z,l+0.2,0.28,p+0.2,karat)
+        untuk a dari rentang(0,floor(l/4)) {
+            tetap u=x-l/2+2+a*4
+            kotak(u,1.5,depan,3.6,3,0.18,biru)
+            untuk i dari rentang(1,12) { kotak(u,i/4,depan+0.11,3.45,0.17,0.09,"#536071") }
+            kotak(u,3.25,depan+0.46,3.95,0.16,1.25,a%2==0 ? karat : "#205668",0.22)
+            jika t>5 {
+                kotak(u,4.55,depan+0.07,2.8,1.35,0.15,biru)
+                jika acak()>0.44 { kotak(u,4.55,depan+0.16,2.5,1.14,0.05,"#eaa568",0,0,0,benar) }
+                kotak(u,4.55,depan+0.2,0.13,1.4,0.1,biru)
+            }
+        }
+        untuk arah dari [-1,1] {
+            untuk a dari rentang(0,floor(p/5)) {
+                tetap u=z-p/2+2.5+a*5
+                kotak(x+arah*l/2,1.6,u,0.18,3.2,4.4,biru)
+                kotak(x+arah*(l/2+0.13),3.35,u,1.5,0.14,4.95,karat,0,0,-0.14*arah)
+                jika t>5 { kotak(x+arah*l/2,4.7,u,0.25,1.4,2.6,acak()>0.5 ? "#cb8a54" : biru,0,0,0,benar) }
+            }
+        }
+        jika b.nama!="" { papan(x,3.94,depan+0.14,7,1.14,"TOKO  ARUS","#a13322",putih) }
+    }
+    tugas kios() {
+        kotak(-11,2.2,44.55,12,4.4,9.1,"#88462f")
+        kotak(-11,1.7,49.27,11.99,3.15,0.4,"#492b28")
+        kotak(-11,0.64,49.78,11.92,1.14,0.44,"#cc582c")
+        kotak(-11,1.17,49.89,12,0.13,0.64,"#f3a053")
+        untuk x dari [-16.82,-12.8,-8.15,-5.18] { kotak(x,1.74,49.86,0.18,3.4,0.24,karat) }
+        untuk y dari [1.45,1.95,2.45] {
+            kotak(-14.8,y,49.63,3.6,0.08,0.31,"#e28043")
+            untuk i dari rentang(8) {
+                tiang(-16.2+0.38*i,y+0.19,49.68,0.114,0.3,[putih,"#85b189","#eb502f",kuning][i%4])
+                tiang(-16.2+0.38*i,y+0.356,49.68,0.094,0.063,biru)
+                tiang(-16.2+0.38*i,y+0.16,49.68,0.118,0.11,putih)
+            }
+        }
+        untuk x dari [-12.5,-11.8,-8.5,-7.4] { tiang(x,1.34,50.06,0.22,0.24,putih) }
+        kotak(-10.3,3.8,49.66,13.4,0.24,5.75,karat,0.19)
+        untuk i dari rentang(27) {
+            tetap x= -16.8+i*0.5
+            kotak(x,3.88,49.66,0.08,0.15,5.72,"#bd6445",0.19)
+            kotak(x,3.07,52.45,0.501,0.46,0.09,i%2==0 ? "#b53b21" : "#f6c57d")
+        }
+        papan(-10.45,4.21,52.2,10.9,1.32,"WARUNG  PENJAGA  OMBAK","#103638",toska)
+        kotak(-10.45,3.55,52.22,10.9,0.05,0.05,toska,0,0,0,benar)
+        bias(-10.45,3.6,52.3,14,1.8,toska,0.32)
+        kotak(-10.45,4.2,52.086,11.05,1.48,0.18,biru)
+        papan(-6.65,2,50.03,2.1,1.25,"KOPI  •  5K","#342926",putih,0,0.37)
+        papan(-10.6,0.68,50.025,3.2,0.64,"LOKET   /   KURIR","#902d17",putih)
+        untuk x dari [-14.6,-10,-6.6] {
+            tiang(x,2.96,51.2,0.035,0.65,biru)
+            cetakBentuk(baru("CylinderGeometry",0.11,0.315,0.27,14),x,2.66,51.2,1,1,1,"#af4c21")
+            tiang(x,2.49,51.2,0.13,0.15,lampu,0,0,benar)
+            bias(x,2.44,51.4,2.2,2.2,"#ff9c32",0.53)
+            bias(x,0.145,52,6.4,7.5,"#ff8429",0.5,benar)
+        }
+        tetap pijar=baru("PointLight","#ff9942",23,8,1.6)
+        pijar.position.set(-10.4,2.43,51.4)
+        tetap neon=baru("PointLight","#42e9ff",11,8,1.7)
+        neon.position.set(-10.6,3.7,53.08)
+        d.adegan.add(neon)
+        d.adegan.add(pijar)
+        untuk x dari [-15.3,-13.2] {
+            tiang(x,0.45,52.1,0.36,0.65,"#b54428")
+            tiang(x,0.79,52.1,0.38,0.08,"#ee8541")
+        }
+        untuk x dari [-7.42,-6.98] {
+            tiang(x,1.33,50.35,0.2,0.54,"#5799b9")
+            tiang(x,1.65,50.35,0.08,0.13,"#97b6be")
+        }
+    }
+    tugas gudang() {
+        kotak(0,4.3,-69,32,8.6,8,"#5c6877")
+        untuk x dari rentang(-31,32) { kotak(x/2,4.25,-64.99,0.09,8.5,0.11,"#374856") }
+        kotak(0,8.65,-69,33,0.35,9,biru)
+        untuk x dari [-10,10] {
+            kotak(x,2.6,-64.89,8,5.2,0.26,biru)
+            untuk i dari rentang(19) { kotak(x,i*0.25+0.13,-64.74,7.8,0.17,0.08,"#616e78") }
+        }
+        kotak(0,2.1,-64.72,5,4.2,0.55,"#b96d20")
+        kotak(0,1.9,-64.4,3,3.8,0.16,kuning,0,0,0,benar)
+        kotak(0,2,-64.29,1.8,0.91,0.12,biru)
+        papan(0,5.77,-64.78,14,1.74,"GUDANG  SEMBILAN","#152333",kuning)
+        papan(3.85,2.85,-64.71,2.45,3.55,"9","#ffb83c","#172536",0,0.92)
+        papan(0,1.21,-64.2,2.35,0.44,"SERAH  TERIMA",biru,putih)
+        untuk x dari [-2,2] {
+            kotak(x,3.85,-64.1,0.97,0.16,0.29,lampu,0,0,0,benar)
+            bias(x,3.68,-64,3.5,3.5,kuning)
+            bias(x,0.05,-62,7.5,8,kuning,0.56,benar)
+        }
+    }
+    tugas jembatan() {
+        kotak(0,5.3,-8,101,1.1,23,"#536478")
+        untuk z dari [-19,3] {
+            kotak(0,6.35,z,101,1.12,0.35,"#8b9293")
+            kotak(0,5.03,z,102,0.24,0.51,karat)
+            kotak(0,4.75,z,8,0.12,0.18,lampu,0,0,0,benar)
+        }
+        untuk x dari [-6.91,6.91] {
+            kotak(x,0,-8,0.24,2.5,56,"#2f404d")
+            kotak(x,0.17,-8,0.26,0.11,56,karat)
+            untuk z dari rentang(-34,20,4) {
+                kotak(x,0.68,z,0.45,0.39,1.65,kuning,0,0,0,benar)
+                kotak(x,2.5,z,0.24,3.15,0.075,"#536478")
+                jika z>= -20 dan z<=4 {
+                    pantulan.push(bias(x*0.79,0,z,3.25,4.75,"#ff992e",0.32,benar))
+                }
+            }
+        }
+        untuk arah dari [1,-1] {
+            tetap z= -8+arah*28
+            tetap a=arah==1 ? 0 : pi
+            kotak(0,4.58,z,13,0.48,0.53,biru)
+            untuk x dari [-4.5,4.5] { kotak(x,3.86,z,0.11,1.18,0.13,biru) }
+            papan(0,4.58,z+0.29*arah,7.2,0.85,"KOLOM  JEMBATAN","#16383e",putih,a)
+            papan(0,4.58,z-0.29*arah,7.2,0.85,arah==1 ? "PASAR  SORE  ↑" : "GUDANG  9  ↑","#16383e",kuning,a+pi)
+            untuk x dari [-5.84,5.84] {
+                tetap m=baru("MeshBasicMaterial",{color:"#73ef9d"})
+                blok(d.adegan,x,3.61,z,0.48,1,0.48,m)
+                tetap r=bias(x,3.52,z+0.46*arah,2.6,3,"#73ef9d")
+                r.rotation.y=a
+                tetap kilau=bias(x,0.028,z+1.8*arah,1.66,6.8,"#73ef9d",0.53,benar)
+                papanAir.push([m,r.material,kilau.material])
+                kotak(x,1.52,z,0.42,3,0.41,"#d7c3a3")
+                untuk i dari rentang(8) { kotak(x,0.28+i*0.34,z,0.48,0.1,0.46,karat) }
+            }
+            tetap palang=d.kelompok()
+            palang.position.set(-5.8,1,z)
+            blok(palang,5.8,0,0,11.6,0.19,0.13,putih,benar)
+            untuk i dari rentang(11) { blok(palang,0.5+i*1.04,0,0,0.52,0.2,0.14,"#ef5745",benar) }
+            batang.push(palang)
+        }
+        papan(4.48,3.08,20.37,2.59,1.2,"9  →",kuning,biru)
+        lurus.push(papan(-4.46,3.08,20.37,2.64,1.2,"↑  9",biru,putih))
+        papan(4.48,3.08,-36.37,2.59,1.2,"←  P",kuning,biru,pi)
+        papan(10.71,2.7,20.13,6.9,1.5,"→   JALAN  PASAR","#ffd173",biru)
+        papan(10.71,1.38,20.11,6.9,0.96,"GUDANG  9   •   JALUR  ATAS",biru,putih)
+        papan(59.76,2.6,17.64,4.5,1.55,"←  9",kuning,biru,pi/2)
+        papan(67,3,-51.86,8,1.8,"←   GUDANG  9",kuning,biru)
+        papan(72,3.3,39.04,6,1.4,"PASAR  ←",kuning,biru,pi)
+        papan(7.13,2.5,-32,5,1.4,"PASAR  →","#ffd173",biru,-pi/2)
+    }
+    tugas struktur() {
+        tetap k=kanvas(256,256)
+        k.fillStyle="#74818e"
+        k.fillRect(0,0,256,256)
+        untuk i dari rentang(140) {
+            k.fillStyle=i%3 ? "#131f3415" : "#dae0ea13"
+            k.fillRect(acak()*256,220-acak()*80,acak()*14,110)
+        }
+        untuk i dari rentang(5000) {
+            k.fillStyle=i%2 ? "#101a2c15" : "#efefef14"
+            k.fillRect(acak()*256,acak()*256,acak()*2,acak()*3)
+        }
+        tetap semen=baru("MeshLambertMaterial",{map:tekstur(k,8,1)})
+        untuk b dari g.tapak {
+            tetap x=b.x
+            tetap z=b.z
+            tetap j=b.jenis
+            jika j=="warung" { kios() }
+            selain jika j=="gudang" { gudang() }
+            selain jika j=="kios" { ruko(b) }
+            selain jika j=="pagar" {
+                untuk y dari [0.28,1,1.48] { kotak(x,y,z,b.l==1 ? 0.13 : b.l,0.14,b.p==1 ? 0.13 : b.p,"#798484") }
+                untuk i dari rentang(0,floor(max(b.p,b.l)/3)) {
+                    tiang(x+(b.l==1 ? 0 : i*3-b.l/2),0.81,z+(b.p==1 ? 0 : i*3-b.p/2),0.13,1.64,karat)
+                }
+            } selain jika j=="beton" {
+                kotak(x,1.4,z,b.l,b.t+1.6,b.p,semen)
+                kotak(x,0.49,z,b.l+0.05,0.98,b.p+0.05,"#48576a")
+                kotak(x,b.t-0.36,z,b.l+0.16,0.31,b.p+0.18,"#963e28")
+                untuk i dari rentang(0,floor(b.l/4)) {
+                    kotak(x-b.l/2+i*4+0.15,2.14,z,0.23,4.3,b.p+0.13,"#5b6671")
+                }
+                untuk i dari rentang(10) {
+                    tetap u=x+(acak()-0.5)*(b.l-12)
+                    tetap v=z+(acak()-0.5)*40
+                    tetap h=4+acak()*14
+                    kotak(u,h/2+3,v,9,h,7,biru)
+                    untuk lantai dari rentang(0,floor(h/3)) {
+                        untuk jendela dari rentang(4) {
+                            jika acak()>0.62 { kotak(u-3+jendela*2,5+lantai*3,v,1.15,0.93,7.15,"#dcab73",0,0,0,benar) }
+                        }
+                    }
+                }
+            } selain {
+                tetap y=g.tanah(x,z)
+                kotak(x,y+b.t/2,z,b.l,b.t,b.p,j=="pilar" ? "#77888d" : karat)
+                jika j=="pilar" {
+                    kotak(x,y+0.6,z,b.l+0.04,1.2,b.p+0.04,"#344356")
+                    kotak(x,y+1.26,z,b.l+0.1,0.18,b.p+0.1,kuning)
+                }
+            }
+        }
+    }
+    tugas lampuJalan(x,z,arah) {
+        tiang(x,3.7,z,0.105,7.4,biru)
+        tiang(x,0.55,z,0.21,1.1,karat)
+        kotak(x+arah,7.2,z,2.3,0.14,0.14,biru,0,0,0.17*arah)
+        kotak(x+2*arah,7.25,z,1.06,0.2,0.43,lampu,0,0,0,benar)
+        bias(x+2*arah,7.25,z,3.6,3.6,"#ffae54",0.39)
+        bias(x+3*arah,0.044,z,13,16,"#ffad4f",0.29,benar)
+        kilau(x+3*arah,z+2.5,"#fda959",3.4,12,0.042,0.72)
+    }
+    tugas dermaga() {
+        kotak(0,-1.85,0,550,0.24,550,laut)
+        untuk i dari rentang(24) {
+            tetap x=acak()*380-190
+            cetakBentuk(baru("ConeGeometry",1,1,8),x,0,-135-acak()*70,16+acak()*40,12+acak()*22,20,"#1a384f")
+        }
+        untuk x dari [-52,28,67] {
+            kotak(x,12,-83,2.8,26,2.8,karat)
+            kotak(x,24,-83,38,1.24,1.55,karat)
+            kotak(x+2,22,-83,5.6,3.8,3.5,biru)
+            tiang(x-14,19,-83,0.07,10,biru)
+            tiang(x,26,-83,0.48,0.48,"#ff6748",0,0,benar)
+        }
+        untuk x dari [-80,-36,20,58] {
+            tetap kapal=d.kelompok()
+            kapal.position.set(x,-1.45,-89-acak()*20)
+            blok(kapal,0,0,0,13,2.6,4,biru)
+            blok(kapal,1,2,0,6,2.2,3.8,putih)
+            blok(kapal,1,2.2,0,5,0.74,3.9,lampu,benar)
+            blok(kapal,0,4,0,0.12,6,0.12,biru)
+            perahu.push(kapal)
+        }
+        untuk i dari rentang(320) {
+            kotak(acak()*245-121,-1.67,-77-acak()*60,0.5+acak()*6,0.06,0.2,"#7da0ad")
+        }
+        untuk i dari rentang(14) {
+            tetap x= -43+7.5*(i%12)
+            tetap z= -12+4.5*floor(i/12)
+            tetap y=7.325
+            untuk rusuk dari rentang(13) { kotak(x-3+0.5*rusuk,y,z+1.75,0.08,2.9,0.12,biru) }
+            kotak(x,y,z,7,2.95,3.5,i%2 ? "#315270" : karat)
+        }
+    }
+    langit()
+    aspal()
+    struktur()
+    jembatan()
+    dermaga()
+    basahJalan()
+    pasarMalam()
+    untuk pos dari [[8.94,53,-1],[8.94,40,-1],[-6.2,20,1],[60,17,1],[75,-12,-1],[60,-33,1],[41,-36,1],[18,-36,-1],[-16,-65,1]] {
+        lampuJalan(pos[0],pos[1],pos[2])
+    }
+    // Kabel menggantung di atas pasar.
+    untuk x dari [-17,8.9] {
+        untuk i dari rentang(22) {
+            tetap u=(i-11)/11
+            kotak(x,6.6+u*u,39+i*1.24,0.045,0.055,1.32,biru,-0.15*u)
+        }
+    }
+    pasangBatch()
+    tetap ombak=kanvas(512,512)
+    ombak.fillStyle="#315665"
+    ombak.fillRect(0,0,512,512)
+    ulangi 1800 kali {
+        ombak.fillStyle=acak()>0.55 ? "#a2e0ed18" : "#0f2d4822"
+        ombak.fillRect(acak()*512,acak()*512,acak()*66,acak()*3)
+    }
+    tetap gelombang=tekstur(ombak,2,8)
+    tetap air=bentuk(d.adegan,bidang,baru("MeshPhongMaterial",{map:gelombang,shininess:52,specular:"#a4b6b2"}),0,-1.2,-8,13.9,55,1)
+    air.rotation.x= -pi/2
+    untuk i dari rentang(44) {
+        riak.push(blok(d.adegan,acak()*12-6,0,acak()*32-24,0.25+acak()*1.5,0.01,0.047,i%5==0 ? "#ebbf74" : "#62888a",benar))
+    }
+    tetap kipas=d.kelompok()
+    kipas.position.set(-11.64,2.18,50.2)
+    untuk i dari rentang(3) {
+        tetap a=i*pi*2/3
+        blok(kipas,0.21*Math.cos(a),0.21*Math.sin(a),0,0.41,0.13,0.05,biru).rotation.z=a
+    }
+    tugas gerak() {
+        kipas.rotation.z=g.t*2.3
+        perahu.forEach(tugas(o,i){o.rotation.z=Math.sin(g.t*0.67+i)*0.045})
+        air.position.y= -1.25+g.air
+        gelombang.offset.y=g.t*0.028
+        riak.forEach(tugas(o,i){
+            o.position.y=air.position.y+0.012
+            o.scale.x=0.8+0.62*Math.sin(i+g.t)
+        })
+        untuk baris dari papanAir {
+            untuk mat dari baris { mat.color.set(g.f.warna) }
+        }
+        untuk o dari lurus { o.visible=bukan g.tutup }
+        untuk o dari pantulan { o.position.y=air.position.y+0.017 }
+        untuk o dari batang {
+            tetap p=g.aktif()
+            tetap dekat=g.diRamp(p.x,p.z,p==g.mobil ? 2.18 : 0.36)
+            tetap terisi=abs(o.position.z-g.mobil.z)<2.18 dan abs(g.mobil.x)<7
+            o.visible=g.tutup dan bukan dekat dan bukan terisi
+        }
+    }
+    window.seni={blok:blok,bentuk:bentuk,bulat:bulat,bias:bias,gerak:gerak,kanvas:kanvas,tekstur:tekstur}
+}

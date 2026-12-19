@@ -1,0 +1,34 @@
+{
+  "schema": "game-room.milestone-reviews.v1",
+  "roomId": "kolom-jembatan",
+  "function": {
+    "status": "pending",
+    "approvedBy": "",
+    "approvedAt": "",
+    "evidence": [
+      "plans/jalan.svg",
+      "plans/langit.svg",
+      "plans/sisi.svg",
+      "plans/portal.svg",
+      "../../Build/Bukti/atas-720-portal.png"
+    ],
+    "strangestElement": "Saat van berada tepat di palang, van menutupi bagian tengah palang dan sebagian papan timur berada di luar layar. Kedua sisi palang, lampu dan radar tetap terlihat.",
+    "notes": "Audit geometri yang sudah ada dalam gim lokal. Tidak ada pesanan model atau ekspor ruang baru."
+  },
+  "form": {
+    "status": "pending",
+    "approvedBy": "",
+    "approvedAt": "",
+    "evidence": [],
+    "strangestElement": "",
+    "notes": "Tidak ada komposisi Blender dalam audit."
+  },
+  "runtime": {
+    "status": "pending",
+    "approvedBy": "",
+    "approvedAt": "",
+    "evidence": [],
+    "strangestElement": "",
+    "notes": "Bukti HTML dicatat di TESTS.md. Belum ada tinjauan manusia untuk ekspor ruang."
+  }
+}

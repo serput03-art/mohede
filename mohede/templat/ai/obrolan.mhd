@@ -1,0 +1,33 @@
+impor "topik.mhd" sebagai Topik
+
+tugas siapkan() {
+    jika Berkas.ada("topik.akal.json") {
+        kembalikan Akal.muatModel("topik.akal.json")
+    }
+    kembalikan Topik.latihContoh()
+}
+
+buat model = siapkan()
+buat riwayat = []
+tulis "Tanyakan cara pasang, jalankan, atau uji program Mohede."
+tulis "Gunakan /ulang, /lupa, atau /keluar."
+selama benar {
+    buat pesan = masukan("Kamu > ").trim()
+    jika pesan == "/keluar" { berhenti }
+    jika pesan == "/lupa" {
+        riwayat = []
+        tulis "Riwayat sesi dikosongkan."
+        lanjut
+    }
+    jika pesan == "" { lanjut }
+    jika panjang(pesan) > 300 {
+        tulis "Tulis pertanyaan dalam 300 karakter atau kurang."
+        lanjut
+    }
+    buat hasil = Topik.jawab(model, pesan, riwayat)
+    tulis hasil.jawaban
+    jika pesan != "/ulang" {
+        riwayat.push({pesan: pesan, jawaban: hasil.jawaban})
+        riwayat = riwayat.irisan(-8)
+    }
+}

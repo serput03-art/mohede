@@ -1,0 +1,247 @@
+buat kode = klien {
+    tetap d=window.pentas
+    tetap g=window.kota
+    tetap seni=window.seni
+    tetap blok=seni.blok
+    tetap baru=Pentas3D.objek
+    tetap pi=Math.PI
+    tetap baja="#293546"
+    tetap hitam="#141b27"
+    tetap cat=baru("MeshPhongMaterial",{color:"#e2682e",shininess:41,specular:"#996548"})
+    tetap krem="#fff1c8"
+    tetap kaca=baru("MeshPhongMaterial",{color:"#18394d",shininess:84,specular:"#8ea1b9"})
+    tetap lampuRem=[]
+    tetap kulit="#aa5c39"
+    tetap jas="#ff982d"
+    tetap mobil=d.kelompok()
+    tetap kurir=d.kelompok()
+    tetap kaki=[]
+    tetap ban=[]
+    tetap rem=baru("MeshBasicMaterial",{color:"#cf362b"})
+    tetap mundur=baru("MeshBasicMaterial",{color:"#61564a"})
+    tugas sendi(induk,x,y,z) {
+        tetap o=baru("Group")
+        induk.add(o)
+        o.position.set(x,y,z)
+        kembalikan o
+    }
+    tugas bulat(o,x,y,z,r,t,w) {
+        kembalikan seni.bentuk(o,seni.bulat,w,x,y,z,r,t,r)
+    }
+    tugas bola(o,x,y,z,l,t,p,w) {
+        kembalikan seni.bentuk(o,baru("SphereGeometry",1,10,8),w,x,y,z,l,t,p)
+    }
+    tugas nomor(o,x,y,z,l,t,huruf,w) {
+        tetap k=seni.kanvas(512,128)
+        k.fillStyle=w
+        k.fillRect(0,0,512,128)
+        k.font="900 92px Arial"
+        k.textAlign="center"
+        k.fillStyle=krem
+        k.fillText(huruf,256,99,473)
+        tetap m=baru("MeshBasicMaterial",{map:seni.tekstur(k)})
+        seni.bentuk(o,baru("PlaneGeometry",1,1),m,x,y,z,l,t,1)
+    }
+    tugas bayang(l,p) {
+        tetap k=seni.kanvas(128,128)
+        tetap gr=k.createRadialGradient(64,64,8,64,64,64)
+        gr.addColorStop(0,"#040919df")
+        gr.addColorStop(0.6,"#04091875")
+        gr.addColorStop(1,"#04091700")
+        k.fillStyle=gr
+        k.fillRect(0,0,128,128)
+        tetap mat=baru("MeshBasicMaterial",{map:seni.tekstur(k),transparent:benar,depthWrite:salah})
+        tetap o=seni.bentuk(d.adegan,baru("PlaneGeometry",1,1),mat,0,0,0,l,p,1)
+        o.rotation.x= -pi/2
+        kembalikan o
+    }
+    tetap jejak=bayang(1.42,1.15)
+    tetap naung=bayang(3.7,6.1)
+    // Kabin, bak muat dengan rusuk logam, ban berporos dan lampu.
+    blok(mobil,0,0.46,0,1.8,0.27,4.04,hitam)
+    blok(mobil,0,0.83,0,1.9,0.66,4.08,cat)
+    blok(mobil,0,1.49,0.18,1.83,0.78,3.48,krem)
+    blok(mobil,0,1.49,-1.55,1.68,0.69,0.16,kaca,0.26)
+    blok(mobil,0,1.94,0.23,1.94,0.17,3.55,krem)
+    blok(mobil,0,1.14,-1.76,1.86,0.1,0.56,cat)
+    blok(mobil,0,0.61,-2.05,1.97,0.19,0.17,baja)
+    blok(mobil,0,0.61,2.06,1.97,0.19,0.16,baja)
+    blok(mobil,0,0.92,-2.054,0.97,0.29,0.06,hitam)
+    blok(mobil,0,1.5,1.948,1.65,0.58,0.086,kaca)
+    blok(mobil,0,1.41,1.998,0.07,0.98,0.1,krem)
+    nomor(mobil,0,0.79,2.055,0.69,0.18,"KP  09  MR",hitam)
+    nomor(mobil,0,1.064,2.057,0.82,0.19,"KILAT  •  09","#873520")
+    untuk s dari [-1,1] {
+        blok(mobil,0.927*s,1.52,-0.985,0.06,0.59,1.02,kaca)
+        blok(mobil,1.04*s,1.38,-1.31,0.23,0.26,0.17,baja)
+        blok(mobil,0.955*s,0.94,-0.61,0.05,0.06,0.22,hitam)
+        blok(mobil,0.96*s,0.81,0,0.04,0.075,3.96,krem)
+        blok(mobil,0.78*s,1.002,2.059,0.23,0.26,0.055,rem)
+        blok(mobil,0.78*s,0.79,2.059,0.23,0.11,0.055,mundur)
+        blok(mobil,0.69*s,0.93,-2.061,0.39,0.31,0.085,"#ffe4ac",benar)
+        blok(mobil,0.65*s,2.13,0.3,0.08,0.12,3.1,baja)
+        untuk z dari [-1.34,1.32] {
+            blok(mobil,0,2.095,z,1.7,0.09,0.12,baja)
+            tetap poros=sendi(mobil,0.881*s,0.36,z)
+            tetap roda=sendi(poros,0,0,0)
+            bulat(roda,0,0,0,0.36,0.25,hitam).rotation.z=pi/2
+            bulat(roda,s*0.136,0,0,0.217,0.036,"#b1a68b").rotation.z=pi/2
+            blok(roda,s*0.166,0,0,0.045,0.064,0.33,baja)
+            ban.push([poros,roda,z])
+        }
+        untuk z dari rentang(0,6) { blok(mobil,s*0.918,1.49,0.02+z*0.32,0.04,0.5,0.055,"#cec0a3") }
+    }
+    // Detail pintu belakang dan reflektor. Jejak lampu berada pada bidang jalan.
+    tetap catKaret="#192531"
+    tetap kacaBelakang=seni.kanvas(512,256)
+    tetap gr=kacaBelakang.createLinearGradient(0,0,0,256)
+    gr.addColorStop(0,"#0d1823")
+    gr.addColorStop(0.62,"#2d495c")
+    gr.addColorStop(1,"#142432")
+    kacaBelakang.fillStyle=gr
+    kacaBelakang.fillRect(0,0,512,256)
+    untuk i dari rentang(10) {
+        kacaBelakang.fillStyle="#10192871"
+        kacaBelakang.fillRect(0,i*26,512,1.6)
+    }
+    kacaBelakang.fillStyle="#ffffff10"
+    kacaBelakang.transform(1,0,-0.69,1,0,0)
+    untuk i dari [102,147,472] { kacaBelakang.fillRect(i,0,30,256) }
+    tetap kacaFilm=baru("MeshBasicMaterial",{map:seni.tekstur(kacaBelakang)})
+    untuk s dari [-1,1] {
+        blok(mobil,s*0.424,1.516,1.993,0.792,0.576,0.05,catKaret)
+        blok(mobil,s*0.424,1.515,2.019,0.718,0.489,0.017,kacaFilm)
+        blok(mobil,s*0.697,1.833,1.974,0.148,0.038,0.089,baja)
+        blok(mobil,s*0.719,0.94,2.055,0.343,0.485,0.04,hitam)
+        blok(mobil,s*0.75,1.109,2.104,0.26,0.05,0.05,"#fc5637",benar)
+        blok(mobil,s*0.76,0.907,2.104,0.234,0.034,0.049,"#e9bf65",benar)
+        blok(mobil,s*0.65,0.608,2.153,0.29,0.046,0.036,"#ea4227",benar)
+        blok(mobil,s*0.81,0.336,1.78,0.304,0.318,0.058,hitam)
+        blok(mobil,s*0.57,1.026,0.46,0.21,0.56,1.64,cat)
+        blok(mobil,s*0.398,1.26,2.032,0.288,0.034,0.02,hitam,0,0,0.16*s)
+        blok(mobil,s*0.184,1.209,2.047,0.16,0.057,0.04,baja)
+        tetap pijar=seni.bias(0,0,0,1.16,1.16,"#fa4226",0.3)
+        mobil.add(pijar)
+        pijar.position.set(s*0.763,1.038,2.134)
+        tetap sinar=seni.bias(0,0,0,1.14,4.9,"#ff3b20",0.18,benar)
+        mobil.add(sinar)
+        sinar.position.set(s*0.753,0.053,3.4)
+        lampuRem.push([pijar,sinar])
+    }
+    blok(mobil,0,1.884,1.971,0.73,0.071,0.081,rem)
+    bulat(mobil,0.586,0.364,2.016,0.081,0.281,hitam).rotation.x=pi/2
+    untuk i dari rentang(5) { blok(mobil,0,2.033,-1.18+i*0.66,1.35,0.044,0.051,"#98927e") }
+    // Muatan terikat pada rel, di luar ruang pandang pengemudi.
+    blok(mobil,-0.23,2.263,0.813,0.948,0.341,1.34,"#374e52")
+    blok(mobil,-0.23,2.436,0.813,0.99,0.074,1.39,"#587276")
+    untuk z dari [0.383,1.243] { blok(mobil,-0.23,2.274,z,1.004,0.432,0.081,"#db8b37") }
+    nomor(mobil,-0.23,2.274,1.493,0.386,0.134,"RANU","#203542")
+    tetap sorot=baru("SpotLight","#ffd38a",85,21,0.62,0.57,1.23)
+    sorot.position.set(0,1.14,-2.21)
+    sorot.target.position.set(0,-0.6,-10)
+    mobil.add(sorot,sorot.target)
+    // Kurir berjas hujan dan tas kanvas.
+    tetap badan=sendi(kurir,0,0.92,0)
+    seni.bentuk(badan,baru("CylinderGeometry",0.294,0.239,0.56,13),jas,0,0.24,0,1,1,0.66)
+    blok(badan,0,0.24,-0.175,0.026,0.47,0.038,baja)
+    bulat(badan,0,0.01,0,0.276,0.13,baja).scale.z=0.199
+    bola(badan,0,0.46,0,0.32,0.18,0.21,jas)
+    bola(badan,0,0.531,0.106,0.277,0.117,0.189,"#eb7628")
+    bola(badan,0,0.561,0.102,0.24,0.109,0.168,"#ff9924")
+    bulat(badan,0,0.616,0,0.095,0.19,kulit)
+    bola(badan,0,0.735,-0.018,0.17,0.201,0.182,kulit)
+    bola(badan,0,0.789,0.018,0.186,0.176,0.194,hitam)
+    bola(badan,0,0.859,0,0.196,0.134,0.196,"#27455c")
+    bulat(badan,0,0.83,0,0.195,0.066,"#22384c")
+    blok(badan,0,0.816,-0.166,0.32,0.041,0.237,baja)
+    blok(badan,0,0.84,0.195,0.14,0.038,0.024,krem)
+    blok(badan,0,0.25,0.217,0.445,0.489,0.232,"#173043")
+    blok(badan,0,0.304,0.345,0.39,0.193,0.038,"#276060")
+    nomor(badan,0,0.32,0.369,0.326,0.082,"KILAT","#165351")
+    blok(badan,0,0.15,0.344,0.414,0.037,0.04,"#ffe175",benar)
+    tetap kiriman=blok(badan,0,0.52,0.26,0.39,0.16,0.21,"#d38c4b")
+    untuk s dari [-1,1] {
+        bola(badan,s*0.075,0.734,-0.178,0.015,0.021,0.019,hitam)
+        bola(badan,s*0.169,0.723,-0.005,0.033,0.051,0.038,kulit)
+        blok(badan,s*0.196,0.284,0.345,0.038,0.408,0.031,baja)
+        blok(badan,s*0.149,0.453,0.023,0.061,0.107,0.462,baja,0,0,0.115*s)
+        blok(badan,s*0.158,0.224,-0.143,0.06,0.43,0.035,baja,0,0,0.12*s)
+        blok(badan,s*0.207,0.127,0.288,0.074,0.191,0.116,"#397472")
+        blok(badan,s*0.121,0.218,0.373,0.042,0.071,0.037,"#a4a994")
+        tetap lengan=sendi(badan,s*0.286,0.446,0)
+        bola(lengan,0,-0.048,0,0.11,0.132,0.123,jas)
+        bola(lengan,0,-0.307,0,0.095,0.102,0.095,"#dd6522")
+        bulat(lengan,0,-0.495,-0.09,0.079,0.06,baja).rotation.x=0.39
+        bulat(lengan,0,-0.156,0,0.091,0.342,jas)
+        bulat(lengan,0,-0.246,0,0.095,0.054,krem)
+        bulat(lengan,0,-0.401,-0.048,0.079,0.24,"#d66123").rotation.x=0.39
+        bola(lengan,0,-0.55,-0.112,0.071,0.091,0.083,baja)
+        tetap paha=sendi(kurir,s*0.126,0.93,0)
+        seni.bentuk(paha,baru("CylinderGeometry",0.117,0.094,0.416,11),baja,0,-0.206,0,1,1,1.08)
+        blok(paha,0.105*s,-0.215,0,0.055,0.169,0.171,"#344251")
+        tetap betis=sendi(paha,0,-0.42,0)
+        bola(betis,0,-0.008,0,0.095,0.118,0.098,baja)
+        seni.bentuk(betis,baru("CylinderGeometry",0.098,0.079,0.38,11),hitam,0,-0.194,0,1,1,1.09)
+        bulat(betis,0,-0.32,0,0.104,0.035,jas)
+        bola(betis,0,-0.419,-0.057,0.113,0.111,0.18,baja)
+        blok(betis,0,-0.406,0.095,0.155,0.047,0.032,"#aaa791")
+        blok(betis,0,-0.49,-0.044,0.214,0.04,0.34,"#7e7865")
+        kaki.push([s,paha,betis,lengan])
+    }
+    tugas warga(x,y,z,w) {
+        bulat(d.adegan,x,y+1.22,z,0.257,0.7,w).scale.z=0.167
+        bola(d.adegan,x,y+1.472,z,0.329,0.128,0.17,w)
+        bola(d.adegan,x,y+1.75,z,0.192,0.229,0.206,kulit)
+        bulat(d.adegan,x,y+1.91,z,0.21,0.15,hitam)
+        untuk s dari [-1,1] {
+            bulat(d.adegan,x+0.273*s,y+1.322,z,0.095,0.356,w)
+            bola(d.adegan,x+0.263*s,y+1.192,z+0.116,0.085,0.088,0.186,kulit)
+            bulat(d.adegan,x+0.117*s,y+0.46,z,0.106,0.92,baja)
+            bola(d.adegan,x+0.075*s,y+1.79,z+0.19,0.018,0.022,0.018,hitam)
+        }
+    }
+    warga(-9.93,0.12,49.82,"#276f69")
+    warga(0,0,-64.18,"#8b402a")
+    tugas gerak() {
+        tetap m=g.mobil
+        tetap p=g.kurir
+        tetap h=g.tanah(m.x,m.z)
+        tetap a=m.a
+        tetap u=Math.sin(a)*1.32
+        tetap v=Math.cos(a)*1.32
+        tetap rx=Math.atan2(g.tanah(m.x+u,m.z-v)-g.tanah(m.x-u,m.z+v),2.64)
+        mobil.position.set(m.x,h,m.z)
+        mobil.rotation.set(rx,-a,0,"YXZ")
+        naung.position.set(m.x,h+0.04,m.z)
+        naung.rotation.set(-pi/2+rx,-a,0,"YXZ")
+        rem.color.set(m.rem ? "#ff321b" : "#a8322c")
+        untuk lampu dari lampuRem {
+            lampu[0].material.opacity=m.rem ? 0.91 : 0.31
+            lampu[1].material.opacity=m.rem ? 0.78 : 0.25
+        }
+        mundur.color.set(m.v< -0.05 ? "#fffbe6" : "#705553")
+        untuk b dari ban {
+            b[0].rotation.y=b[2]<0 ? -m.setir*0.46 : 0
+            b[1].rotation.x= -m.putaran
+        }
+        kurir.visible=g.campur<0.46
+        jejak.visible=kurir.visible
+        kiriman.visible=g.misi=="DalamPengantaran"
+        tetap y=g.tanah(p.x,p.z)
+        kurir.position.set(p.x,y+p.h,p.z)
+        kurir.rotation.y= -p.a
+        jejak.position.set(p.x,y+0.045,p.z)
+        tetap cepat=Math.min(p.laju/5,1)
+        badan.position.y=0.92+0.025*cepat*Math.sin(p.ayun*2)+0.009*Math.cos(g.t*2)
+        badan.rotation.x= -0.13*cepat
+        badan.rotation.y=0.14*cepat*Math.sin(p.ayun)
+        badan.rotation.z=0.034*cepat*Math.cos(p.ayun)
+        untuk b dari kaki {
+            tetap ayun=b[0]*Math.sin(p.ayun)*cepat
+            b[1].rotation.x=0.59*ayun+0.154*cepat+p.h*0.28
+            b[2].rotation.x= -0.94*max(0,b[0]*Math.cos(p.ayun))*cepat-p.h*0.45
+            b[3].rotation.x= -0.66*ayun+0.19*cepat
+        }
+    }
+    window.pelaku=gerak
+}

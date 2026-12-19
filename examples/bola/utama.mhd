@@ -1,0 +1,19 @@
+// python mohede.py build examples/bola/utama.mhd --format gim3d
+impor "pertandingan.mhd" sebagai Laga
+impor "pemain.mhd" sebagai Tim
+impor "layar.mhd" sebagai Layar
+impor "stadion.mhd" sebagai Stadion
+buat judul = "Mohede FC"
+buat identitas = "id.mohede.sepakbola"
+buat antarmuka = Layar.isi
+buat panggung = klien {
+    untuk nama dari ["angka", "judul"] {
+        jika asetGim[nama] {
+            tetap gaya = document.createElement("style")
+            gaya.textContent = "@font-face{font-family:" + nama + ";src:url(" + asetGim[nama] + ");font-weight:100 1000;font-display:swap}"
+            document.head.appendChild(gaya)
+        }
+    }
+    window.dunia = Pentas3D.buka({langit: "#93caed", sudut: 39, dpr: 1.4, dekat: 0.2, jauh: 350})
+}
+buat permainan = [Laga.simulasi, panggung, Stadion.arena, Tim.visual]

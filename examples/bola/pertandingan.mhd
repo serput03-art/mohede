@@ -1,0 +1,431 @@
+// Satuan meter dan detik. X menuju gawang Bali, Z menuju sisi bawah layar.
+// Semua keputusan dan gerak ada di sini. Perender hanya membaca keadaan laga.
+buat simulasi = klien {
+    tugas batasi(nilai, bawah, atas) {
+        kembalikan maksimum(bawah, minimum(atas, nilai))
+    }
+
+    tugas jarak(p, q) {
+        kembalikan Math.hypot(p.x - q.x, p.z - q.z)
+    }
+
+    window.buatLaga = (durasi, tingkat) => {
+        tetap bola = {x: 0, y: 0.32, z: 0, vx: 0, vy: 0, vz: 0}
+        tetap pemain = []
+        tetap s = {
+            pemain: pemain, bola: bola, aktif: 6, pemilik: 6, sisa: durasi,
+            skor: [0, 0], tembakan: [0, 0], operan: [0, 0],
+            selesai: salah, pesan: "", pencetak: ""
+        }
+        tetap nama = [
+            "Soni", "Yusuf", "Ardi", "Wira", "Lukas", "Niko", "Rian",
+            "Bima", "Gede", "Putu", "Bayu", "Adi", "Dewa", "Yuda"
+        ]
+        tetap nomor = [1, 4, 5, 7, 11, 8, 10]
+        tetap formasi = [[-43, 0], [-26, -10], [-26, 10], [-10, -17], [-10, 17], [-14, 0], [-10, 0]]
+        untuk i dari rentang(14) {
+            tetap tim = i < 7 ? 0 : 1
+            tetap pos = i % 7
+            pemain.push({
+                id: i, tim: tim, nama: nama[i], nomor: nomor[pos], kiper: pos == 0,
+                pos: pos, sisi: tim == 0 ? 1 : -1, x: 0, z: 0, vx: 0, vz: 0,
+                arah: 0, stamina: 1, lelah: salah, tendang: 0, jeda: 0
+            })
+        }
+
+        buat perayaan = 0
+        buat mulaiLagi = 0
+        buat penguasaan = 0
+        buat pengirim = -1
+        buat penerima = -1
+        buat waktuLepas = 0
+        buat tekel = 0
+
+        tugas ikuti(p) {
+            bola.x = batasi(p.x + Math.sin(p.arah) * 0.86, -45.85, 45.85)
+            bola.z = batasi(p.z + Math.cos(p.arah) * 0.86, -28.85, 28.85)
+            bola.y = 0.32
+            bola.vx = p.vx
+            bola.vz = p.vz
+            bola.vy = 0
+        }
+
+        tugas kuasai(p) {
+            s.pemilik = p.id
+            penguasaan = 0
+            pengirim = -1
+            penerima = -1
+            jika p.tim == 0 dan bukan p.kiper {
+                s.aktif = p.id
+                tekel = 0
+            }
+            ikuti(p)
+        }
+
+        tugas sepakMula(tim) {
+            untuk p dari pemain {
+                p.x = formasi[p.pos][0] * p.sisi
+                p.z = formasi[p.pos][1] * p.sisi
+                p.arah = Math.PI * 0.5 * p.sisi
+                p.vx = 0
+                p.vz = 0
+                p.jeda = 0
+                p.tendang = 0
+            }
+            tetap pembuka = pemain[tim * 7 + 6]
+            pembuka.x = -0.86 * pembuka.sisi
+            s.aktif = 6
+            s.pesan = ""
+            tekel = 0
+            kuasai(pembuka)
+        }
+
+        // Cari pemain lapangan yang paling cepat mencapai lintasan bola.
+        tugas terdekat(tim, kecuali) {
+            buat hasil = -1
+            buat terbaik = 999
+            untuk q dari pemain {
+                jika q.tim != tim atau q.kiper atau q.id == kecuali { lanjut }
+                tetap jauh = Math.hypot(q.x - bola.x - bola.vx * 0.22, q.z - bola.z - bola.vz * 0.22)
+                jika jauh < terbaik {
+                    hasil = q.id
+                    terbaik = jauh
+                }
+            }
+            kembalikan hasil
+        }
+
+        tugas tendang(p, tx, tz, laju, angkat) {
+            p.arah = Math.atan2(tx - p.x, tz - p.z)
+            ikuti(p)
+            p.tendang = 0.32
+            s.pemilik = -1
+            pengirim = p.id
+            waktuLepas = 0
+            bola.vx = laju * Math.sin(p.arah)
+            bola.vz = laju * Math.cos(p.arah)
+            bola.vy = angkat
+        }
+
+        tugas tembak(p, bidik) {
+            tetap k = pemain[7 - p.tim * 7]
+            tetap jauh = 46 - p.x * p.sisi
+            tetap pojok = abs(bidik) > 0.25 ? Math.sign(bidik) : (k.z > 0 ? -1 : 1)
+            // Akurasi penyerang AI bergantung tingkat dan tekanan saat melepaskan bola.
+            buat tz = pojok * 3.7
+            jika p.tim == 1 {
+                tz += Math.sin(s.sisa * 3.6) * (3.5 - 0.8 * tingkat)
+            }
+            s.tembakan[p.tim] += 1
+            penerima = -1
+            tendang(p, p.sisi * 46, tz, 32 + p.stamina * 3, minimum(6.8, 2.4 + jauh * 0.23))
+        }
+
+        // Utamakan arah stik, ruang bebas di sekitar penerima dan jalur tanpa lawan.
+        tugas oper(p, dx, dz) {
+            buat tujuan = -1
+            buat terbaik = -999
+            tetap panjangArah = Math.hypot(dx, dz)
+            untuk q dari pemain {
+                jika q.tim != p.tim atau q.id == p.id atau q.kiper { lanjut }
+                tetap x = q.x - p.x
+                tetap z = q.z - p.z
+                tetap jauh = maksimum(0.01, jarak(p, q))
+                buat nilai = -abs(14 - jauh) * 0.45 + x * p.sisi * 0.3
+                jika panjangArah > 0.1 {
+                    nilai += (dx * x + dz * z) * 36 / (panjangArah * jauh)
+                }
+                buat ruang = 9
+                untuk r dari pemain {
+                    jika r.tim == p.tim { lanjut }
+                    ruang = minimum(ruang, jarak(r, q))
+                    tetap t = ((r.x - p.x) * x + (r.z - p.z) * z) / (jauh * jauh)
+                    jika t > 0.05 dan t < 1 dan Math.hypot(r.x - p.x - t * x, r.z - p.z - t * z) < 1.8 {
+                        nilai -= 12
+                    }
+                }
+                nilai += ruang * 0.8
+                jika nilai > terbaik {
+                    terbaik = nilai
+                    tujuan = q.id
+                }
+            }
+            tetap rekan = pemain[tujuan]
+            tetap jauh = jarak(p, rekan)
+            tetap laju = batasi(jauh * 0.75 + 15, 20, 38)
+            tetap waktu = minimum(0.52, jauh / laju)
+            tetap tx = batasi(rekan.x + waktu * rekan.vx, -44, 44)
+            tetap tz = batasi(rekan.z + waktu * rekan.vz, -27, 27)
+            s.operan[p.tim] += 1
+            penerima = tujuan
+            tendang(p, tx, tz, laju, jauh > 25 ? 5 : 0.9)
+            jika p.kiper {
+                // Lemparan dari tangan melewati penyerang di depan kiper.
+                tetap terbang = maksimum(0.28, jauh / laju)
+                bola.y = 1.55
+                bola.vy = maksimum(1.5, 7.5 * terbang - 1.23 / terbang)
+            }
+        }
+
+        tugas lari(p, dx, dz, laju, dt) {
+            tetap jauh = Math.hypot(dx, dz)
+            tetap skala = laju / maksimum(1, jauh)
+            tetap respons = minimum(1, 14 * dt)
+            p.vx += (dx * skala - p.vx) * respons
+            p.vz += (dz * skala - p.vz) * respons
+            p.x = batasi(p.x + p.vx * dt, -45.4, 45.4)
+            p.z = batasi(p.z + p.vz * dt, -28.4, 28.4)
+            jika jauh > 0.12 { p.arah = Math.atan2(dx, dz) }
+        }
+
+        tugas kendali(p, aksi, dt) {
+            buat dx = aksi.x ?? 0
+            buat dz = aksi.z ?? 0
+            jika p.stamina < 0.04 { p.lelah = benar }
+            jika p.stamina > 0.25 { p.lelah = salah }
+            tetap cepat = aksi.sprint dan bukan p.lelah dan (dx != 0 atau dz != 0)
+            p.stamina = batasi(p.stamina + (cepat ? -0.18 : 0.115) * dt, 0, 1)
+            buat laju = cepat ? 11.8 : 8.2
+            jika s.pemilik == p.id {
+                jika aksi.tembak { tembak(p, dz) }
+                selain jika aksi.oper { oper(p, dx, dz) }
+            } selain jika s.pemilik >= 7 {
+                tetap lawan = pemain[s.pemilik]
+                jika p.jeda <= 0 dan (aksi.oper atau aksi.tembak) {
+                    tekel = aksi.tembak ? 0.26 : 0.14
+                    p.tendang = tekel
+                    p.jeda = aksi.tembak ? 0.85 : 0.42
+                }
+                jika tekel > 0 {
+                    dx = lawan.x - p.x
+                    dz = lawan.z - p.z
+                    laju = 16
+                    jika jarak(p, lawan) < 2.65 {
+                        kuasai(p)
+                        lawan.jeda = 0.65
+                    }
+                }
+            }
+            lari(p, dx, dz, laju, dt)
+        }
+
+        tugas jagaGawang(p, dt) {
+            jika s.pemilik == p.id {
+                p.arah = p.sisi * Math.PI * 0.5
+                lari(p, 0, 0, 0, dt)
+                jika penguasaan > 0.55 { oper(p, p.sisi, 0) }
+                kembalikan
+            }
+            tetap dekat = 46 + bola.x * p.sisi
+            tetap menembak = s.pemilik == -1 dan bola.vx * p.sisi < -9
+            tetap waktu = menembak ? batasi((p.x - bola.x) / bola.vx, 0, 0.28) : 0
+            tetap tx = -p.sisi * (dekat < 10 ? 42 : 43.8)
+            tetap tz = batasi(bola.z * (menembak ? 0.95 : 0.53) + waktu * bola.vz, -4.45, 4.45)
+            lari(p, tx - p.x, tz - p.z, p.tim == 0 ? 6 : 3.5 + tingkat, dt)
+            p.arah = Math.atan2(bola.x - p.x, bola.z - p.z)
+        }
+
+        tugas giring(p, laju, dt) {
+            tetap jauh = 46 - p.sisi * p.x
+            tetap penjaga = pemain[terdekat(1 - p.tim, -1)]
+            tetap diDepan = (penjaga.x - p.x) * p.sisi > -0.6
+            tetap ditekan = diDepan dan jarak(p, penjaga) < 5.3
+            jika jauh < 14 + tingkat * 1.7 dan abs(p.z) < 12 dan penguasaan > 0.24 {
+                tembak(p, 0)
+            } selain jika penguasaan > 0.6 dan (ditekan atau penguasaan > 3.5 atau jauh < 8) {
+                oper(p, p.sisi, -p.z * 0.05)
+            } selain {
+                tetap hindar = ditekan ? (penjaga.z > p.z ? -8 : 8) : Math.sin(s.sisa * 1.6) * 2
+                lari(p, p.sisi * minimum(12, jauh), hindar - p.z * 0.55, laju, dt)
+            }
+        }
+
+        // Blok bertahan bergeser bersama bola. Dua sayap menjaga lebar serangan.
+        tugas strategi(p, pengejar, dt) {
+            buat laju = p.tim == 0 ? 7.5 : 5.2 + tingkat * 0.96
+            jika p.jeda > 0 { laju *= 0.48 }
+            jika s.pemilik == p.id {
+                giring(p, laju, dt)
+                kembalikan
+            }
+            tetap menyerang = s.pemilik >= 0 dan pemain[s.pemilik].tim == p.tim
+            tetap diTangan = s.pemilik >= 0 dan pemain[s.pemilik].kiper
+            jika bukan diTangan dan bukan menyerang dan (p.id == pengejar atau p.id == penerima) {
+                tetap antisipasi = s.pemilik == -1 ? 0.08 : 0.19
+                lari(p, bola.x + bola.vx * antisipasi - p.x, bola.z + bola.vz * antisipasi - p.z, laju * 1.12, dt)
+                kembalikan
+            }
+            tetap bek = p.pos <= 2
+            tetap sayap = p.pos == 3 atau p.pos == 4
+            tetap garis = bola.x * p.sisi
+            buat maju = 0
+            jika bek {
+                maju = -23 + garis * 0.51 + (menyerang ? 8 : -3)
+            } selain jika sayap {
+                maju = garis * 0.73 + (menyerang ? 14 : -3)
+            } selain jika p.pos == 5 {
+                maju = garis * 0.85 - 7
+            } selain {
+                maju = garis * 0.57 + (menyerang ? 22 : 7)
+            }
+            tetap tx = batasi(maju, -39, 39) * p.sisi
+            tetap lebar = formasi[p.pos][1] * (menyerang ? 1 : 0.76)
+            tetap tz = lebar + bola.z * 0.26
+            lari(p, tx - p.x, tz - p.z, laju * 0.9, dt)
+        }
+
+        tugas benturan() {
+            untuk p dari pemain {
+                untuk q dari pemain {
+                    jika q.id <= p.id { lanjut }
+                    tetap dx = p.x - q.x
+                    tetap dz = p.z - q.z
+                    tetap kuadrat = dx * dx + dz * dz
+                    jika kuadrat >= 1.44 { lanjut }
+                    tetap jauh = akar(kuadrat)
+                    tetap geser = (1.2 - jauh) * 0.5
+                    tetap gx = jauh > 0 ? dx * geser / jauh : geser
+                    tetap gz = jauh > 0 ? dz * geser / jauh : 0
+                    p.x = batasi(p.x + gx, -45.4, 45.4)
+                    p.z = batasi(p.z + gz, -28.4, 28.4)
+                    q.x = batasi(q.x - gx, -45.4, 45.4)
+                    q.z = batasi(q.z - gz, -28.4, 28.4)
+                }
+            }
+        }
+
+        tugas rebut() {
+            tetap p = pemain[s.pemilik]
+            jika p.kiper atau penguasaan < 0.58 { kembalikan }
+            untuk q dari pemain {
+                jika q.tim == p.tim atau q.jeda > 0 { lanjut }
+                tetap batas = q.kiper ? 2.1 : (q.tim == 0 ? 1.47 : 1.15 + tingkat * 0.16)
+                jika jarak(q, bola) < batas {
+                    p.jeda = 0.98
+                    q.tendang = 0.17
+                    kuasai(q)
+                    kembalikan
+                }
+            }
+        }
+
+        tugas gol(tim) {
+            s.skor[tim] += 1
+            s.pencetak = pengirim >= 0 ? pemain[pengirim].nama : ""
+            s.pesan = tim == 0 ? "GOL NIAS FC!" : "GOL BALI RAYA!"
+            perayaan = 1.8
+            mulaiLagi = 1 - tim
+            bola.x = Math.sign(bola.x) * 47.3
+            bola.vx = 0
+            bola.vy = 0
+            bola.vz = 0
+            untuk p dari pemain {
+                p.vx = 0
+                p.vz = 0
+                p.tendang = 0
+            }
+        }
+
+        tugas bolaBebas(dt) {
+            waktuLepas += dt
+            bola.x += bola.vx * dt
+            bola.z += bola.vz * dt
+            bola.vy -= 15 * dt
+            bola.y += bola.vy * dt
+            jika bola.y <= 0.32 {
+                bola.y = 0.32
+                bola.vy = bola.vy < -1 ? -bola.vy * 0.4 : 0
+            }
+            tetap redaman = 1 - dt * (bola.y > 0.32 ? 0.12 : 0.65)
+            bola.vx *= redaman
+            bola.vz *= redaman
+            jika abs(bola.z) >= 29 {
+                bola.z = Math.sign(bola.z) * 28.99
+                bola.vz *= -0.68
+            }
+            jika abs(bola.x) >= 46 {
+                jika abs(bola.z) <= 4.68 dan bola.y <= 3.18 {
+                    gol(bola.x > 0 ? 0 : 1)
+                    kembalikan
+                }
+                bola.x = Math.sign(bola.x) * 45.99
+                bola.vx *= -0.68
+            }
+            buat penangkap = -1
+            buat terdekatBola = 99
+            tetap lemparan = pengirim >= 0 dan pemain[pengirim].kiper
+            tetap deras = penerima == -1 dan Math.hypot(bola.vx, bola.vz) > 24
+            untuk q dari pemain {
+                jika q.id == pengirim dan waktuLepas < 0.32 { lanjut }
+                jika lemparan dan waktuLepas < 0.16 { lanjut }
+                jika q.jeda > 0 dan q.id != penerima { lanjut }
+                jika bola.y > (q.kiper ? 2.7 : 1.35) { lanjut }
+                tetap jauh = jarak(q, bola)
+                buat jangkauan = q.id == penerima ? 1.85 : 1.09
+                jika q.kiper { jangkauan = 1.62 }
+                selain jika deras { jangkauan = 0.68 }
+                jika jauh < jangkauan dan jauh < terdekatBola {
+                    penangkap = q.id
+                    terdekatBola = jauh
+                }
+            }
+            jika penangkap < 0 { kembalikan }
+            tetap q = pemain[penangkap]
+            jika deras dan bukan q.kiper {
+                // Tembakan keras memantul saat membentur badan pemain lapangan.
+                tetap nx = (bola.x - q.x) / maksimum(0.01, terdekatBola)
+                tetap nz = (bola.z - q.z) / maksimum(0.01, terdekatBola)
+                tetap normal = minimum(0, bola.vx * nx + bola.vz * nz)
+                bola.vx = (bola.vx - 2 * normal * nx) * 0.48
+                bola.vz = (bola.vz - 2 * normal * nz) * 0.48
+                bola.vy = 3
+                q.jeda = 0.25
+            } selain {
+                kuasai(q)
+            }
+        }
+
+        sepakMula(0)
+        s.langkah = (dt, aksi) => {
+            jika s.selesai atau dt <= 0 { kembalikan }
+            jika perayaan > 0 {
+                perayaan -= dt
+                jika perayaan <= 0 { sepakMula(mulaiLagi) }
+                kembalikan
+            }
+            s.sisa = maksimum(0, s.sisa - dt)
+            jika s.sisa < 0.000001 {
+                s.sisa = 0
+                s.selesai = benar
+                kembalikan
+            }
+            tekel = maksimum(0, tekel - dt)
+            penguasaan += dt
+            jika aksi.ganti {
+                s.aktif = terdekat(0, s.aktif)
+                tekel = 0
+            }
+            tetap buru = [terdekat(0, s.aktif), terdekat(1, -1)]
+            untuk p dari pemain {
+                p.tendang = maksimum(0, p.tendang - dt)
+                p.jeda = maksimum(0, p.jeda - dt)
+                jika p.id == s.aktif {
+                    kendali(p, aksi, dt)
+                } selain jika p.kiper {
+                    jagaGawang(p, dt)
+                } selain {
+                    p.stamina = minimum(1, p.stamina + dt * 0.1)
+                    strategi(p, buru[p.tim], dt)
+                }
+            }
+            benturan()
+            jika s.pemilik == -1 {
+                bolaBebas(dt)
+            } selain {
+                ikuti(pemain[s.pemilik])
+                rebut()
+            }
+        }
+        kembalikan s
+    }
+}

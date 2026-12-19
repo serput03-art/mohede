@@ -1,0 +1,137 @@
+// Lapisan antarmuka yang ikut ditanam di dalam HTML dan APK.
+buat isi = r"""
+<style>
+:root{--jeruk:#ff702c;--limau:#d1ff43;--laut:#18e7d0;--malam:#06152a;--tepi:max(4vw,env(safe-area-inset-left));--font:Judul,'Arial Black',Arial,sans-serif;--angka:Angka,Arial,sans-serif}
+*{box-sizing:border-box;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+body{font:600 clamp(12px,1.8vh,20px) Arial,sans-serif;letter-spacing:.01em}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+button:active{transform:scale(.97)}
+svg{width:1.5em;height:1.5em;fill:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:2;display:block}
+#beranda,#lapis,#hud{position:fixed;inset:0}
+#beranda{background:linear-gradient(90deg,#041226fa 0%,#04162af2 18%,#03132ad9 32%,#03152aa8 43%,#05193300 65%),linear-gradient(0deg,#0313257d,transparent 20%,transparent 80%,#00132845)}
+#beranda:before{content:'';position:absolute;inset:0;pointer-events:none;opacity:.25;background:repeating-linear-gradient(115deg,transparent 0 11vw,#64cfff2b 11.05vw,transparent 11.16vw)}
+#sambutan{position:absolute;left:max(6vw,env(safe-area-inset-left));top:50%;transform:translateY(-50%);width:min(44vw,90vh)}
+.atas,.lawan,.utama,.opsi,.baris,.tim,.keterangan,.kotak,.papan,#kontrol,#nama{display:flex;align-items:center}
+.atas{gap:.8em;color:#f5faff;letter-spacing:.22em;font-weight:800;font-size:min(1.15vw,2.2vh)}
+.atas i,.keterangan i{display:block;background:var(--limau);width:1.3em;height:.82em;transform:skew(-25deg);box-shadow:.4em 0 var(--malam),.69em 0 var(--limau);margin-right:.7em}
+h1,h2,h3,p{margin:0}
+h1{width:max-content;letter-spacing:-.054em;font:1000 min(6.8vw,13vh)/1.1 var(--font);letter-spacing:-.06em;transform:skew(-10deg) scaleX(.83);transform-origin:left;margin:.1em 0 .31em -.035em}
+h1 em{color:var(--limau);font-style:normal;margin-left:.13em}
+.lawan{gap:1.25em;width:100%;justify-content:space-between;padding:3vh 0;border-block:1px solid #a9ccea4a;margin-bottom:3.6vh}
+.lawan b{color:#a6b4ca;font-style:italic;font-size:min(1.2vw,2.8vh)}
+.tim{gap:.62em;font:900 min(1.43vw,2.7vh)/1 var(--font);white-space:nowrap}
+.tim svg,.papan svg{stroke:none;width:2.5em;height:2.75em}
+.opsi,.baris{justify-content:space-between;gap:1em}
+.opsi button{width:50%;background:#152a45d9;border:1px solid #b4d8ff33;display:grid;grid-template-columns:1fr auto;text-align:left;align-items:center;gap:.32em .26em;padding:1.65vh 1.2vw;border-radius:.58em;font-size:min(1.27vw,2.5vh)}
+.opsi button:hover,.kotak:hover{background:#22415f}
+.opsi small{font:700 .67em/1.1 Arial;color:#b6ccdf;letter-spacing:.13em;grid-column:1/3}
+.opsi svg{color:var(--laut);width:1em;height:1em}
+.utama{width:100%;background:var(--limau);color:#051629;justify-content:space-between;font:900 min(1.52vw,3vh) var(--font);text-transform:uppercase;padding:0 1.6vw;height:9.5vh;margin-top:2.5vh;border-radius:.44em;overflow:hidden;position:relative}
+.utama:after{content:'';position:absolute;background:repeating-linear-gradient(-65deg,#06233416 0 18px,transparent 18px 24px);right:-4%;width:25%;height:100%;clip-path:polygon(25% 0,100% 0,100% 100%,0 100%)}
+.utama svg{stroke-width:2.6}
+.utama:hover{background:#dfff77}
+.keterangan{position:absolute;left:max(6vw,env(safe-area-inset-left));bottom:5vh;gap:.85em;color:#c3d3e5;font:700 min(1.04vw,2vh) Arial;letter-spacing:.08em}
+.keterangan i{width:.62em;height:.62em;border-radius:50%;transform:none;box-shadow:0 0 1em #bdff43;margin:0}
+#kontrol{position:fixed;top:max(3.6vh,env(safe-area-inset-top));right:max(3vw,env(safe-area-inset-right));gap:.65em}
+.kotak{justify-content:center;background:#04182ad9;border:1px solid #d8ebff42;backdrop-filter:blur(8px);border-radius:50%;width:clamp(34px,6.1vh,60px);height:clamp(34px,6.1vh,60px)}
+#hud{pointer-events:none;--gelap:#04132af2}
+.papan{position:absolute;top:max(3.6vh,env(safe-area-inset-top));left:var(--tepi);background:var(--gelap);font:900 clamp(11px,2vh,22px) var(--font);border-radius:.56em;overflow:hidden;box-shadow:0 .3em 1.7em #09242440}
+.papan svg{width:1.6em;height:1.8em;margin:0 .72em}
+.papan span{font:900 1.6em/1 var(--angka);margin:0 .7em;padding:.42em .69em;min-width:4em;text-align:center;background:var(--limau);color:var(--malam)}
+.papan time{letter-spacing:.035em;font:800 1.19em var(--angka);padding:.18em .85em;border-left:1px solid #fff4;color:#edf8ff}
+#nama{position:absolute;left:var(--tepi);bottom:5vh;background:var(--gelap);padding:.68em 1.15em .8em .78em;border-radius:.55em;font:900 clamp(13px,2vh,21px) var(--font);gap:.74em;text-transform:uppercase}
+#nomor{color:var(--laut);font:900 2em/1 var(--angka)}
+#nama div{min-width:7em}
+meter{display:none}
+#tenaga{margin-top:.48em;height:.34em;background:#476274;overflow:hidden;border-radius:5px}
+#daya{width:100%;height:100%;background:var(--limau);transform-origin:left}
+#peta{position:absolute;bottom:3.2vh;left:50%;transform:translateX(-50%);width:min(18vw,27vh);height:auto;opacity:.84}
+#tombol{position:absolute;bottom:5vh;right:var(--tepi);padding:.78em 1.05em;border-radius:.6em;background:#06152ac7;font-size:min(.99vw,1.85vh);line-height:2.1;color:#edfaff}
+kbd{font:bold .92em Arial;display:inline-block;background:#e6f0ff24;padding:.29em .6em;border:1px solid #fff5;border-radius:.3em;margin-right:.3em}
+#tombol kbd:not(:first-child){margin-left:1em}
+#gol{position:absolute;top:25%;left:50%;transform:translateX(-50%) skew(-8deg);font:900 5vh var(--font);color:var(--malam);background:var(--limau);padding:.22em .72em;text-align:center;white-space:nowrap;animation:masuk .28s ease-out}
+@keyframes masuk{from{opacity:0;top:20%}}
+#gol small{display:block;font:700 .53em Arial;margin-top:.25em}
+#sentuh{display:none;pointer-events:auto}
+#alas,#tuas,.aksi{display:grid;place-items:center;border-radius:50%;border:2px solid #fffc;position:absolute}
+#alas{width:32vh;height:32vh;left:var(--tepi);bottom:6vh;background:#02102059;border:2px solid #fff9}
+#tuas{width:13vh;height:13vh;background:#fffc;box-shadow:0 .3vh 1.5vh #04152a4d;pointer-events:none}
+.aksi{width:16.7vh;height:16.7vh;font-size:2.9vh;letter-spacing:.02em;font-weight:900;text-transform:uppercase;background:#031429a8}
+.aksi:active,.aksi.pencet{background:var(--laut);color:#00162c}
+#oper{bottom:4vh;right:calc(var(--tepi) + 23vh)}
+#tembak{bottom:21.5vh;right:calc(var(--tepi) + 10vh);color:var(--malam);background:var(--limau);border-color:#f2ffbf;width:20vh;height:20vh}
+#sprint{bottom:3vh;right:var(--tepi);width:19.5vh;height:19.5vh}
+#ganti{bottom:23vh;right:calc(var(--tepi) + 33vh);width:14vh;height:14vh;font-size:2.45vh}
+#lapis{display:grid;place-items:center;background:#020e20b8;backdrop-filter:blur(5px)}
+#dialog{width:min(90vw,67vh,570px);padding:4vh 4.6vh;background:#081a34;border:1px solid #bddbff38;border-radius:2.4vh;box-shadow:0 2vh 10vh #0003}
+h2{font:900 italic min(4.1vh,6vw)/1.12 var(--font);text-transform:uppercase;margin-bottom:2.2vh}
+#detail{font:600 2.2vh/1.45 Arial;color:#cddbed}
+#detail .baris{border-block-start:1px solid #ffffff25;padding:1.15vh 0}
+#detail b{color:var(--laut)}
+#detail p{padding:1.15vh 0}
+#detail .hasil{font:900 3vh var(--font);color:white;margin-bottom:1.5vh}
+#dialog .utama{height:7.7vh;justify-content:center;font-size:2.22vh}
+#opsiJeda{margin-top:2.4vh;font-size:2.1vh}
+#opsiJeda button{padding:.35em;color:#d6e6fb}
+@media(pointer:coarse),(max-width:760px){
+#sentuh{display:block}#tombol{display:none}#nama{bottom:auto;top:calc(max(3.6vh,env(safe-area-inset-top)) + 10.6vh);font-size:clamp(9px,2vh,15px);padding:.4em .7em}
+#nomor{font-size:1.35em}#nama div{min-width:5em}#tenaga{margin-top:.23em}
+}
+@media(max-aspect-ratio:1/1){
+#beranda{background:linear-gradient(0deg,#031226 10%,#031226ef 40%,#03122600 80%)}
+#sambutan{top:auto;bottom:9vh;transform:none;width:88vw}
+h1{font-size:13vw}.atas{font-size:2.8vw}.tim{font-size:3.1vw}.lawan{padding:1.8vh 0;margin-bottom:2.3vh}.lawan b{font-size:3vw}
+.opsi button{font-size:3.5vw;padding:1.4vh 3vw}.utama{font-size:4vw;padding:0 4vw;height:7vh}.keterangan{font-size:2.8vw;bottom:4vh}
+#hud:not([hidden]):after{content:"Putar layar untuk bermain";position:absolute;inset:0;display:grid;place-items:center;background:#081a34ea;font:900 4vw var(--font);pointer-events:auto}
+#dialog{width:92vw;padding:6vw}#detail,#opsiJeda{font-size:3.6vw}
+}
+</style>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true">
+<defs>
+<symbol id="nias" viewBox="0 0 50 56">
+<path fill="#18e7d0" d="M25 1 48 9v18Q46 44 25 55 4 44 2 27V9Z"/><path fill="#082849" d="M25 6 43 12v14Q42 39 25 49 8 39 7 26V12Z"/>
+<path fill="#18e7d0" d="M12 32V15l6-2 13 14V14l7 2v19l-6 5-13-15v13Z"/><path fill="#d1ff43" d="m21 13 4-4 4 4-4 4Z"/>
+</symbol>
+<symbol id="bali" viewBox="0 0 50 56">
+<path fill="#ff682b" d="m3 6 9 1 13-5 13 5 9-1-1 25Q42 45 25 54 8 45 4 31Z"/><path fill="#41152b" d="m8 12 7-1 10-4 10 4 7 1-1 18Q37 42 25 48 13 42 9 30Z"/>
+<path fill="#ff6627" d="m13 16 12 8 12-8-6 12 7-2-13 16-13-16 7 2Z"/><path fill="white" d="m21 17 4-5 4 5-4 4Z"/>
+</symbol>
+<symbol id="panah" viewBox="0 0 24 24"><path d="m6 5 7 7-7 7m8-14 7 7-7 7"/></symbol>
+</defs></svg>
+<section id="beranda">
+<div id="sambutan">
+<div class="atas"><i></i>PERTANDINGAN 7 LAWAN 7</div>
+<h1>MOHEDE<em>FC</em></h1>
+<div class="lawan">
+<div class="tim"><svg><use href="#nias"/></svg>NIAS FC</div><b>VS</b>
+<div class="tim">BALI RAYA<svg><use href="#bali"/></svg></div></div>
+<div class="opsi">
+<button id="level"><small>TINGKAT LAWAN</small><span id="tingkat">Normal</span><svg><use href="#panah"/></svg></button>
+<button id="waktu"><small>DURASI LAGA</small><span id="durasi">3 menit</span><svg><use href="#panah"/></svg></button>
+</div>
+<button id="main" class="utama">Main sekarang <svg><use href="#panah"/></svg></button>
+</div>
+<div class="keterangan"><i></i>OFFLINE &nbsp; / &nbsp; STADION TANÖ NIHA</div>
+</section>
+<section id="hud" hidden>
+<div class="papan"><svg><use href="#nias"/></svg>NIA<span id="skor">0 – 0</span>BAL<svg><use href="#bali"/></svg><time id="jam">03:00</time></div>
+<div id="nama"><strong id="nomor">10</strong><div><span id="pemain">Rian</span><div id="tenaga"><div id="daya"></div></div></div></div>
+<canvas id="peta" width="276" height="174" aria-label="Peta lapangan"></canvas>
+<div id="gol" hidden></div>
+<div id="tombol"><kbd>WASD</kbd> Gerak <kbd>Shift</kbd> Sprint <kbd>L</kbd> Ganti<br><kbd>J</kbd> Oper / Rebut <kbd>K</kbd> Tembak / Tekel</div>
+<div id="sentuh"><div id="alas" role="group" aria-label="Arah gerak"><div id="tuas"></div></div>
+<button class="aksi" id="oper">Oper</button><button class="aksi" id="tembak">Tembak</button><button class="aksi" id="sprint">Sprint</button><button class="aksi" id="ganti">Ganti</button></div>
+</section>
+<div id="kontrol">
+<button class="kotak" id="suara" aria-label="Suara" title="Suara (M)"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3Z"/><path id="gelombang" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>
+<button class="kotak" id="bantuan" aria-label="Cara bermain" title="Cara bermain"><svg viewBox="0 0 24 24"><path d="M7 7a5 5 0 0 1 10 0c0 4-5 4-5 8m0 5v.1"/></svg></button>
+<button class="kotak" id="kamera" aria-label="Ganti kamera" title="Ganti kamera (C)" hidden><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="15" rx="3"/><circle cx="12" cy="13" r="4"/><path d="m8 6 2-3h4l2 3"/></svg></button>
+<button class="kotak" id="jeda" aria-label="Jeda" title="Jeda (Esc)" hidden><svg viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14"/></svg></button>
+</div>
+<section id="lapis" hidden><div id="dialog" role="dialog" aria-labelledby="judulDialog">
+<h2 id="judulDialog"></h2><div id="detail"></div><button class="utama" id="terus"></button>
+<div class="baris" id="opsiJeda"><button id="ulang">Mulai ulang</button><button id="keluar">Ke menu</button></div>
+</div></section>
+"""

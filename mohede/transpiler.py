@@ -2147,7 +2147,7 @@ NATIVE_MODULE_CALLS = {
 }
 
 MODULE_NAMES = {
-    "Server", "Http", "Layanan", "Web", "UI", "Tampilan", "Berkas", "Lumbung", "Inti", "Dunia3D",
+    "Server", "Http", "Layanan", "Web", "UI", "Tampilan", "Berkas", "Lumbung", "Inti", "Dunia3D", "Pentas3D",
     "File", "DB", "Database", "BasisData", "Game", "Kanvas",
     "Permainan", "KlienHTTP", "Ambil", "Fetch", "Waktu", "Time",
     "Kripto", "Crypto", "Regex", "Pola", "JSON", "Akal", "AI",
@@ -4895,6 +4895,12 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
         raise UnsupportedFeature("target ++/--", node)
 
     def _gen_call(self, node):
+        if (isinstance(node.callee, ast.Dot) and isinstance(node.callee.obj, ast.Var)
+                and node.callee.obj.name in ("Akal", "AI")
+                and self.is_module_name(node.callee.obj.name)
+                and not self.lookup(node.callee.obj.name)):
+            raise UnsupportedFeature(
+                f"{node.callee.obj.name}.{node.callee.name} memerlukan interpreter aplikasi", node)
         args = ", ".join(self.gen_expr(a) for a in node.args)
         vec = f"std::vector<Nilai>{{{args}}}"
         callee = node.callee

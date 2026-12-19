@@ -12,13 +12,14 @@
 > **berbicara / bertutur / bersuara** — mencerminkan filosofi bahasa pemrograman
 > yang mengalir sealami bertutur dalam Bahasa Indonesia.
 
-**Mohede 3.0.0** adalah
+**Mohede 3.2.0** adalah
 bahasa pemrograman **dual-profil** buatan Indonesia dengan sintaks **100% Bahasa Indonesia**:
 - **`profil aplikasi`** (bawaan, kompatibel mundur 100%): fullstack web (`tampilan`, `klien { ... }` → ES2022 JS), OOP `kelas`/`warisi`, Gaya Kertas ramah anak (`maka ... selesai`), `cocokkan`, kontrak `syarat`/`jamin`, `izin`, `reaktif`/`kekal`, 10+ modul bawaan zero-`pip` (`Layanan`, `Tampilan`, `Lumbung`, `KlienHTTP`, `Waktu`, `Kripto`, `Regex`, `JSON`, `BasisData`, `Berkas`, `Permainan`, `Akal`, `Jendela`, `Dunia3D`), serta **transpiler Native C++23 `-O3 -march=native -flto` + `paralelPeta` multi-core bebas GIL** menghasilkan **`.exe` native mandiri** tanpa Python.
 - **`profil inti` (`--profil inti` — Baru di v3.0.0!)**: **kompilator sistem & fondasi sistem operasi bare-metal freestanding** tanpa libc, tanpa STL heap, tanpa GC, tanpa exception/RTTI, tanpa red-zone, dan tanpa SSE otomatis — dilengkapi tipe lebar tetap (`u8`..`u64`, `i8`..`i64`, `usize`, `isize`, `f32`, `f64`, `tak_kembali`, `Hasil<T, E>`, `Opsi<T>`/`T?`), `struktur` + bitfield, `gabungan`, `enum`, pointer `*T`/`*tetap T`/`*volatil T`, slice `&[T]`, `bahaya`, `tunda` (LIFO), `rakitan`, FFI `eksternal "C"`/`ekspor`, atribut `@tataletak(c)`/`@padat`/`@sejajar(N)`/`@masuk`/`@panik`/`@bagian`/`@milik`, analisis statis ketat **`E001`–`E012`** (`mohede/inti_checker.py`), Typed IR (`mohede/ir.py`, `--dump-ir`, `--laporan-stack`), dan keluaran objek `.o` murni (`nm -u = 0`), `.a`, `.bin` (via skrip linker `.ld`), serta benchmark sistem lintas bahasa (`python mohede.py bench --sistem`).
 
 - Ekstensi file resmi: **`.mhd`** *(kompatibel mundur dengan `.ns`)*
-- Versi: **3.0.0**
+- Versi: **3.2.0**
+- [Panduan Akal untuk melatih model dan membangun agen](docs/akal.md)
 - Spesifikasi Sistem & OS (`profil inti`): [`docs/spesifikasi_mohede_v3_inti.md`](docs/spesifikasi_mohede_v3_inti.md)
 - CLI utama: `jalan.kode` (`bin/mohede.exe` C++23 mandiri tanpa Python) / `python mohede.py` / `.\mohede.bat` / `.\mohede.cmd`
 - Panduan Agent AI & Roadmap: [`AGENTS.md`](AGENTS.md) & [`ROADMAP_KALAHKAN_PYTHON.md`](ROADMAP_KALAHKAN_PYTHON.md)
@@ -26,7 +27,41 @@ bahasa pemrograman **dual-profil** buatan Indonesia dengan sintaks **100% Bahasa
 
 ---
 
-## Memulai dengan Mohede 3.0.0
+## Memulai dengan Mohede 3.2.0
+
+### Melatih AI sendiri dengan Akal
+
+Gunakan profil aplikasi dan Python 3.10+ dari folder paket lengkap. Tidak ada paket pip yang perlu dipasang.
+
+```powershell
+python mohede.py run examples/28_akal.mhd
+python mohede.py run examples/29_transformer.mhd
+python mohede.py run examples/30_saraf.mhd
+python mohede.py run examples/31_kebijakan.mhd
+python mohede.py init asisten --template ai
+python mohede.py uji asisten
+cd asisten
+python ../mohede.py run ukur.mhd
+python ../mohede.py run latih.mhd
+python ../mohede.py run obrolan.mhd
+```
+
+Coba ketik `jalankan kode`, `/ulang`, lalu `/keluar`. Ubah contoh dan panduan di `topik.mhd` untuk mengajarkan topik lain. Jalankan lagi `latih.mhd` agar berkas model ikut berubah.
+
+Untuk percobaan pembelajaran penguatan tanpa Python, jalankan `.\bin\mohede.exe --tanpa-python examples/31_kebijakan.mhd`. Kelas `AgenQ` di [belajar_q.mhd](examples/belajar_q.mhd) memakai operasi dasar Mohede dan dapat diimpor ke program lain.
+
+```mohede
+buat data = [["unduh paket", "pasang"], ["jalankan berkas", "mulai"]]
+buat model = Akal.latih(data, {benih: 7})
+buat hasil = Akal.prediksi(model, "unduh")
+jika hasil.dikenal { tulis hasil.label, hasil.peluang }
+```
+
+`Akal` (alias `AI`) melatih jaringan saraf dan Transformer karakter kecil di CPU. Aplikasi bisa mengevaluasi, menyimpan dan melanjutkan pelatihan model, mencari dokumen dengan BM25, serta menggunakan agen dengan alat terdaftar. Contoh bawaan bekerja tanpa koneksi. Kemampuan ini mendukung pengembangan aplikasi AI dan eksperimen riset. Mohede belum mendemonstrasikan kecerdasan umum (AGI).
+
+Di Windows, jalankan `.\pasang.ps1 -DenganAkal -TambahPath` dari ZIP lengkap untuk menyertakan runtime di samping CLI. Sediakan `python` 3.10+ pada PATH. Buka terminal baru lalu gunakan `mohede init asisten --template ai`. Pemasang standar tanpa opsi tersebut hanya memasang CLI mandiri. Pelatihan dan agen baru masih memerlukan interpreter, termasuk saat dipanggil dari CLI C++.
+
+Lihat [panduan Akal](docs/akal.md) untuk opsi pelatihan, hasil evaluasi, izin dan penyedia LLM. [Laporan pengujian 3.2.0](HASIL_UJI_3.2.0.md) menjelaskan cakupan verifikasi.
 
 ### Instalasi per pengguna
 
@@ -268,7 +303,7 @@ jalan.kode build utama.mhd -o app.exe   # kompilasi aplikasi .exe mandiri bebas 
 jalan.kode build examples\24_kernel_inti.mhd --profil inti --format objek -o kernel.o
 jalan.kode check examples\24_kernel_inti.mhd --profil inti --dump-ir
 jalan.kode bersih                       # bersihkan cache .mohede_build/ (native C++)
-jalan.kode versi                        # -> Mohede 3.0.0 (Native Standalone C++23)
+jalan.kode versi                        # -> Mohede 3.2.0 (Native Standalone C++23)
 ```
 
 > **Auto-Fallback Cerdas & `--tanpa-python`:** Gaya Kertas, `komponen`, `modul`, `Lumbung`, `cocokkan`, OOP `kelas`/`warisi`/`induk`, multi-file `impor`, `syarat`/`jamin`, `Berkas`, `Waktu`, `JSON`, dan `Kripto.sha256` berjalan **100% di `bin\mohede.exe` tanpa Python**. Jika berkas memakai modul web/DB/game/GUI (`Layanan`, `Tampilan`, `BasisData`, `Permainan`, `Jendela`, `Akal`), `jalan.kode` mendeteksinya **sebelum eksekusi** (0 side-effect ganda) dan meneruskannya ke `mohede.py` — atau gunakan flag `--tanpa-python` untuk menolak fallback secara tegas.
@@ -1133,6 +1168,8 @@ CLI         : mohede.py (run / repl / check / --dump-ast / version)
 | `mohede/stdlib_data.py` | v2 `Berkas`/`File` (I/O, JSON, env) & `DB` (SQLite) |
 | `mohede/stdlib_game.py` | v2 `Game`/`Kanvas`: engine tkinter + mode headless, input, tabrakan |
 | `mohede/stdlib_ai.py` | v2.0 `Akal`/`AI`: LLM OpenAI-compatible/Gemini/Ollama + fallback offline & validasi skema |
+| `mohede/akal_*.py` | v3.2.0 pelatihan, inferensi, evaluasi, penyimpanan model, pencarian BM25 dan agen |
+| `mohede/templat/ai/` | Proyek dari `init --template ai` dengan data, pengujian, penyimpanan model dan obrolan lokal |
 | `mohede/lsp.py` | v2.0.1–3.0.0 Language Server JSON-RPC stdio (`mohede lsp`): diagnostik parser asli + analisis `profil inti` (`E001`–`E012`), completion titik & `@atribut`, definisi lintas file, hover kontrak & intrinsik sistem, rename, code actions |
 | `mohede/ir.py` | v3.0.0 Typed Systems IR, mesin tata letak ABI C/x86-64 (`@tataletak(c)`, `@padat`, `@sejajar`, bitfield), evaluator konstan, `--dump-ir` & `--laporan-stack` |
 | `mohede/inti_checker.py` | v3.0.0 Analisis statis sistem ketat `profil inti` (`E001`–`E012`: gerbang `bahaya`, *definite init*, `@milik`/`pindah`, anti kebocoran stack, kelengkapan `cocokkan`, `pastikan_kompilasi`) |
@@ -1164,10 +1201,10 @@ bahasa_baru/
 │   ├── 06_paralel_dan_kelas.mhd
 │   ├── helper_diskon.mhd
 │   └── paket/demo/        (paket lokal untuk `gunakan demo`)
-├── vscode-mohede/   (ekstensi VS Code Mohede 3.0.0: klien LSP server
+├── vscode-mohede/   (ekstensi VS Code Mohede 3.2.0: klien LSP server
 │                         `mohede lsp` dengan diagnostik E001-E012,
 │                         IntelliSense/hover sistem & `@atribut`, grammar,
-│                         snippets, ikon .mhd, mohede-3.0.0.vsix)
+│                         snippets, ikon .mhd, mohede-3.2.0.vsix)
 ├── docs/
 │   └── spesifikasi_mohede_v3_inti.md
 └── tests/

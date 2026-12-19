@@ -1,0 +1,109 @@
+buat isi = """
+<style>
+:root{--emas:#ffd079;--kertas:#fff7e3;--biru:#0c202c;--air:#84eacb}
+*{box-sizing:border-box}body{font:500 clamp(14px,1.24vw,20px)/1.36 'Segoe UI',Arial,sans-serif;color:var(--kertas);user-select:none}
+[hidden]{display:none!important}#panggung{cursor:grab}#panggung:active{cursor:grabbing}
+#hud{position:fixed;inset:0;pointer-events:none;background:linear-gradient(#05102388,transparent 22%,transparent 75%,#030e1da6);text-shadow:0 2px 5px #020b16}
+header,footer{position:absolute;left:3.1vw;right:3.1vw;display:flex;align-items:flex-start;justify-content:space-between}
+header{top:4.6vh}footer{bottom:4.7vh;align-items:end}
+small,.judul{font-size:.74em;letter-spacing:.2em;font-weight:800;text-transform:uppercase}
+.judul{color:var(--emas);display:flex;align-items:center;gap:.65em}
+h1,h2,p{margin:0}h1{font-size:1.48em;font-weight:670;letter-spacing:-.03em;margin-top:.12em}
+#tujuan{font-size:.96em;opacity:.95;display:flex;gap:.62em;align-items:center;margin-top:.23em}
+#tujuan:before{content:'';width:.45em;height:.45em;background:var(--emas);transform:rotate(45deg);box-shadow:0 0 .5em #ffc67877}
+#ombak{display:flex;gap:.84em;background:#081b2bd6;align-items:center;padding:.73em 1em;border-top:2px solid var(--air);border-radius:3px}
+#ombak svg{color:var(--air);width:2.25em}#fase{color:var(--air);font-weight:750}
+#jalur,#hint{font-size:.86em}#hint{opacity:.92}#lokasi{font-weight:650;font-size:1.26em;letter-spacing:-.02em}
+#wilayah{margin-top:.18em;color:#ffdf9c}#arah{position:absolute;left:50%;top:6%;transform:translateX(-50%);display:flex;align-items:center;gap:.56em;color:var(--emas);font-weight:700}
+#panah{display:block;width:1.2em;filter:drop-shadow(0 1px 4px #071321)}
+#interaksi{position:absolute;bottom:15%;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:.68em;width:70vw}
+#dialog,#aksi{background:#081a29e8;padding:.58em 1em;border-radius:4px;text-align:center;font-size:.98em}
+#aksi{cursor:pointer;pointer-events:auto;font-weight:650;color:var(--emas)}#aksi b,kbd{border:1px solid #f5f0dd8a;border-bottom-width:2px;border-radius:4px;font:700 .84em 'Segoe UI';padding:.1em .44em;margin-right:.3em}
+#aksi b{background:var(--emas);color:#172536;text-shadow:none;border:none;padding:.2em .56em}
+#jeda{pointer-events:auto;color:#fff7e3;background:#0a1d2fbf;font-size:.82em;border:1px solid #fff7e36b;width:auto;padding:.29em .6em;margin-left:.82em}
+#jeda:hover{background:#29556a}
+#laju{font-size:1.9em;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+#debug{position:fixed;left:3vw;top:28%;background:#071829db;padding:.5rem;font:13px monospace;white-space:pre}
+#menu{position:fixed;inset:0;display:grid;place-items:center;background:#03111bba}
+article{width:min(87vw,32em);padding:1.85em 2em;background:#0e2532;border-top:.2em solid var(--emas);box-shadow:0 1.6em 4em #0005;max-height:95vh;overflow:auto}
+h2{font-size:2.2em;letter-spacing:-.045em;margin:.18em 0 .27em}
+article p{color:#c1d1d6;font-size:.9em;margin-bottom:1.1em;line-height:1.75}
+label{display:flex;align-items:center;justify-content:space-between;min-height:2.65em;border-top:1px solid #ffffff21}
+input,select{width:44%;accent-color:var(--emas)}select,button{background:#1f3a48;color:inherit;font:inherit;border:0;border-radius:.15em;padding:.42em;cursor:pointer}
+button{padding:.75em;width:100%;font-weight:650}button:hover,select:hover{background:#315667}#lanjutkan{background:var(--emas);color:var(--biru);margin:.8em 0}#lanjutkan:hover{background:#ffe3a8}
+nav{display:flex;gap:.7em;font-size:.88em;margin-top:.58em}article small{font-size:.68em;color:#c7d3dc}
+@media(max-width:820px){body{font-size:12px}#hint{max-width:43vw;text-align:right}#arah{top:19%}}
+/* Instrumen kurir */
+:root{--emas:#ffce6d}
+#hud{background:linear-gradient(180deg,#030c1b8a,transparent 25%, transparent 73%,#030c1b83)}
+header,footer{left:2.6vw;right:2.6vw}
+header{top:3.8vh}footer{bottom:3.8vh}
+header section:first-child{padding:.28em .9em .68em .91em;border-left:.2em solid var(--emas);background:linear-gradient(90deg,#081620cc, #08162088 62%,transparent)}
+.judul{color:#ffc764;letter-spacing:.21em;font-size:.65em}
+h1{font-size:1.38em;font-weight:750}#tujuan{font-size:.86em}
+#ombak{padding:.45em .86em;background:#081722ce;box-shadow:0 6px 28px #04132933;border:0;border-right:3px solid var(--air);border-radius:0}
+#ombak svg{width:1.8em}#fase{font-size:.96em}#jalur{font-size:.8em}
+#arah{top:4.5vh;background:linear-gradient(90deg,transparent,#071729a1 24%,#071729a1 76%,transparent);padding:.32em 1.8em}
+#nav{display:flex;align-items:flex-end;gap:1em}
+#peta{width:clamp(116px,20vh,220px);height:auto;border:2px solid #f7eed7ba;border-radius:50%;box-shadow:0 .4em 1.45em #0006;display:block;background:#142333df}
+#lokasi{font-size:1.15em;font-weight:760;font-style:italic}
+#wilayah{font-size:.61em;color:#ffd890}
+#hint{font-size:.77em;color:#f4f6f6;white-space:pre}
+#jeda{padding:.33em .65em;background:#0b202c8c}
+#laju{font-size:2.35em;letter-spacing:-.04em;font-weight:750;font-style:italic}
+#dialog,#aksi{border-radius:3px}
+#aksi{padding:.62em 1.1em;border-bottom:2px solid var(--emas);font-size:1em}
+#aksi:hover{background:#143746}
+#interaksi{bottom:12%;width:min(56vw,42em)}
+#tuas,#tombolAksi button{background:#0b1d2c9c;border:2px solid #fff8;touch-action:none;pointer-events:auto;display:grid;place-items:center;border-radius:50%;color:white}
+#tuas{position:absolute;bottom:7vh;left:5vw;width:clamp(94px,21vh,148px);aspect-ratio:1}
+#ibuJari{display:block;background:#fff8;width:44%;aspect-ratio:1;border-radius:50%}
+#tombolAksi{position:absolute;right:4vw;bottom:7vh;display:flex;align-items:end;gap:.8em}
+#tombolAksi button{font-size:1em;width:clamp(54px,11vh,76px);aspect-ratio:1;padding:.3em}
+#tombolAksi button:active{background:#c98c34c9}
+#sentuh{width:1.5em;height:1.5em}
+.sentuh #nav,.sentuh #hint{display:none}
+.sentuh footer{justify-content:flex-end;bottom:24vh}
+.sentuh #interaksi{width:40vw;bottom:7vh}
+.sentuh #aksi{font-size:1.15em}
+.sentuh #laju{font-size:1.65em}
+article{padding:1.25em 1.6em}
+article p{font-size:.87em;margin-bottom:.8em}
+#alat{font-size:.74em;display:block;margin-top:.26em;text-align:right;color:#ffe1a0}
+#layarKecil{display:none}
+@media(max-width:900px){#hint,#wilayah{display:none}#nav{gap:.48em}#lokasi{font-size:.96em}#peta{width:106px}#arah{top:4vh}header{top:3vh}}
+@media(max-width:660px){#arah,#ombak svg,.judul svg{display:none}header section:first-child{max-width:55vw}#nav{align-items:start;flex-direction:column}#ombak{max-width:37vw}#interaksi{bottom:22%;font-size:.95em}.sentuh #interaksi{bottom:31%;width:68vw}.sentuh footer{bottom:28vh}#tombolAksi{gap:.2em}}
+</style>
+<div id="hud">
+<header>
+<section>
+<div class="judul"><svg width="27" height="18" viewBox="0 0 32 20" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M1 11Q5 7 10 11T20 11T31 11M1 17Q5 13 10 17T20 17T31 17M9 7a7 7 0 0 1 14 0"/></svg>Kota Pasang</div>
+<h1 id="judul">Paket Terakhir</h1><div id="tujuan"></div>
+</section>
+<section id="ombak">
+<svg viewBox="0 0 40 36" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 17Q7 13 13 17T25 17T37 17M3 24Q7 20 13 24T25 24T37 24M3 31Q7 27 13 31T25 31T37 31"/><path id="simbol" d="M20 0v11m-5-5 5 5 5-5"/></svg>
+<div><div id="fase"></div><div id="jalur"></div></div>
+</section>
+</header>
+<div id="arah"><svg id="panah" viewBox="0 0 22 22"><path fill="currentColor" d="M11 1 21 21 11 16 1 21Z"/></svg><span id="meter"></span></div>
+<div id="interaksi"><div hidden id="dialog"></div><div hidden id="aksi"><b id="tombolE">E</b> <span id="sasaran"></span></div></div>
+<footer><section id="nav"><canvas id="peta" width="400" height="400" aria-label="Peta rute dan posisi mobil"></canvas><div><div id="lokasi"></div><small id="wilayah">Teluk Ranu  /  Pesisir</small></div></section><section><div id="laju"></div><span id="hint"></span><button id="jeda">Ⅱ　Esc</button><span id="alat"></span></section></footer>
+<div id="panel" hidden><div id="tuas"><span id="ibuJari"></span></div><div id="tombolAksi"><button id="lari">Lari</button><button id="lompat">Lompat</button><button id="pulih">Pulih</button></div></div>
+<pre id="debug" hidden></pre>
+</div>
+<div id="menu" hidden>
+<article>
+<div class="judul">Kota Pasang &nbsp; / &nbsp; Jeda</div><h2>Paket Terakhir</h2>
+<p>Ambil paket di warung. Antarkan ke pintu kuning Gudang Sembilan dengan mobil atau jalan kaki. Jika portal tutup, belok ke Jalan Pasar.</p>
+<p><strong>WASD</strong> bergerak　 <strong>Shift</strong> lari　 <strong>E</strong> interaksi<br><strong>Spasi</strong> lompat atau rem tangan　 <strong>R</strong> tahan saat berhenti<br><strong>C</strong> kamera bebas　 <strong>Seret / gulir</strong> putar / zoom<br><strong>F</strong> interaksi　 <strong>H</strong> klakson　 <strong>P</strong> jeda<br>Stik kiri bergerak · kanan melihat · Y interaksi · RT/LT gas/rem</p>
+<small id="perangkat">Keyboard dan mouse</small>
+<label>Kontrol layar <input id="sentuh" type="checkbox"></label>
+<label>Volume utama <input id="volume" type="range" value="55" min="0" max="100"></label>
+<label>Sensitivitas kamera <input id="sens" type="range" value="100" min="25" max="225"></label>
+<label>Resolusi gambar <select id="res"><option value="720">Ringan · 720p</option><option value="1080">Tinggi · 1080p</option></select></label>
+<button id="lanjutkan">Lanjutkan</button>
+<small>Mulai ulang misi dan posisi</small>
+<nav><button id="surut">Saat surut</button><button id="pasang">Saat pasang</button></nav>
+</article>
+</div>
+"""

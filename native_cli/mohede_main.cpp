@@ -1,5 +1,5 @@
 // =====================================================================
-// mohede_main.cpp — CLI Mandiri C++23 Mohede v3.0.0 (`bin/mohede.exe`)
+// mohede_main.cpp — CLI Mandiri C++23 Mohede v3.2.0 (`bin/mohede.exe`)
 // Dipanggil langsung atau lewat perintah terminal `jalan.kode`.
 // Nol ketergantungan Python untuk seluruh fitur inti & Gaya Kertas;
 // auto-fallback statis pra-eksekusi ke `mohede.py` khusus fitur
@@ -52,7 +52,7 @@ namespace {
 using namespace mohede;
 namespace fs = std::filesystem;
 
-constexpr const char* MOHEDE_VERSION = "3.0.0";
+constexpr const char* MOHEDE_VERSION = "3.2.0";
 
 bool has_profil_inti(const std::vector<std::string>& args) {
     for (size_t i = 1; i < args.size(); ++i) {
@@ -239,6 +239,7 @@ void print_help() {
         << "  jalan.kode check <file.mhd> --profil inti [--dump-ir] [--laporan-stack]\n"
         << "                                  Analisis statis sistem E001-E012 & Typed IR\n"
         << "  jalan.kode build <file.mhd> [-o out.exe]\n"
+        << "  jalan.kode build <file.mhd> --format gim3d|apk [-o hasil] [--aset nama=jalur]\n"
         << "                                  Kompilasi aplikasi .mhd menjadi .exe mandiri\n"
         << "  jalan.kode build <file.mhd> --profil inti [--format objek|pustaka|biner|eksekusi|cpp]\n"
         << "                                  Kompilator bare-metal freestanding OS (0 libc/SSE/red-zone)\n"
@@ -255,7 +256,8 @@ void print_help() {
         << "Opsi global:\n"
         << "  --tanpa-python                  Nonaktifkan auto-fallback ke mohede.py (100% mandiri)\n\n"
         << "Perintah proyek lengkap (diteruskan otomatis ke mohede.py bila tersedia):\n"
-        << "  dev, uji, init, paket, tambah, lepas, rekam, putar, lsp\n";
+        << "  dev, uji, init, paket, tambah, lepas, rekam, putar, lsp\n"
+        << "  jalan.kode init asisten --template ai    Proyek Akal (Python 3.10+)\n";
 }
 
 int run_file(const fs::path& filePath, const fs::path& exeDir,
@@ -707,6 +709,13 @@ int main(int argc, char** argv) {
         return buat_inti(u8path_mohede(args[1]), u8path_mohede(args[3]));
     }
     if (cmd == "build") {
+        for (size_t i = 1; i < args.size(); ++i) {
+            if (args[i] == "--format=gim3d" || args[i] == "--format=apk" ||
+                (args[i] == "--format" && i + 1 < args.size() &&
+                 (args[i + 1] == "gim3d" || args[i + 1] == "apk"))) {
+                return exec_python_fallback(exeDir, args, noPython, "pengemasan gim 3D offline");
+            }
+        }
         if (has_profil_inti(args)) {
             return exec_python_fallback(exeDir, args, noPython, "kompilator freestanding profil inti");
         }

@@ -1,0 +1,154 @@
+buat kode = klien {
+    tetap g=window.kota
+    tetap d=window.pentas
+    tetap suara=window.audioKota
+    tetap m=g.mobil
+    tetap p=g.kurir
+    tetap layar=pilih("#panggung")
+    tetap dev=asetGim.pengembangan!=kosong
+    buat statistik=salah
+    buat sisaUI=0
+    buat jarakKamera=4.3
+    buat fps=0
+    buat hitung=0
+    buat awal=performance.now()
+    tugas ukuran() {
+        tetap h=Number(pilih("#res").value)
+        d.perender.setPixelRatio(1)
+        d.perender.setSize(round(h*innerWidth/innerHeight),h,salah)
+        d.kamera.aspect=innerWidth/innerHeight
+        d.kamera.updateProjectionMatrix()
+    }
+    tugas jeda(n) {
+        g.jeda=n
+        pilih("#menu").hidden=bukan n
+        pilih("#hud").hidden=n
+        jika bukan n { document.activeElement.blur() ; jika g.t==0 { jarakKamera=4.12 } }
+        suara.main()
+        sisaUI=0
+    }
+    tetap pengukur=Reflect.construct(window.ResizeObserver,[ukuran])
+    pengukur.observe(layar)
+    dengar(window,"resize",ukuran)
+    dengar("#res","change",ukuran)
+    tugas debug(kode) {
+        jika kode=="Digit1" { g.aturAir(0) }
+        jika kode=="Digit2" { g.aturAir(1) }
+        jika kode=="Digit3" { g.aturAir(2) }
+        jika kode=="Digit4" { g.beku=bukan g.beku }
+        jika kode=="Backquote" { statistik=bukan statistik }
+    }
+    tetap ambilInput=window.bacaKendali(g,layar,suara,dev,jeda,debug)
+    tugas langkah(dt) {
+        tetap k=ambilInput(dt)
+        jika k { g.langkah(dt,k) }
+    }
+    tugas kamera(dt) {
+        tetap a=g.arah
+        tetap b=g.campur*g.campur*(3-2*g.campur)
+        tetap x=p.x+(m.x-p.x)*b
+        tetap z=p.z+(m.z-p.z)*b
+        tetap y=g.tanah(x,z)+1.47+(1-b)*p.h*0.54+0.53*b
+        tetap pitch=g.elevasi+0.143*b
+        tetap jauh=4.12+(3.16+abs(m.v)*0.055)*b+g.zoom
+        tetap dx= -Math.sin(a)*Math.cos(pitch)
+        tetap dz=Math.cos(a)*Math.cos(pitch)
+        tetap dy=Math.sin(pitch)
+        buat aman=jauh
+        buat u=0.3
+        saat u<jauh+0.12 {
+            tetap cx=x+dx*u
+            tetap cz=z+dz*u
+            tetap cy=y+dy*u
+            jika bukan g.kosongDi(cx,cz,0.24,cy) atau cy<g.tanah(cx,cz)+0.22 atau (abs(cz+8)<11.8 dan abs(cx)<7 dan cy>4.43) {
+                aman=max(0.22,u-0.22)
+                berhenti
+            }
+            u+=0.16
+        }
+        jarakKamera=min(aman,jarakKamera+dt*6.4)
+        // Geser pandangan bahu hanya bila ruas kamera lapang.
+        tetap samping=(1-b)*0.41*g.batas((jarakKamera-2)/2,0,1)
+        tetap ux=Math.cos(a)*samping
+        tetap uz=Math.sin(a)*samping
+        tetap cx=x+dx*jarakKamera
+        tetap cz=z+dz*jarakKamera
+        tetap cy=y+dy*jarakKamera
+        jika g.kosongDi(cx+ux,cz+uz,0.28,cy) {
+            d.pandang(cx+ux,cy,cz+uz,x+ux,y,z+uz)
+        } selain { d.pandang(cx,cy,cz,x,y,z) }
+        tetap fov=59+b*(3+abs(m.v)*0.22)
+        jika abs(d.kamera.fov-fov)>0.03 {
+            d.kamera.fov+=(fov-d.kamera.fov)*min(1,dt*7)
+            d.kamera.updateProjectionMatrix()
+        }
+    }
+    tugas isi(id,v) {
+        tetap el=pilih("#"+id)
+        jika el.textContent!=v { el.textContent=v }
+    }
+    tugas hud() {
+        tetap a=g.aktif()
+        tetap nyetir=g.mode=="Driving"
+        tetap selesai=g.misi=="Selesai"
+        tetap antar=g.misi=="DalamPengantaran"
+        tetap sasaran=g.target()
+        tetap air=g.f
+        tetap jalur=g.diRamp(a.x,a.z)
+        tetap pasar=a.x>30 atau (a.z<36 dan a.z> -36 dan a.x>7)
+        tetap lokasi=jalur ? "Kolom Jembatan" : (pasar ? "Jalan Pasar" : (a.z< -35 ? "Gudang Sembilan" : "Pasar Sore"))
+        tetap sisa=ceil(air.detik-g.waktu)
+        isi("judul",selesai ? "Paket diterima" : "Paket Terakhir")
+        isi("tujuan",selesai ? g.rute+"  ·  "+floor(g.durasi/60)+" mnt "+floor(g.durasi%60)+" dtk" : (antar ? "Serahkan di pintu kuning Gudang 9" : "Ambil paket di Warung Penjaga Ombak"))
+        isi("lokasi",lokasi)
+        isi("fase",(g.indeks==1 atau g.tutup ? "⚠  " : "")+air.nama+(g.indeks==1 atau g.indeks==3 ? "  ·  "+sisa+" dtk" : ""))
+        isi("jalur",g.tutup dan jalur ? "Keluar di ujung ramp" : air.info)
+        pilih("#ombak").style.setProperty("--air",air.warna)
+        pilih("#simbol").setAttribute("d",g.indeks==0 atau g.indeks==3 ? "M20 0v11m-5-5 5 5 5-5" : "M20 12V1m-5 5 5-5 5 5")
+        pilih("#dialog").hidden=g.sisa<=0 dan g.tahan<=0
+        isi("dialog",g.tahan>0 ? "Pemulihan  ·  "+floor(g.tahan/1.5*100)+"%" : g.pesan)
+        pilih("#aksi").hidden=sasaran==""
+        isi("sasaran",sasaran)
+        isi("laju",nyetir ? (m.v< -0.1 ? "R  " : "")+round(abs(m.v)*3.6)+" km/j" : "")
+        tetap pad=g.alat=="stik"
+        isi("tombolE",pad ? "Y" : (g.alat=="sentuh" ? "●" : "E"))
+        isi("lompat",nyetir ? "Rem" : "Lompat")
+        pilih("#pulih").hidden=bukan nyetir
+        pilih("#lari").hidden=nyetir
+        isi("hint",pad ? (nyetir ? "RT / LT   Gas & rem   ·   A   Rem tangan" : "Stik kiri   Jalan   ·   LB   Lari   ·   A   Lompat") : (nyetir ? "W S   Gas & rem    ·    A D   Setir    ·    H   Klakson" : "WASD   Jalan    ·    Shift   Lari    ·    Seret mouse / C   Kamera"))
+        isi("alat",g.terkunci ? "Mouse bebas   ·   C untuk lepas" : (pad ? "Stik terhubung" : ""))
+        window.radarKota()
+        buat tujuan=antar ? g.pintu : g.warung
+        jika antar dan bukan jalur dan a.z> -36 dan (g.tutup atau pasar atau g.indeks==1) {
+            jika a.z>35 dan a.x<8 { tujuan={x:1,z:27} }
+            selain jika a.x<55 dan a.z>18 { tujuan={x:66,z:27} }
+            selain jika a.z> -37 { tujuan={x:68,z: -43} }
+        }
+        jika antar dan a.x>21 dan a.z<= -36 { tujuan={x:0,z: -43} }
+        tetap meter=round(g.jarak(a,tujuan))
+        pilih("#arah").hidden=selesai atau meter<3
+        isi("meter",teks(meter)+" m")
+        pilih("#panah").style.transform="rotate("+g.beda(Math.atan2(tujuan.x-a.x,a.z-tujuan.z),g.arah)+"rad)"
+        pilih("#debug").hidden=bukan statistik
+        jika statistik {
+            isi("debug",g.mode+"  "+g.misi+"  "+g.jejak+"\n"+a.x.toFixed(1)+", "+a.z.toFixed(1)+"  "+air.nama+"  "+(g.tutup ? "Tutup" : "Buka")+"  "+(g.beku ? "Beku" : "")+"\n"+fps+" fps")
+        }
+    }
+    tugas gambar(alfa,dt) {
+        hitung+=1
+        tetap sekarang=performance.now()
+        jika sekarang-awal>=1000 {
+            fps=round(hitung*1000/(sekarang-awal))
+            awal=sekarang
+            hitung=0
+        }
+        jika g.jeda { kembalikan }
+        window.seni.gerak()
+        window.pelaku()
+        kamera(dt)
+        sisaUI-=dt
+        jika sisaUI<=0 { hud() ; suara.main() ; sisaUI=0.075 }
+    }
+    ukuran()
+    d.mulai(langkah,gambar)
+}

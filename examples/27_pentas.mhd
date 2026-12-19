@@ -1,0 +1,21 @@
+// python mohede.py build examples/27_pentas.mhd --format gim3d
+buat judul = "Pantulan"
+buat identitas = "id.mohede.pantulan"
+buat antarmuka = "<p style='position:fixed;top:1em;left:2em;font:18px system-ui'>Sentuh layar atau tekan spasi untuk melompat</p>"
+buat permainan = klien {
+    buat dunia = Pentas3D.buka({langit: "#122947"})
+    dunia.pandang(8, 5, 10, 0, 1.5, 0)
+    buat lantai = dunia.kotak(10, 0.5, 8, "#15b8ad")
+    dunia.posisi(lantai, 0, -0.25, 0)
+    dunia.badan(lantai, {massa: 0, pantul: 1})
+    buat bola = dunia.bola(0.7, "#ffb83d")
+    dunia.posisi(bola, 0, 4, 0)
+    buat badan = dunia.badan(bola, {massa: 1, pantul: 0.8})
+    tugas lompat() {
+        jika bola.position.y < 0.75 { badan.kecepatan.y = 8 }
+    }
+    dengar("#panggung", "pointerdown", lompat)
+    dunia.mulai(tugas(dt) {
+        jika dunia.tombol("Space") { lompat() }
+    })
+}

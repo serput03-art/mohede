@@ -1,0 +1,16 @@
+Name,X_cm,Y_cm,Z_cm,Arah_derajat,Keterangan
+Kurir,-5900,-1000,12,9.74,Pasar Sore
+Van,-4900,0,0,0,Hidung ke utara
+Loket,-5100,-1000,12,90,Radius 230 cm
+Pintu,6400,0,0,180,Radius 260 cm
+SimpangSelatan,-2700,0,0,90,Belok kanan untuk Jalan Pasar
+SimpangTenggara,-2700,6800,0,0,Ke utara
+SimpangTimurLaut,4300,6800,0,-90,Ke barat
+SimpangUtara,4300,0,0,0,Ke dermaga
+PortalS,-2000,0,0,0,Tahan masuk dari selatan
+DasarS,-500,0,-125,0,Akhir turunan 1 banding 12
+DasarU,2100,0,-125,0,Awal tanjakan 1 banding 12
+PortalU,3600,0,0,180,Tahan masuk dari utara
+Parkir,5700,-750,0,0,Ceruk sisi barat
+KameraMulut,-2700,0,360,0,Lihat utara ke portal
+KameraKolom,0,0,240,0,Lihat utara ke dermaga

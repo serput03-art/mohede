@@ -10,7 +10,7 @@ if (-not (Test-Path $BinDir)) {
     New-Item -ItemType Directory -Path $BinDir | Out-Null
 }
 
-Write-Host "Membangun Mohede v3.0.0 Native Standalone CLI -> $Out ..."
+Write-Host "Membangun Mohede v3.2.0 Native Standalone CLI -> $Out ..."
 # Jangan menautkan langsung ke binary yang mungkin masih dipakai oleh run atau build.
 $Temp = Join-Path $BinDir ("mohede-" + [Guid]::NewGuid().ToString("N") + ".exe")
 & g++ -O3 -std=c++23 -static -pthread -Wall -Wextra "-Wl,--stack,16777216" "-I$PSScriptRoot" -o $Temp $Src -lpsapi -lshell32 -luser32 -lgdi32 -lopengl32 -lwinhttp -lws2_32

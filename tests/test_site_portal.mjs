@@ -347,3 +347,14 @@ test('Review Focus: all 6 HTML pages exist with shared chrome, valid internal li
   }
 });
 
+test('firebase.json sets text/plain for .mhd examples and no-cache for clean-URL HTML routes', () => {
+  const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase.json'), 'utf8'));
+  const headers = cfg.hosting?.headers ?? [];
+  const mhdRule = headers.find((h) => h.source === 'examples/*.mhd' && h.headers?.some((kv) => kv.key === 'Content-Type' && /text\/plain/i.test(kv.value)));
+  assert.ok(mhdRule, 'firebase.json must serve examples/*.mhd as text/plain; charset=utf-8');
+  const rootNoCache = headers.find((h) => h.source === '/' && h.headers?.some((kv) => kv.key === 'Cache-Control' && kv.value === 'no-cache'));
+  assert.ok(rootNoCache, 'firebase.json must set Cache-Control: no-cache on clean-URL root "/"');
+  const pagesNoCache = headers.find((h) => h.source === '/@(install|learn|playground|community)' && h.headers?.some((kv) => kv.key === 'Cache-Control' && kv.value === 'no-cache'));
+  assert.ok(pagesNoCache, 'firebase.json must set Cache-Control: no-cache on clean-URL pages');
+});
+

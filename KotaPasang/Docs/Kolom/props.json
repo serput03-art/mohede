@@ -1,0 +1,17 @@
+{
+  "schema": "game-room.prop-manifest.v1",
+  "roomId": "kolom-jembatan",
+  "generation": {
+    "provider": "meshy",
+    "apiModel": "meshy-5",
+    "pricingSource": "https://docs.meshy.ai/en/api/pricing",
+    "pricingVerifiedAt": "",
+    "creditsPerTexturedTask": null,
+    "hardCreditCeiling": 0,
+    "maxChargedAttemptsPerAsset": 2,
+    "enabled": false
+  },
+  "assets": [],
+  "scope": "Audit geometri yang sudah ada dalam gim lokal. Tidak ada pesanan model atau ekspor ruang baru.",
+  "existingSource": "../../Sumber/pelabuhan.mhd"
+}

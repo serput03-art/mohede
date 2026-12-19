@@ -1,8 +1,8 @@
 {
   "name": "mohede",
   "displayName": "Mohede",
-  "description": "Dukungan resmi bahasa pemrograman Mohede (.mhd) v3.0.0 di VS Code — dual-profil (aplikasi fullstack + profil inti bare-metal OS freestanding). Terinspirasi Bahasa Nias (mohede = bertutur). Profil inti: tipe lebar tetap u8..u64/i8..i64/usize/f32/f64/Hasil/Opsi, struktur/gabungan/enum/bitfield, @tataletak(c)/@padat/@sejajar/@masuk/@panik/@bagian/@milik, blok bahaya/tunda/rakitan, FFI eksternal \"C\"/ekspor, analisis statis E001-E012 & Typed IR. Profil aplikasi: Gaya Kertas, Native C++23 -O3 -flto, Lumbung, OOP kelas, cocokkan, asinkron/tunggu, kontrak syarat/jamin, izin, reaktif/kekal, AI Akal, GUI Jendela, LSP server nyata, SQLite & Game 2D.",
-  "version": "3.0.0",
+  "description": "Dukungan resmi bahasa pemrograman Mohede (.mhd) v3.2.0 di VS Code — dual-profil (aplikasi fullstack + profil inti bare-metal OS freestanding). Terinspirasi Bahasa Nias (mohede = bertutur). Profil inti: tipe lebar tetap u8..u64/i8..i64/usize/f32/f64/Hasil/Opsi, struktur/gabungan/enum/bitfield, @tataletak(c)/@padat/@sejajar/@masuk/@panik/@bagian/@milik, blok bahaya/tunda/rakitan, FFI eksternal \"C\"/ekspor, analisis statis E001-E012 & Typed IR. Profil aplikasi: Gaya Kertas, Native C++23 -O3 -flto, Lumbung, OOP kelas, cocokkan, asinkron/tunggu, kontrak syarat/jamin, izin, reaktif/kekal, AI Akal, GUI Jendela, LSP server nyata, SQLite & Game 2D.",
+  "version": "3.2.0",
   "publisher": "mohede",
   "license": "MIT",
   "icon": "images/mohede-icon.png",

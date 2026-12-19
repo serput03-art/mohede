@@ -1,0 +1,43 @@
+// Agen mencari rute ke dua tujuan berbeda pada petak 4 x 4.
+impor "belajar_q.mhd" sebagai Belajar
+
+tugas pindahPetak(posisi, aksi) {
+    buat baru = posisi
+    jika aksi == 0 dan posisi >= 4 { baru = posisi - 4 }
+    jika aksi == 1 dan posisi % 4 < 3 { baru = posisi + 1 }
+    jika aksi == 2 dan posisi < 12 { baru = posisi + 4 }
+    jika aksi == 3 dan posisi % 4 > 0 { baru = posisi - 1 }
+    jika baru == 5 atau baru == 9 atau baru == 10 { kembalikan posisi }
+    kembalikan baru
+}
+
+tugas temukanRute(tujuan) {
+    buat agen = Belajar.AgenQ(16, 4, 0.4, 0.95, 17)
+    untuk setiap sesi dari rentang(100) {
+        buat posisi = 0
+        untuk setiap langkah dari rentang(40) {
+            buat aksi = agen.pilih(posisi, 0.25)
+            buat berikut = pindahPetak(posisi, aksi)
+            buat sampai = berikut == tujuan
+            buat imbalan = sampai ? 10.0 : -1.0
+            agen.pelajari(posisi, aksi, imbalan, berikut, sampai)
+            posisi = berikut
+            jika sampai { berhenti }
+        }
+    }
+    // Uji tanpa eksplorasi atau pembaruan tabel.
+    buat jalur = [0]
+    buat kini = 0
+    untuk setiap i dari rentang(16) {
+        kini = pindahPetak(kini, agen.terbaik(kini))
+        jalur.push(kini)
+        jika kini == tujuan { kembalikan jalur }
+    }
+    kembalikan []
+}
+
+buat ruteA = temukanRute(15)
+buat ruteB = temukanRute(12)
+tulis "Tujuan 15", ruteA
+tulis "Tujuan 12", ruteB
+assert(panjang(ruteA) == 7 dan panjang(ruteB) == 4, "Rute terpendek belum ditemukan")

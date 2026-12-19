@@ -1,0 +1,273 @@
+// Semua perangkat menulis ke satu sampel per langkah simulasi.
+buat kode = klien {
+    window.bacaKendali=tugas(g,layar,suara,dev,menu,debug) {
+        buat tahan={}
+        buat ketuk={}
+        buat loncat=salah
+        buat otomatis=salah
+        buat aktifMouse= -1
+        buat xLalu=0
+        buat yLalu=0
+        buat padLalu= -1
+        buat sebelumnya=[]
+        buat kunciMouse=salah
+        buat alat="keyboard"
+        tetap arah=["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"]
+        tetap kodeLama={"87":"KeyW","65":"KeyA","83":"KeyS","68":"KeyD","32":"Space","16":"ShiftLeft","69":"KeyE","70":"KeyF","82":"KeyR","80":"KeyP","27":"Escape","37":"ArrowLeft","38":"ArrowUp","39":"ArrowRight","40":"ArrowDown","67":"KeyC","72":"KeyH"}
+        tetap jari={id:-1,x:0,y:0}
+        tetap tuas=pilih("#tuas")
+        tetap sentuh=pilih("#sentuh")
+        tetap panel=pilih("#panel")
+        tetap info=pilih("#perangkat")
+        layar.tabIndex=0
+        tugas fokus() { layar.focus({preventScroll:benar}) }
+        tugas bukaAudio() {
+            // Kegagalan audio tidak boleh memutus pemrosesan tombol.
+            coba { suara.buka() } tangkap galat { info.textContent="Audio tidak tersedia" }
+        }
+        tugas perangkat(nama) {
+            alat=nama
+            g.alat=nama
+        }
+        tugas setTuas(x,y) {
+            jari.x=x
+            jari.y=y
+            pilih("#ibuJari").style.transform="translate("+x*32+"px,"+y*32+"px)"
+        }
+        tugas bersihkan() {
+            tahan={}
+            ketuk={}
+            loncat=salah
+            aktifMouse= -1
+            jari.id= -1
+            setTuas(0,0)
+        }
+        tugas jeda(n,auto=salah) {
+            bersihkan()
+            otomatis=n dan auto
+            jika n dan document.pointerLockElement==layar { document.exitPointerLock() }
+            menu(n)
+            jika bukan n { fokus() }
+        }
+        tugas hilang() { jika bukan g.jeda { jeda(benar,benar) } }
+        tugas kembaliMain() {
+            jika otomatis dan bukan document.hidden { jeda(salah) }
+        }
+        tugas tombolDari(e) {
+            jika e.code dan e.code!="Unidentified" dan e.code!="Process" { kembalikan e.code }
+            jika e.key==" " atau e.key=="Spacebar" { kembalikan "Space" }
+            jika e.key=="Shift" { kembalikan "ShiftLeft" }
+            jika e.key dan e.key.length==1 { kembalikan "Key"+e.key.toUpperCase() }
+            jika kodeLama[e.keyCode] { kembalikan kodeLama[e.keyCode] }
+            kembalikan e.key
+        }
+        tugas aksi() {
+            jika g.jeda { kembalikan }
+            jika g.mode=="OnFoot" dan g.target()=="" dan g.kunci<=0 {
+                g.pesan=g.misi=="BelumDiambil" ? "Dekati loket di bawah neon." : "Dekati mobil atau pintu kuning."
+                g.sisa=1.45
+            }
+            g.aksi()
+        }
+        tugas orbit(dx,dy) {
+            tetap s=Number(pilih("#sens").value)*0.000042
+            g.arah+=dx*s
+            g.elevasi=g.batas(g.elevasi+dy*s,-0.13,0.55)
+            g.putar=1.65
+        }
+        tugas lepasKunci() {
+            g.pesan="Kamera bebas tidak tersedia. Tahan dan seret mouse."
+            g.sisa=2.2
+        }
+        tugas gantiKamera() {
+            jika document.pointerLockElement==layar { document.exitPointerLock() ; kembalikan }
+            jika bukan layar.requestPointerLock { lepasKunci() ; kembalikan }
+            coba {
+                tetap hasil=layar.requestPointerLock()
+                jika hasil dan hasil["catch"] { hasil["catch"](lepasKunci) }
+            } tangkap galat { lepasKunci() }
+        }
+        dengar(document,"pointerlockchange",tugas(){
+            kunciMouse=document.pointerLockElement==layar
+            aktifMouse= -1
+            g.terkunci=kunciMouse
+        })
+        dengar(document,"pointerlockerror",lepasKunci)
+        dengar(window,"blur",hilang)
+        dengar(document,"visibilitychange",tugas(){ jika document.hidden { hilang() } })
+        dengar(window,"keydown",tugas(e) {
+            jika e.altKey atau e.metaKey atau e.ctrlKey { kembalikan }
+            tetap kode=tombolDari(e)
+            jika bukan kode { kembalikan }
+            jika kode=="Escape" atau e.key=="Escape" atau kode=="KeyP" {
+                e.preventDefault()
+                jika bukan e.repeat { jeda(bukan g.jeda) }
+                kembalikan
+            }
+            jika otomatis dan (arah.includes(kode) atau kode=="KeyE" atau kode=="Space") { kembaliMain() }
+            jika g.jeda { kembalikan }
+            jika kode=="Space" atau kode.startsWith("Arrow") { e.preventDefault() }
+            jika tahan[kode] atau e.repeat { kembalikan }
+            perangkat("keyboard")
+            tahan[kode]=benar
+            // Tangkap pasangan turun/naik yang tiba sebelum satu frame sempat dihitung.
+            jika arah.includes(kode) atau kode=="Space" { ketuk[kode]=benar }
+            jika kode=="KeyE" atau kode=="KeyF" { aksi() }
+            jika kode=="Space" dan g.mode=="OnFoot" { loncat=benar }
+            jika kode=="KeyC" { gantiKamera() }
+            jika kode=="KeyH" dan g.mode=="Driving" { g.bunyi.push("klakson") }
+            jika dev { debug(kode) }
+            bukaAudio()
+        },benar)
+        dengar(window,"keyup",tugas(e) {
+            tetap kode=tombolDari(e)
+            tahan[kode]=salah
+            jika ketuk[kode]==benar { ketuk[kode]=6 }
+        },benar)
+        dengar(layar,"wheel",tugas(e){
+            jika g.jeda { kembalikan }
+            e.preventDefault()
+            g.zoom=g.batas(g.zoom+0.4*Math.sign(e.deltaY),-1.2,2.4)
+        },{passive:salah})
+        dengar(layar,"contextmenu",tugas(e){e.preventDefault()})
+        dengar(layar,"pointerdown",tugas(e) {
+            jika g.jeda atau aktifMouse>=0 { kembalikan }
+            fokus()
+            jika e.pointerType=="touch" { perangkat("sentuh") } selain { perangkat("keyboard") }
+            aktifMouse=e.pointerId
+            xLalu=e.clientX
+            yLalu=e.clientY
+            jika bukan kunciMouse { layar.setPointerCapture(e.pointerId) }
+            bukaAudio()
+        })
+        tugas lepas(e) { jika aktifMouse==e.pointerId { aktifMouse= -1 } }
+        untuk nama dari ["lostpointercapture","pointerup","pointercancel"] { dengar(layar,nama,lepas) }
+        dengar(document,"mousemove",tugas(e) {
+            jika kunciMouse dan bukan g.jeda { orbit(e.movementX,e.movementY) }
+        })
+        dengar(layar,"pointermove",tugas(e) {
+            jika kunciMouse atau g.jeda atau aktifMouse!=e.pointerId { kembalikan }
+            orbit(e.clientX-xLalu,e.clientY-yLalu)
+            xLalu=e.clientX
+            yLalu=e.clientY
+        })
+        tugas tuasGerak(e) {
+            jika jari.id!=e.pointerId { kembalikan }
+            tetap b=tuas.getBoundingClientRect()
+            tetap dx=(e.clientX-b.left-b.width/2)/(b.width*0.34)
+            tetap dy=(e.clientY-b.top-b.height/2)/(b.height*0.34)
+            tetap r=max(1,Math.hypot(dx,dy))
+            setTuas(dx/r,dy/r)
+        }
+        dengar(tuas,"pointerdown",tugas(e) {
+            perangkat("sentuh")
+            jari.id=e.pointerId
+            tuas.setPointerCapture(e.pointerId)
+            tuasGerak(e)
+            bukaAudio()
+        })
+        dengar(tuas,"pointermove",tuasGerak)
+        dengar(tuas,"lostpointercapture",tugas(e){ jika e.pointerId==jari.id { jari.id= -1 ; setTuas(0,0) } })
+        untuk nama dari ["lari","lompat","pulih"] {
+            tetap b=pilih("#"+nama)
+            dengar(b,"pointerdown",tugas(e){
+                b.setPointerCapture(e.pointerId)
+                perangkat("sentuh")
+                tahan[nama]=benar
+                jika nama=="lompat" dan g.mode=="OnFoot" { loncat=benar }
+                bukaAudio()
+            })
+            dengar(b,"lostpointercapture",tugas(){tahan[nama]=salah})
+        }
+        dengar("#aksi","click",tugas(){ aksi() ; fokus() ; bukaAudio() })
+        dengar("#jeda","click",tugas(){ jeda(benar) })
+        dengar("#lanjutkan","click",tugas(){ jeda(salah) ; bukaAudio() })
+        dengar("#surut","click",tugas(){ g.mulaiUlang(0) ; jeda(salah) ; bukaAudio() })
+        dengar("#pasang","click",tugas(){ g.mulaiUlang(2) ; jeda(salah) ; bukaAudio() })
+        sentuh.checked=window.matchMedia("(pointer: coarse)").matches
+        tugas sakelar() {
+            panel.hidden=bukan sentuh.checked
+            document.body.classList.toggle("sentuh",sentuh.checked)
+        }
+        dengar(sentuh,"change",sakelar)
+        sakelar()
+        tugas analog(n) {
+            jika bukan Number.isFinite(n) atau abs(n)<0.16 { kembalikan 0 }
+            kembalikan Math.sign(n)*min(1,(abs(n)-0.16)/0.84)
+        }
+        tugas bacaPad() {
+            jika bukan navigator.getGamepads { kembalikan kosong }
+            coba {
+                untuk pad dari navigator.getGamepads() {
+                    jika pad dan pad.connected { kembalikan pad }
+                }
+            } tangkap galat { info.textContent="Gunakan keyboard atau tombol layar" }
+            kembalikan kosong
+        }
+        tugas sampel(dt) {
+            buat x=jari.x
+            buat y= -jari.y
+            buat gas=0
+            buat lari=salah
+            buat pulih=salah
+            buat rem=salah
+            tetap pad=bacaPad()
+            jika pad {
+                jika padLalu!=pad.index {
+                    info.textContent=pad.mapping=="standard" ? "Stik terhubung" : "Stik terhubung · tata letak umum"
+                    sebelumnya=[]
+                    padLalu=pad.index
+                }
+                tetap b=pad.buttons
+                tetap s=pad.axes
+                tugas nilai(i) { kembalikan b[i] ? (b[i].pressed ? max(b[i].value,0.51) : b[i].value) : 0 }
+                tugas tekan(i) { kembalikan nilai(i)>0.48 }
+                tugas baru(i) { kembalikan tekan(i) dan bukan sebelumnya[i] }
+                tetap dx=analog(s[0])+Number(tekan(15))-Number(tekan(14))
+                tetap dy= -analog(s[1])+Number(tekan(12))-Number(tekan(13))
+                tetap rx=analog(s[2])
+                tetap ry=analog(s[3])
+                jika dx atau dy atau rx atau ry atau b.some(tugas(u){kembalikan u.pressed}) { perangkat("stik") }
+                jika baru(9) atau (g.jeda dan baru(0)) { jeda(bukan g.jeda) }
+                selain jika bukan g.jeda {
+                    jika baru(3) { aksi() }
+                    jika baru(0) { loncat=benar }
+                    jika baru(10) dan g.mode=="Driving" { g.bunyi.push("klakson") }
+                    jika rx atau ry { orbit(rx*dt*610,ry*dt*395) }
+                    x+=dx
+                    y+=dy
+                    lari=tekan(4) atau tekan(10)
+                    pulih=tekan(1)
+                    rem=tekan(0) atau tekan(2)
+                    gas=nilai(7)-nilai(6)
+                }
+                sebelumnya=b.map(tugas(u){kembalikan u.pressed atau u.value>0.48})
+            } selain jika padLalu>=0 {
+                padLalu= -1
+                info.textContent="Stik terputus · keyboard tersedia"
+                jika alat=="stik" { perangkat("keyboard") ; hilang() }
+            }
+            jika g.jeda { kembalikan kosong }
+            tugas aktif(k) { kembalikan !!tahan[k] atau ketuk[k]>0 }
+            tetap mengemudi=g.mode=="Driving"
+            tetap putar=Number(aktif("ArrowRight"))-Number(aktif("ArrowLeft"))
+            jika mengemudi { x+=putar } selain jika putar {
+                g.arah+=putar*dt*2.05
+                g.putar=1.2
+            }
+            x+=Number(aktif("KeyD"))-Number(aktif("KeyA"))
+            y+=Number(aktif("KeyW") atau aktif("ArrowUp"))-Number(aktif("KeyS") atau aktif("ArrowDown"))
+            jika mengemudi dan abs(gas)>0.05 { y=gas }
+            tetap lompat=loncat
+            loncat=salah
+            tetap spasi=mengemudi ? (aktif("Space") atau tahan.lompat atau rem) : lompat
+            untuk k dari Object.keys(ketuk) {
+                jika ketuk[k]==benar atau ketuk[k]<=1 { ketuk[k]=0 } selain { ketuk[k]-=1 }
+            }
+            kembalikan {sumbuX:g.batas(x,-1,1),sumbuY:g.batas(y,-1,1),ShiftLeft:tahan.ShiftLeft atau tahan.ShiftRight atau tahan.lari atau lari,Space:spasi,KeyR:tahan.KeyR atau tahan.pulih atau pulih}
+        }
+        perangkat("keyboard")
+        fokus()
+        kembalikan sampel
+    }
+}

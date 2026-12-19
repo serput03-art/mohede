@@ -23,7 +23,7 @@ def sumber():
                  "peralatan/pulihkan_lumbung.py", "peralatan/vulkan/build.ps1",
                  "peralatan/vulkan/penampil.cpp", "peralatan/vulkan/robot.comp", "HASIL_UJI_2.5.0.md",
                  "HASIL_UJI_2.6.0.md", f"HASIL_UJI_{VERSI}.md", "HASIL_UJI_2.4.0.md",
-                 "docs/spesifikasi_mohede_v3_inti.md", "examples/linker_inti.ld",
+                 "docs/spesifikasi_mohede_v3_inti.md", "docs/akal.md", "examples/linker_inti.ld",
                  "nusa.py", "nusa.bat",
                  f"vscode-mohede/{NAMA}.vsix", "releases/nusascript-4.2.0-mohede-update.vsix",
                  ".github/workflows/portabel.yml", ".gitattributes", ".gitignore",
@@ -31,6 +31,9 @@ def sumber():
                  "vscode-mohede/.vscodeignore"):
         yield ROOT / name
     for pattern in ("mohede/*.py", "mohede/*.hpp", "nusascript/*.py", "tests/test_*.py", "native_cli/mohede_*.hpp",
+                    "mohede/templat/ai/*.mhd", "mohede/templat/ai/README.md",
+                    "mohede/gim3d/*.py", "mohede/gim3d/*.js", "mohede/gim3d/LICENSE.three",
+                    "mohede/gim3d/android/*.java", "mohede/gim3d/android/**/*.xml",
                     "native_cli/mohede_main.cpp", "native_cli/build_cli.ps1",
                     "examples/**/*.mhd", "examples/paket/*/mohede.toml",
                     "vscode-mohede/*.js", "vscode-mohede/*.json", "vscode-mohede/*.md",

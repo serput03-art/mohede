@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 800" role="img" aria-labelledby="judul ringkas">
+<title id="judul">Kota Pasang · Teluk Ranu</title>
+<desc id="ringkas">Rute bawah lurus dari Pasar Sore ke Gudang Sembilan. Jalan Pasar mengitari sisi timur untuk menghindari banjir di Kolom Jembatan.</desc>
+<defs>
+<pattern id="laut" patternUnits="userSpaceOnUse" width="30" height="24"><path d="M0 8Q7 3 15 8T30 8" fill="none" stroke="#285365" stroke-width="1.5"/></pattern>
+<pattern id="kolom" patternUnits="userSpaceOnUse" width="14" height="10" patternTransform="rotate(45)"><path d="M0 0V10" stroke="#375562" stroke-width="6"/></pattern>
+</defs>
+<rect width="1000" height="800" fill="#153748"/><rect width="1000" height="800" fill="url(#laut)"/>
+<g transform="translate(500 400) scale(5)">
+<rect x="-78" y="-74" width="168" height="148" rx="1" fill="#2a434f" stroke="#6c8a90" stroke-width=".4"/>
+<g fill="#102630" stroke="#45606b" stroke-width=".3">
+<rect x="-77" y="-36" width="70" height="56"/><rect x="7" y="-36" width="53" height="56"/>
+<rect x="76" y="-56.5" width="12" height="107"/><rect x="23" y="-72" width="52" height="20"/>
+<rect x="-72.5" y="-72.5" width="53" height="21"/><rect x="-16" y="-73" width="32" height="8" fill="#93613c"/>
+<rect x="-17" y="40" width="12" height="10" fill="#317974"/><rect x="-39" y="40" width="21" height="10"/>
+<rect x="-76.5" y="37.5" width="33" height="29"/><rect x="9" y="39" width="14" height="20"/>
+<rect x="23.5" y="39" width="47" height="32"/><rect x="55.5" y="4" width="7" height="8"/>
+</g>
+<rect x="-7" y="-36" width="14" height="56" fill="#236076"/>
+<rect x="-50" y="-19.5" width="100" height="23" fill="url(#kolom)"/>
+<path d="M-10 59V51L0 49V27M0-43V-64" stroke="#fff4d1" fill="none" stroke-width="1.25" stroke-linejoin="round" stroke-dasharray="1.6 1"/>
+<path d="M0 27V-43" stroke="#74e5cc" fill="none" stroke-width="1.6"/>
+<path d="M0 27H64Q68 27 68 23V-39Q68-43 64-43H0" stroke="#ffc873" fill="none" stroke-width="1.6"/>
+<path d="M-6 20H6M-6-36H6" stroke="#ff7858" stroke-width=".9" stroke-dasharray="2 .75"/>
+<g fill="#ffeac7" stroke="#102630" stroke-width=".6"><circle cx="-10" cy="59" r="1.55"/><circle cx="-10" cy="51" r="1.55"/><circle cy="49" r="1.55"/><circle cy="-64" r="1.55"/><circle cy="-43" r="1.3"/><circle cy="27" r="1.3"/></g>
+<path d="M-2.5-2 0-7 2.5-2M-2.5-25 0-30 2.5-25" stroke="#74e5cc" stroke-width="1.2" fill="none"/>
+<path d="M32 24.5 37 27 32 29.5M65.5-2 68-7 70.5-2M32-45.5 27-43 32-40.5" stroke="#ffc873" stroke-width="1.25" fill="none"/>
+</g>
+<g fill="#fff2d8" font-family="Segoe UI, sans-serif" font-weight="600" font-size="17">
+<text x="153" y="79" font-size="26" font-weight="800">KOTA PASANG</text>
+<text x="153" y="106" font-size="14" letter-spacing="3">TELUK RANU</text>
+<text x="500" y="61" text-anchor="middle" font-size="16">GUDANG 9</text>
+<text x="514" y="99">Pintu kuning</text>
+<text x="518" y="162">Simpang utara</text>
+<text x="455" y="226" text-anchor="end">Portal utara</text>
+<text x="455" y="506" text-anchor="end">Portal selatan</text>
+<text x="450" y="367" text-anchor="end" fill="#74e5cc" font-size="20">Kolom Jembatan</text>
+<text x="783" y="367" text-anchor="end" fill="#ffc873" font-size="20">Jalan Pasar</text>
+<text x="517" y="562">Simpang selatan</text>
+<text x="391" y="630" text-anchor="end">Toko Arus</text>
+<text x="435" y="662" text-anchor="end">Warung Penjaga Ombak</text>
+<text x="435" y="702" text-anchor="end">Kurir</text>
+<text x="516" y="651">Van</text>
+<text x="639" y="630" font-size="21">Pasar Sore</text>
+<text x="639" y="662" fill="#74e5cc" font-size="15">Lurus saat surut</text>
+<text x="639" y="689" fill="#ffc873" font-size="15">Ke timur saat pasang</text>
+<text x="63" y="81" text-anchor="middle">U</text>
+<path d="M63 90 51 126 63 120 75 126Z" fill="#fff2d8"/>
+<path d="M150 713v7h100v-7" stroke="#fff2d8" stroke-width="3" fill="none"/>
+<text x="200" y="704" text-anchor="middle">20 m</text>
+</g></svg>

@@ -1,0 +1,15 @@
+impor "aturan.mhd" sebagai Kota
+impor "layar.mhd" sebagai Layar
+impor "pelabuhan.mhd" sebagai Pelabuhan
+impor "pelaku.mhd" sebagai Pelaku
+impor "suara.mhd" sebagai Audio
+impor "navigasi.mhd" sebagai Navigasi
+impor "masukan.mhd" sebagai Masukan
+impor "kendali.mhd" sebagai Kendali
+buat judul = "Kota Pasang  /  Paket Terakhir"
+buat identitas = "id.mohede.kotapasang"
+buat antarmuka = Layar.isi
+buat buka = klien {
+    window.pentas = Pentas3D.buka({langit: "#517398", sudut: 61, dekat: 0.06, jauh: 460, dpr: 1, antialias: benar})
+}
+buat permainan = [Kota.kode, buka, Pelabuhan.kode, Pelaku.kode, Audio.kode, Masukan.kode, Navigasi.kode, Kendali.kode]

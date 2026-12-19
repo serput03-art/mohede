@@ -1,0 +1,9 @@
+impor "topik.mhd" sebagai Topik
+
+buat model = Topik.latihContoh()
+untuk setiap pesan dari ["pasang paket", "jalankan kode", "uji kode", "jadwal kereta"] {
+    buat hasil = Topik.jawab(model, pesan, [])
+    tulis pesan
+    jika panjang(hasil.jejak) > 0 { tulis "Topik", hasil.jejak[0].masukan }
+    tulis hasil.jawaban
+}

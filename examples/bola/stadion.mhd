@@ -1,0 +1,390 @@
+// Seluruh permukaan digambar sekali di kanvas lokal. Satuan dunia adalah meter.
+buat arena = klien {
+    tetap d = window.dunia
+    tetap baru = Pentas3D.objek
+    tetap pi = Math.PI
+    tetap biru = "#07162b"
+    tetap limau = "#ceff47"
+    tetap toska = "#18e7d0"
+    tetap jingga = "#ff6424"
+    buat benih = 131
+    tugas acak() {
+        benih = (benih * 1664525 + 1013904223) % 4294967296
+        kembalikan benih / 4294967296
+    }
+    tugas kanvas(w, h) {
+        tetap k = document.createElement("canvas")
+        k.width = w
+        k.height = h
+        kembalikan k.getContext("2d")
+    }
+    tugas tekstur(k, ulangX = 1, ulangY = 1) {
+        tetap t = baru("CanvasTexture", k.canvas)
+        t.colorSpace = THREE.SRGBColorSpace
+        t.anisotropy = 4
+        t.wrapS = THREE.RepeatWrapping
+        jika ulangY > 1 { t.wrapT = THREE.RepeatWrapping }
+        t.repeat.set(ulangX, ulangY)
+        kembalikan t
+    }
+    tugas pasang(geometri, opsi) {
+        tetap m = baru("Mesh", geometri, baru("MeshBasicMaterial", opsi))
+        d.adegan.add(m)
+        kembalikan m
+    }
+    tugas pendar(k, x, y, r, warna) {
+        tetap cahaya = k.createRadialGradient(x, y, 0, x, y, r)
+        cahaya.addColorStop(0, warna)
+        cahaya.addColorStop(1, warna.slice(0, 7) + "00")
+        k.fillStyle = cahaya
+        k.fillRect(x - r, y - r, r * 2, r * 2)
+    }
+    tugas cakrawala() {
+        tetap k = kanvas(2048, 1024)
+        tetap biruLangit = k.createLinearGradient(0, 0, 0, 515)
+        biruLangit.addColorStop(0, "#1452a0")
+        biruLangit.addColorStop(0.63, "#359afe")
+        biruLangit.addColorStop(0.85, "#97dcff")
+        biruLangit.addColorStop(1, "#fff4cd")
+        k.fillStyle = biruLangit
+        k.fillRect(0, 0, 2048, 1024)
+        k.save()
+        k.scale(1, 0.45)
+        ulangi 48 kali {
+            tetap x = 100 + acak() * 1820
+            tetap y = 670 + acak() * 360
+            ulangi 12 kali {
+                pendar(k, x + acak() * 160 - 80, y + acak() * 35, 18 + acak() * 50, "#ffffff4c")
+            }
+        }
+        k.restore()
+        pendar(k, 1260, 390, 145, "#fffad7be")
+        pendar(k, 1260, 390, 42, "#fffceb")
+        k.fillStyle = "#fffef6"
+        k.beginPath()
+        k.arc(1260, 390, 12, 0, 2 * pi)
+        k.fill()
+        pasang(baru("SphereGeometry", 220, 48, 32), {map: tekstur(k), side: THREE.BackSide})
+    }
+
+    // Serat rumput untuk tampilan dekat memakai tekstur terpisah dari garis lapangan.
+    tugas serat() {
+        tetap k = kanvas(512, 512)
+        k.fillStyle = "#e2e2e2"
+        k.fillRect(0, 0, 512, 512)
+        untuk warna dari ["#ffffff", "#ababab", "#8e8e8e", "#eeeeee", "#fafafa"] {
+            k.strokeStyle = warna
+            k.beginPath()
+            ulangi 6200 kali {
+                tetap x = acak() * 512
+                tetap y = acak() * 512
+                k.moveTo(x, y)
+                k.lineTo(x + acak() * 5 - 2.5, y - acak() * 6)
+            }
+            k.stroke()
+        }
+        tetap pola = tekstur(k, 32, 20)
+        pola.colorSpace = THREE.NoColorSpace
+        kembalikan pola
+    }
+    tugas bintik(k) {
+        tetap petak = kanvas(256, 256)
+        tetap piksel = petak.createImageData(256, 256)
+        buat j = 0
+        ulangi 65536 kali {
+            tetap nilai = acak() < 0.5 ? 245 : 15
+            piksel.data[j] = nilai
+            piksel.data[j + 1] = nilai
+            piksel.data[j + 2] = nilai * 0.6
+            piksel.data[j + 3] = 19 * acak()
+            j += 4
+        }
+        petak.putImageData(piksel, 0, 0)
+        k.save()
+        k.resetTransform()
+        k.fillStyle = k.createPattern(petak.canvas, "repeat")
+        k.fillRect(0, 0, k.canvas.width, k.canvas.height)
+        k.restore()
+    }
+    tugas lapangan() {
+        tetap k = kanvas(2240, 1400)
+        k.translate(1120, 700)
+        k.scale(20, 20)
+        tetap rumput = k.createLinearGradient(-32, -35, 21, 35)
+        rumput.addColorStop(0, "#30824a")
+        rumput.addColorStop(0.5, "#62b744")
+        rumput.addColorStop(1, "#399841")
+        k.fillStyle = rumput
+        k.fillRect(-56, -35, 112, 70)
+        untuk i dari rentang(-10, 10) {
+            k.fillStyle = i % 2 == 0 ? "#e5ff8715" : "#003a2524"
+            k.fillRect(i * 5.75, -35, 5.75, 70)
+        }
+        untuk j dari rentang(-6, 6, 2) {
+            k.fillStyle = "#01412e0b"
+            k.fillRect(-56, j * 5.8, 112, 5.8)
+        }
+        ulangi 330 kali {
+            pendar(k, acak() * 112 - 56, acak() * 70 - 35, acak() * 5 + 1, acak() < 0.5 ? "#052b180e" : "#f9ef990d")
+        }
+        bintik(k)
+        k.strokeStyle = "#f8fff6"
+        k.fillStyle = "#f8fff6"
+        k.lineWidth = 0.17
+        k.strokeRect(-46, -29, 92, 58)
+        k.beginPath()
+        k.moveTo(0, -29)
+        k.lineTo(0, 29)
+        k.stroke()
+        k.beginPath()
+        k.arc(0, 0, 8, 0, 2 * pi)
+        k.stroke()
+        k.beginPath()
+        k.arc(0, 0, 0.24, 0, 2 * pi)
+        k.fill()
+        untuk sisi dari [-1, 1] {
+            k.save()
+            k.scale(sisi, 1)
+            k.strokeRect(31.5, -18.5, 14.5, 37)
+            k.strokeRect(41.2, -9.8, 4.8, 19.6)
+            k.beginPath()
+            k.arc(36, 0, 0.23, 0, 2 * pi)
+            k.fill()
+            tetap sudut = Math.acos(4.5 / 8)
+            k.beginPath()
+            k.arc(36, 0, 8, pi - sudut, pi + sudut)
+            k.stroke()
+            untuk arah dari [-1, 1] {
+                k.beginPath()
+                k.arc(46, 29 * arah, 1, pi * (0.75 + arah * 0.25), pi * (1.25 + arah * 0.25))
+                k.stroke()
+            }
+            // Bayangan tiang mengikuti arah matahari (-8, 14, 6).
+            tetap x = 46 + sisi * 2
+            k.strokeStyle = "#04183268"
+            k.lineWidth = 0.19
+            k.beginPath()
+            k.moveTo(46, -5)
+            k.lineTo(x, -6.5)
+            k.lineTo(x, 3.5)
+            k.lineTo(46, 5)
+            k.stroke()
+            k.fillStyle = "#031c3f1f"
+            k.fillRect(x, -6.5, 1.4, 10)
+            k.restore()
+        }
+        // Bayangan atap di pinggir, tanpa menghitung peta bayangan setiap bingkai.
+        tetap tepi = k.createLinearGradient(0, -34, 0, 34)
+        tepi.addColorStop(0, "#06172e87")
+        tepi.addColorStop(0.135, "#06172e3b")
+        tepi.addColorStop(0.143, "transparent")
+        tepi.addColorStop(0.91, "transparent")
+        tepi.addColorStop(1, "#05183299")
+        k.fillStyle = tepi
+        k.fillRect(-56, -35, 112, 70)
+        tetap kain = tekstur(k)
+        kain.anisotropy = 8
+        tetap tanah = pasang(baru("PlaneGeometry", 112, 70), {map: kain, aoMap: serat(), aoMapIntensity: 0.64})
+        tanah.rotation.x = -pi / 2
+    }
+
+    tugas iklan() {
+        tetap k = kanvas(1536, 64)
+        tetap nama = ["MOHEDE FC", "NIAS FC", "BALI RAYA"]
+        tetap dasar = [limau, biru, jingga]
+        tetap huruf = [biru, toska, biru]
+        k.font = "italic 900 43px Arial, sans-serif"
+        k.textAlign = "center"
+        untuk i dari rentang(3) {
+            k.fillStyle = dasar[i]
+            k.fillRect(i * 512, 0, 512, 64)
+            k.fillStyle = huruf[i]
+            k.fillText(nama[i], 256 + i * 512, 48)
+            k.save()
+            k.transform(1, 0, -0.34, 1, 13 + i * 512, 0)
+            untuk x dari [29, 49, 69, 433, 453, 473] { k.fillRect(x, 13, 11, 38) }
+            k.restore()
+        }
+        k.fillStyle = "#07162b26"
+        untuk y dari rentang(0, 64, 3) { k.fillRect(0, y, 1536, 1) }
+        kembalikan tekstur(k)
+    }
+    tugas suporter() {
+        tetap k = kanvas(1536, 320)
+        tetap kaus = ["#f8eadd", "#183456", "#28d4bd", "#ff7539", "#fff9ed", "#106e9c", "#4265bb", "#263655", "#afb9ce", "#fa4f26"]
+        tetap kulit = ["#a36342", "#ffbb81", "#794434", "#d5966e", "#f9c992"]
+        k.fillStyle = "#142037"
+        k.fillRect(0, 0, 1536, 320)
+        untuk baris dari rentang(13) {
+            tetap y = 25 * baris
+            k.fillStyle = "#344b62"
+            k.fillRect(0, y + 15, 1536, 9)
+            untuk kolom dari rentang(96) {
+                tetap x = kolom * 16
+                jika kolom % 32 < 2 {
+                    k.fillStyle = "#9dabba"
+                    k.fillRect(x, y + 8, 16, 7)
+                    k.fillRect(x, y + 19, 16, 6)
+                    lanjut
+                }
+                jika acak() < 0.05 { lanjut }
+                tetap xx = x + acak() * 4 - 2
+                tetap yy = y + acak() * 6 - 2
+                tetap pilihan = acak() < 0.55 ? kaus[floor(acak() * kaus.length)] : (kolom < 48 ? toska : jingga)
+                k.fillStyle = pilihan
+                k.fillRect(xx + 1, yy + 8, 14, 17)
+                k.fillRect(xx - 1, yy + 10, 18, 5)
+                jika acak() < 0.13 { k.fillRect(xx, yy - 6, 3, 17) }
+                k.fillStyle = kulit[floor(acak() * kulit.length)]
+                k.beginPath()
+                k.ellipse(xx + 8, yy + 4, 4.8, 6, 0, 0, 2 * pi)
+                k.fill()
+                k.fillStyle = "#111629"
+                k.fillRect(xx + 4, yy - 1, 8, 4)
+                k.fillStyle = "#08172c77"
+                k.fillRect(xx, yy + 18, 16, 7)
+            }
+        }
+        tetap gelap = k.createLinearGradient(0, 0, 0, 320)
+        gelap.addColorStop(0, "#04132eda")
+        gelap.addColorStop(0.6, "#04132e40")
+        gelap.addColorStop(1, "#04132e24")
+        k.fillStyle = gelap
+        k.fillRect(0, 0, 1536, 320)
+        kembalikan tekstur(k)
+    }
+
+    // Satu geometri per lapisan, termasuk keempat sudut miring stadion.
+    tugas jala() { kembalikan {titik: [], uv: []} }
+    tugas bidang(j, a, b, c, e, u, v) {
+        untuk p dari [a, b, c, a, c, e] { j.titik.push(p[0], p[1], p[2]) }
+        j.uv.push(0, 0, u, 0, u, v, 0, 0, u, v, 0, v)
+    }
+    tugas rajut(j, opsi) {
+        tetap g = baru("BufferGeometry")
+        g.setAttribute("position", baru("Float32BufferAttribute", j.titik, 3))
+        g.setAttribute("uv", baru("Float32BufferAttribute", j.uv, 2))
+        pasang(g, opsi)
+    }
+    tugas keliling(r, y) {
+        tetap x = 51 + r
+        tetap z = 32.5 + r
+        kembalikan [[-46, y, -z], [46, y, -z], [x, y, -27], [x, y, 27], [46, y, z], [-46, y, z], [-x, y, 27], [-x, y, -27]]
+    }
+    tugas pita(r1, y1, r2, y2, opsi, lebar = 42) {
+        tetap bawah = keliling(r1, y1)
+        tetap atas = keliling(r2, y2)
+        tetap j = jala()
+        untuk i dari rentang(8) {
+            tetap n = (i + 1) % 8
+            tetap a = bawah[i]
+            tetap b = bawah[n]
+            tetap jarak = Math.hypot(b[0] - a[0], b[2] - a[2])
+            tetap u = jarak < 12 ? 1 / 3 : maksimum(1, bulatkan(jarak / lebar))
+            bidang(j, a, b, atas[n], atas[i], u, 1)
+        }
+        rajut(j, opsi)
+    }
+
+    // Batang struktur, tiang gawang dan penyangga berbagi satu gambar instans.
+    tetap batang = []
+    tetap pose = baru("Object3D")
+    tugas balok(a, b, lebar, warna, tebal = lebar) {
+        pose.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2)
+        pose.lookAt(b[0], b[1], b[2])
+        pose.scale.set(lebar, tebal, Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]))
+        pose.updateMatrix()
+        batang.push([pose.matrix.clone(), warna])
+    }
+    tugas pasangBatang() {
+        tetap semua = baru("InstancedMesh", baru("BoxGeometry"), baru("MeshBasicMaterial"), batang.length)
+        untuk i dari rentang(batang.length) {
+            semua.setMatrixAt(i, batang[i][0])
+            semua.setColorAt(i, baru("Color", batang[i][1]))
+        }
+        d.adegan.add(semua)
+    }
+    tugas stadion() {
+        tetap massa = suporter()
+        tetap spanduk = iklan()
+        pita(0, 0, 0, 1.2, {map: spanduk})
+        pita(2, 0, 2, 1.5, {color: "#142d46"})
+        pita(2, 1.5, 10, 6.8, {map: massa})
+        pita(10, 6.8, 10, 7.4, {color: biru})
+        pita(10, 7.4, 10, 8.15, {map: spanduk}, 31)
+        pita(10, 8.15, 11, 8.4, {color: "#b6c6d2"})
+        pita(11, 8.4, 19, 13.8, {map: massa})
+        pita(19, 13.8, 19, 15.4, {color: "#162a46"})
+        pita(19, 15.4, 7, 16.4, {color: "#345271", side: THREE.DoubleSide})
+        pita(7, 16.4, 7, 16.8, {color: "#bcd7e9"})
+        pita(7, 16.8, 7, 16.94, {color: "#ebffff"})
+        tetap depan = keliling(7, 16.4)
+        tetap belakang = keliling(19, 15.4)
+        tetap lampu = keliling(6.7, 14.97)
+        tetap sorot = jala()
+        tugas titik(daftar, i, t, turun) {
+            tetap a = daftar[i]
+            tetap b = daftar[(i + 1) % 8]
+            kembalikan [a[0] + (b[0] - a[0]) * t, a[1] - turun, a[2] + (b[2] - a[2]) * t]
+        }
+        untuk i dari rentang(8) {
+            tetap n = i % 4 == 0 ? 24 : (i % 2 == 0 ? 14 : 5)
+            bidang(sorot, titik(lampu, i, 0, 2), titik(lampu, i, 1, 2), titik(lampu, i, 1, -2), titik(lampu, i, 0, -2), n / 2, 1)
+            balok(titik(depan, i, 0, 1.15), titik(depan, i, 1, 1.15), 0.16, "#a0bdcf")
+            untuk j dari rentang(n) {
+                tetap a = titik(depan, i, j / n, 0)
+                tetap b = titik(depan, i, (j + 0.5) / n, 1.15)
+                tetap c = titik(depan, i, (j + 1) / n, 0)
+                balok(a, b, 0.12, "#e1eef6")
+                balok(b, c, 0.12, "#e1eef6")
+                balok(b, titik(belakang, i, (j + 0.5) / n, 0.28), 0.2, "#7193ad", 0.36)
+                jika j % 2 == 0 {
+                    balok(titik(depan, i, (j + 0.13) / n, 1.43), titik(depan, i, (j + 0.87) / n, 1.43), 0.3, "#172d48", 0.58)
+                    untuk sel dari rentang(6) {
+                        tetap t = j + 0.16 + sel * 0.116
+                        balok(titik(depan, i, t / n, 1.43), titik(depan, i, (t + 0.1) / n, 1.43), 0.37, "#ffffff", 0.4)
+                    }
+                }
+            }
+        }
+        tetap k = kanvas(512, 256)
+        pendar(k, 128, 128, 126, "#74c8ff9c")
+        untuk x dari rentang(72, 193, 24) { pendar(k, x, 128, 36, "#e8ffffff") }
+        rajut(sorot, {map: tekstur(k), transparent: benar, depthWrite: salah, blending: THREE.AdditiveBlending})
+    }
+    tugas gawang() {
+        tetap k = kanvas(64, 64)
+        k.fillStyle = "#ffffff"
+        k.fillRect(0, 0, 4, 64)
+        k.fillRect(0, 0, 64, 4)
+        tetap jaring = tekstur(k, 1, 1)
+        jaring.wrapT = THREE.RepeatWrapping
+        tetap j = jala()
+        untuk sisi dari [-1, 1] {
+            tetap x = 46 * sisi
+            tetap at = 47.4 * sisi
+            tetap kaki = 48.5 * sisi
+            balok([x, 3.5, -5.09], [x, 3.5, 5.09], 0.18, "#ffffff")
+            bidang(j, [x, 3.5, -5], [x, 3.5, 5], [at, 3.5, 5], [at, 3.5, -5], 40, 6)
+            bidang(j, [kaki, 0, -5], [kaki, 0, 5], [at, 3.5, 5], [at, 3.5, -5], 40, 15)
+            balok([kaki, 0.04, -5], [kaki, 0.04, 5], 0.08, "#cfdde5")
+            untuk arah dari [-1, 1] {
+                tetap z = 5 * arah
+                balok([x, 0, z], [x, 3.5, z], 0.18, "#ffffff")
+                balok([x, 3.5, z], [at, 3.5, z], 0.075, "#d0e4ee")
+                balok([at, 3.5, z], [kaki, 0, z], 0.075, "#c6d7e8")
+                balok([kaki, 0.04, z], [x, 0.04, z], 0.08, "#c6d7e8")
+                bidang(j, [x, 0, z], [kaki, 0, z], [at, 3.5, z], [x, 3.5, z], 8, 14)
+                tetap p = 29 * arah
+                balok([x, 0, p], [x, 1.65, p], 0.055, "#ffec50")
+                balok([x, 1.45, p], [x + 0.55 * sisi, 1.42, p + 0.18], 0.04, jingga, 0.39)
+            }
+        }
+        rajut(j, {map: jaring, transparent: benar, side: THREE.DoubleSide, depthWrite: salah, opacity: 0.88})
+    }
+    cakrawala()
+    lapangan()
+    stadion()
+    gawang()
+    pasangBatang()
+}

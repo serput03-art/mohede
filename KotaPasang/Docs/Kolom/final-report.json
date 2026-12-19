@@ -1,0 +1,61 @@
+{
+  "schema": "game-room.room-final-report.v1",
+  "roomId": "kolom-jembatan",
+  "gates": {
+    "function": false,
+    "form": false,
+    "runtime": false
+  },
+  "formChecks": {
+    "floorPlanParity": false,
+    "primaryArrival": false,
+    "symmetry": false,
+    "shell": false,
+    "manifold": false,
+    "booleans": false,
+    "collisions": false,
+    "support": false,
+    "attachmentOrientation": false,
+    "ceilingAttachmentOrientation": false,
+    "seatingOrientation": false,
+    "focalDistribution": false,
+    "heroClearance": false,
+    "colonnades": false,
+    "screenClearance": false,
+    "scale": false,
+    "camera": false,
+    "ceilingCoverage": false,
+    "environmentCoverage": false,
+    "provenance": false
+  },
+  "reviewRenders": {
+    "corners": [],
+    "ceiling": [],
+    "environment": {}
+  },
+  "runtimeChecks": {
+    "vlow": false,
+    "textureTiers": false,
+    "lightmap": false,
+    "lightingManifest": false,
+    "performance": false,
+    "browserCapture": "../../Build/Bukti/bawah-720-turun.png",
+    "errors": []
+  },
+  "postmortem": {
+    "observations": [
+      "Kamera berkendara dapat melihat portal dari persimpangan. Di dekat palang, papan timur terpotong oleh tepi kanan layar."
+    ],
+    "corrections": [
+      "Radar menunjukkan belokan ke Jalan Pasar saat pasang dan teks muncul sewaktu van ditahan.",
+      "Setelah turun di bawah jembatan, kurir masih dapat naik dari samping van."
+    ],
+    "remainingRisks": [
+      "Belum ada tinjauan formal ruang oleh pengguna. Belum ada pengujian semua sudut dan jarak kamera."
+    ]
+  },
+  "proposedLessons": [
+    "Periksa petunjuk arah di titik berhenti paling dekat dengan palang dan di simpang, untuk tinggi kendaraan dan posisi kamera yang berbeda."
+  ],
+  "scope": "Audit geometri yang sudah ada dalam gim lokal. Tidak ada pesanan model atau ekspor ruang baru."
+}

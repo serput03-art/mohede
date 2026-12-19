@@ -1,0 +1,261 @@
+// Model bersama. Matriks bagian tubuh dikirim sekaligus untuk semua pemain.
+buat visual = klien {
+    tetap D = window.dunia
+    tetap baru = Pentas3D.objek
+    tetap pi = Math.PI
+    tetap putih = "#f2fbff"
+    tetap gelap = "#101b33"
+    tetap limau = "#d1ff54"
+    tetap bentuk = {
+        lonjong: baru("SphereGeometry", 1, 12, 9),
+        pipa: baru("CylinderGeometry", 1, 1, 1, 14),
+        kerucut: baru("CylinderGeometry", 1, 0.76, 1, 14),
+        rambut: baru("SphereGeometry", 1, 14, 7, 0, pi * 2, 0, 1.42)
+    }
+    tetap grup = {}
+    tetap bahan = baru("MeshStandardMaterial", {roughness: 0.88})
+    untuk jenis dari Object.keys(bentuk) {
+        tetap mesh = baru("InstancedMesh", bentuk[jenis], bahan, 600)
+        mesh.count = 0
+        mesh.frustumCulled = salah
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+        grup[jenis] = {mesh: mesh, titik: []}
+        D.adegan.add(mesh)
+    }
+
+    tugas sambung(induk, x, y, z) {
+        tetap sendi = baru("Object3D")
+        induk.add(sendi)
+        sendi.position.set(x, y, z)
+        kembalikan sendi
+    }
+    tugas bagian(induk, jenis, warna, x, y, z, sx, sy, sz) {
+        tetap titik = sambung(induk, x, y, z)
+        titik.scale.set(sx, sy, sz)
+        tetap jenisGrup = grup[jenis]
+        jenisGrup.mesh.setColorAt(jenisGrup.mesh.count, baru("Color", warna))
+        jenisGrup.mesh.count += 1
+        jenisGrup.titik.push(titik)
+        kembalikan titik
+    }
+
+    tugas tekstur(kanvas) {
+        tetap hasil = baru("CanvasTexture", kanvas)
+        hasil.colorSpace = THREE.SRGBColorSpace
+        hasil.anisotropy = minimum(4, D.perender.capabilities.getMaxAnisotropy())
+        kembalikan hasil
+    }
+
+    tugas kaus(p, warna, aksen) {
+        tetap kain = document.createElement("canvas")
+        kain.width = 1024
+        kain.height = 512
+        tetap c = kain.getContext("2d")
+        tetap tinta = c.createLinearGradient(0, 0, 0, 512)
+        tinta.addColorStop(0, warna)
+        tinta.addColorStop(0.74, warna)
+        tinta.addColorStop(1, p.tim == 0 ? "#007eb3" : "#d83317")
+        c.fillStyle = tinta
+        c.fillRect(0, 0, 1024, 512)
+        c.fillStyle = "#00193912"
+        untuk i dari rentang(34) {
+            c.fillRect(i * 32, 0, 8, 512)
+        }
+        c.fillStyle = aksen
+        untuk i dari [0, 512] {
+            c.fillRect(i - 22, 0, 44, 512)
+            c.fillRect(i + 32, 0, 7, 512)
+            c.fillRect(i - 39, 0, 7, 512)
+        }
+        c.fillStyle = putih
+        c.textAlign = "center"
+        c.font = "900 45px Arial"
+        c.fillText(p.nama.toUpperCase(), 256, 115, 305)
+        c.font = "1000 290px Arial"
+        c.fillText(teks(p.nomor), 256, 373, 274)
+        c.font = "bold 23px Arial"
+        c.fillText(p.tim == 0 ? "N I A S" : "B A L I", 256, 425)
+        c.fillStyle = aksen
+        c.fillRect(810, 117, 55, 55)
+        c.font = "900 italic 49px Arial"
+        c.fillText("MOHEDE", 768, 263, 300)
+        tetap geo = baru("CylinderGeometry", 0.31, 0.226, 0.64, 22, 1, salah, pi * 0.5)
+        tetap baju = baru("Mesh", geo, baru("MeshStandardMaterial", {map: tekstur(kain), roughness: 0.92}))
+        baju.scale.z = 0.61
+        baju.position.set(0, 0.325, 0)
+        kembalikan baju
+    }
+
+    tetap penumbra = document.createElement("canvas")
+    penumbra.width = 128
+    penumbra.height = 128
+    tetap sikat = penumbra.getContext("2d")
+    tetap gradasi = sikat.createRadialGradient(64, 64, 1, 64, 64, 64)
+    gradasi.addColorStop(0, "#001624b0")
+    gradasi.addColorStop(0.68, "#00162469")
+    gradasi.addColorStop(1, "#00162400")
+    sikat.fillStyle = gradasi
+    sikat.fillRect(0, 0, 128, 128)
+    tetap bahanBayang = baru("MeshBasicMaterial", {map: tekstur(penumbra), transparent: benar, depthWrite: salah})
+    tetap bidang = baru("PlaneGeometry", 1, 1)
+    tugas bayang() {
+        tetap obj = baru("Mesh", bidang, bahanBayang)
+        obj.rotation.x = -pi / 2
+        D.adegan.add(obj)
+        kembalikan obj
+    }
+    tugas tubuh(p) {
+        tetap akarTubuh = baru("Group")
+        D.adegan.add(akarTubuh)
+        tetap badan = sambung(akarTubuh, 0, 1.02, 0)
+        tetap pinggang = sambung(badan, 0, 0, 0)
+        tetap kepala = sambung(pinggang, 0, 0.879, 0.027)
+        tetap kulit = ["#ad6543", "#d98c5a", "#eda576", "#855238", "#c07952"][p.id % 5]
+        tetap warna = p.kiper ? (p.tim == 0 ? "#ddf725" : "#9e6bee") : (p.tim == 0 ? "#00d7c5" : "#ff511e")
+        tetap aksen = p.kiper ? putih : (p.tim == 0 ? "#002b4a" : "#791635")
+        tetap celana = p.tim == 0 ? "#07234d" : "#fff6e9"
+        tetap kaosKaki = p.tim == 0 ? "#0ab9b7" : "#fd5325"
+        tetap sepatu = [gelap, putih, "#f9e439", "#ff425c"][p.id % 4]
+        tetap rambut = p.id % 3 == 2 ? "#41251e" : "#1a1821"
+        pinggang.add(kaus(p, warna, aksen))
+        bagian(pinggang, "lonjong", warna, 0, 0.596, 0, 0.34, 0.095, 0.18)
+        bagian(pinggang, "pipa", aksen, 0, 0.674, 0, 0.14, 0.041, 0.13)
+        bagian(pinggang, "pipa", kulit, 0, 0.71, 0, 0.105, 0.115, 0.097)
+        bagian(badan, "lonjong", celana, 0, -0.044, 0, 0.258, 0.135, 0.155)
+        bagian(kepala, "lonjong", kulit, 0, 0, 0, 0.172, 0.217, 0.181)
+        bagian(kepala, "rambut", rambut, 0, 0.023, -0.016, 0.187, 0.223, 0.2)
+        bagian(kepala, "lonjong", rambut, 0, 0.028, -0.119, 0.163, 0.159, 0.096)
+        bagian(kepala, "lonjong", rambut, 0.019, 0.181, 0.026, 0.16, 0.095, 0.157).rotation.z = 0.23
+        bagian(kepala, "lonjong", kulit, 0, -0.026, 0.173, 0.027, 0.037, 0.027)
+        bagian(kepala, "lonjong", "#703629", 0, -0.092, 0.165, 0.044, 0.007, 0.008)
+        tetap kaki = []
+        untuk sisi dari [-1, 1] {
+            bagian(kepala, "lonjong", kulit, 0.165 * sisi, -0.014, 0, 0.032, 0.049, 0.034)
+            bagian(kepala, "lonjong", gelap, 0.07 * sisi, 0.002, 0.167, 0.015, 0.021, 0.011)
+            bagian(kepala, "lonjong", rambut, 0.071 * sisi, 0.04, 0.165, 0.038, 0.008, 0.01).rotation.z = 0.09 * sisi
+            tetap bahu = sambung(pinggang, sisi * 0.296, 0.573, 0)
+            bagian(bahu, "lonjong", warna, 0, -0.01, 0, 0.123, 0.116, 0.132)
+            bagian(bahu, "kerucut", warna, 0, -0.101, 0, 0.124, 0.207, 0.136)
+            bagian(bahu, "pipa", aksen, 0, -0.2, 0, 0.099, 0.04, 0.108)
+            bagian(bahu, "pipa", kulit, 0, -0.285, 0, 0.079, 0.164, 0.079)
+            tetap siku = sambung(bahu, 0, -0.36, 0)
+            bagian(siku, "lonjong", kulit, 0, 0, 0, 0.079, 0.083, 0.079)
+            bagian(siku, "kerucut", kulit, 0, -0.136, 0, 0.075, 0.28, 0.074)
+            bagian(siku, "pipa", putih, 0, -0.259, 0, 0.062, 0.043, 0.064)
+            bagian(siku, "lonjong", p.kiper ? putih : kulit, 0, -0.332, 0.016, 0.061, 0.088, 0.068)
+            tetap paha = sambung(badan, sisi * 0.133, -0.021, 0)
+            bagian(paha, "pipa", celana, 0, -0.121, 0, 0.132, 0.241, 0.15)
+            bagian(paha, "pipa", warna, 0, -0.243, 0, 0.133, 0.022, 0.151)
+            bagian(paha, "kerucut", kulit, 0, -0.345, 0, 0.121, 0.211, 0.114)
+            tetap lutut = sambung(paha, 0, -0.451, 0)
+            bagian(lutut, "lonjong", kulit, 0, 0, 0, 0.095, 0.103, 0.099)
+            bagian(lutut, "kerucut", kaosKaki, 0, -0.232, 0, 0.097, 0.36, 0.095)
+            bagian(lutut, "pipa", putih, 0, -0.089, 0, 0.099, 0.032, 0.097)
+            bagian(lutut, "lonjong", sepatu, 0, -0.433, 0.072, 0.097, 0.074, 0.18)
+            bagian(lutut, "lonjong", gelap, 0, -0.474, 0.07, 0.099, 0.032, 0.183)
+            kaki.push({sisi: sisi, bahu: bahu, siku: siku, paha: paha, lutut: lutut})
+        }
+        kembalikan {obj: akarTubuh, badan: badan, kaki: kaki, atas: pinggang, kepala: kepala, bayangan: bayang(), fase: p.id}
+    }
+
+    // Pola panel bola diproyeksikan dari dua belas titik ikosahedron ke UV bola.
+    tugas kulitBola() {
+        tetap kanvas = document.createElement("canvas")
+        kanvas.width = 512
+        kanvas.height = 256
+        tetap c = kanvas.getContext("2d")
+        tetap pusat = baru("IcosahedronGeometry", 1, 0).attributes.position
+        tetap titik = []
+        untuk i dari rentang(pusat.count) {
+            tetap v = baru("Vector3").fromBufferAttribute(pusat, i)
+            jika bukan titik.some((t) => t.equals(v)) { titik.push(v) }
+        }
+        tetap piksel = c.createImageData(512, 256)
+        tetap n = baru("Vector3")
+        untuk y dari rentang(256) {
+            tetap u = pi * y / 256
+            untuk x dari rentang(512) {
+                tetap v = pi * x / 256
+                n.set(-Math.cos(v) * Math.sin(u), Math.cos(u), Math.sin(v) * Math.sin(u))
+                buat a = -2
+                buat b = -2
+                untuk t dari titik {
+                    tetap d = n.dot(t)
+                    jika d > a { b = a; a = d }
+                    selain jika d > b { b = d }
+                }
+                tetap beda = a - b
+                tetap nilai = beda > 0.194 ? 17 : (beda < 0.008 ? 159 : 245)
+                tetap j = 4 * (y * 512 + x)
+                piksel.data[j] = nilai
+                piksel.data[j+1] = nilai + 8
+                piksel.data[j+2] = nilai + 24
+                piksel.data[j+3] = 255
+            }
+        }
+        c.putImageData(piksel, 0, 0)
+        kembalikan tekstur(kanvas)
+    }
+
+    tetap bola = D.bola(0.32, putih)
+    bola.material.map = kulitBola()
+    tetap bayangBola = bayang()
+    tetap sorot = baru("MeshBasicMaterial", {color: limau, side: THREE.DoubleSide})
+    tetap lingkar = baru("Mesh", baru("RingGeometry", 0.887, 0.99, 48), sorot)
+    lingkar.rotation.x = -pi / 2
+    tetap panah = baru("Mesh", baru("ConeGeometry", 0.32, 0.48, 4), sorot)
+    panah.rotation.x = pi
+    D.adegan.add(lingkar, panah)
+    buat model = []
+    buat waktu = 0
+    window.gambarPemain = (s, dt, menu) => {
+        waktu += dt
+        jika panjang(model) == 0 { model = s.pemain.map(tubuh) }
+        untuk p dari s.pemain {
+            tetap m = model[p.id]
+            tetap laju = minimum(1, Math.hypot(p.vx, p.vz) * 0.107)
+            tetap napas = Math.sin(waktu * 2.5 + p.id)
+            m.fase += dt * (6 + laju * 10)
+            m.obj.position.set(p.x, 0, p.z)
+            m.obj.rotation.y = p.arah
+            m.badan.position.y = 0.992 + laju * abs(Math.sin(m.fase)) * 0.095
+            m.atas.rotation.x = 0.072 + laju * 0.28 + 0.02 * napas
+            m.atas.rotation.y = Math.cos(m.fase) * laju * 0.15
+            m.kepala.rotation.x = -m.atas.rotation.x * 0.84
+            m.kepala.rotation.y = 0.18 * napas
+            untuk k dari m.kaki {
+                tetap ayun = k.sisi * Math.sin(m.fase) * laju
+                tetap sepak = k.sisi == 1 ? Math.sin(pi * minimum(1, p.tendang / 0.23)) : 0
+                k.paha.rotation.z = k.sisi * (0.09 + (1 - laju) * 0.045)
+                k.paha.rotation.x = -0.16 - ayun * 0.89 - 1.08 * sepak
+                k.lutut.rotation.x = 0.27 + laju * maksimum(0, -k.sisi * Math.cos(m.fase)) * 1.05
+                k.bahu.rotation.x = 0.18 + ayun * 0.8 - laju * 0.24
+                k.bahu.rotation.z = k.sisi * (0.2 + laju * 0.22 + 0.04 * napas)
+                k.siku.rotation.x = -0.35 - laju * 0.72
+            }
+            m.obj.updateMatrixWorld()
+            m.bayangan.position.set(p.x + 0.37, 0.025, p.z - 0.28)
+            m.bayangan.scale.set(1.24, 2.42, 1)
+            m.bayangan.rotation.z = -0.93
+        }
+        untuk kumpulan dari Object.values(grup) {
+            buat i = 0
+            untuk bagianTubuh dari kumpulan.titik {
+                kumpulan.mesh.setMatrixAt(i, bagianTubuh.matrixWorld)
+                i += 1
+            }
+            kumpulan.mesh.instanceMatrix.needsUpdate = benar
+        }
+        tetap b = s.bola
+        bola.position.set(b.x, b.y, b.z)
+        bola.rotation.x += dt * b.vz / 0.32
+        bola.rotation.z -= dt * b.vx / 0.32
+        bayangBola.position.set(b.x + b.y * 0.39, 0.03, b.z - b.y * 0.29)
+        bayangBola.scale.setScalar(0.75 + b.y * 0.14)
+        tetap fokus = s.pemain[s.aktif]
+        lingkar.position.set(fokus.x, 0.042, fokus.z)
+        panah.position.set(fokus.x, 2.79 + 0.095 * Math.sin(waktu * 5), fokus.z)
+        lingkar.visible = bukan menu
+        panah.visible = bukan menu
+    }
+}

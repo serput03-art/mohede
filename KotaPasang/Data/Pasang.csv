@@ -1,0 +1,5 @@
+Name,Detik,Awal_cm,Akhir_cm,Indikator,Arahan
+Surut,78,2.5,2.5,#8bf3ce,Jalur bawah terbuka
+Naik,24,2.5,92,#ffcd58,Segera tinggalkan ramp
+Pasang,130,92,92,#ff8063,Lewat Jalan Pasar
+Turun,24,92,2.5,#ffcd58,Tunggu portal dibuka

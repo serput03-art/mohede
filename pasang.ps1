@@ -2,9 +2,22 @@
 param(
     [string]$Tujuan = (Join-Path $env:LOCALAPPDATA 'Programs\Mohede'),
     [switch]$TambahPath,
-    [switch]$DariSumber
+    [switch]$DariSumber,
+    [switch]$DenganAkal
 )
 $ErrorActionPreference = 'Stop'
+if ($DenganAkal) {
+    foreach ($berkas in @('mohede.py', 'mohede\akal_api.py', 'mohede\templat\ai\utama.mhd')) {
+        if (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot $berkas) -PathType Leaf)) {
+            throw 'Gunakan paket lengkap Mohede untuk memasang Akal.'
+        }
+    }
+    if (!(Get-Command python -CommandType Application -ErrorAction SilentlyContinue)) {
+        throw 'Akal memerlukan python 3.10+ pada PATH.'
+    }
+    & python -c 'import sys; sys.exit(sys.version_info < (3, 10))'
+    if ($LASTEXITCODE -ne 0) { throw 'Akal memerlukan Python 3.10 atau lebih baru.' }
+}
 $src = Join-Path $PSScriptRoot 'bin\mohede.exe'
 if ($DariSumber -or !(Test-Path -LiteralPath $src -PathType Leaf)) {
     & (Join-Path $PSScriptRoot 'native_cli\build_cli.ps1')
@@ -16,6 +29,24 @@ $dir = [IO.Path]::GetFullPath($Tujuan)
 [IO.Directory]::CreateDirectory($dir) | Out-Null
 $exe = Join-Path $dir 'mohede.exe'
 if ($src -ne $exe) { Copy-Item -LiteralPath $src -Destination $exe -Force }
+if ($DenganAkal -and $dir -ne $PSScriptRoot) {
+    # Salin hanya runtime dan templat bawaan, tanpa cache atau model pengguna.
+    foreach ($pola in @('mohede.py', 'mohede\*.py', 'mohede\*.hpp',
+                         'mohede\templat\ai\*.mhd', 'mohede\templat\ai\README.md',
+                         'mohede\gim3d\*.py', 'mohede\gim3d\*.js', 'mohede\gim3d\LICENSE.three',
+                         'mohede\gim3d\android\*.java', 'mohede\gim3d\android\*.xml',
+                         'mohede\gim3d\android\res\drawable\*.xml')) {
+        $subdir = [IO.Path]::GetDirectoryName($pola)
+        $asal = [IO.Path]::Combine($PSScriptRoot, $subdir)
+        $tujuanModul = [IO.Path]::Combine($dir, $subdir)
+        [IO.Directory]::CreateDirectory($tujuanModul) | Out-Null
+        Get-ChildItem -LiteralPath $asal -File -Filter ([IO.Path]::GetFileName($pola)) |
+            ForEach-Object {
+                Copy-Item -LiteralPath $_.FullName -Destination $tujuanModul -Force
+            }
+    }
+    Write-Output 'Akal siap. Coba mohede init asisten --template ai'
+}
 $cmd = Join-Path $dir 'jalan.kode.cmd'
 Set-Content -LiteralPath $cmd -Encoding ASCII -Value @('@echo off','"%~dp0mohede.exe" %*')
 if ($TambahPath) {

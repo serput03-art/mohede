@@ -51,7 +51,7 @@ _BAHAYA_HINT = "Bungkus operasi tingkat rendah ini di dalam blok 'bahaya { ... }
 
 _FORBIDDEN_HOSTED_STDLIB = frozenset({
     "Layanan", "Tampilan", "BasisData", "Permainan", "KlienHTTP",
-    "Akal", "AI", "Jendela", "Window", "Dunia3D", "Berkas",
+    "Akal", "AI", "Jendela", "Window", "Dunia3D", "Pentas3D", "Berkas",
     "JSON", "Kripto", "Regex", "Waktu",
     "cetak", "tampilkan", "print", "tulis", "ucapkan", "bilang",
     "masukan", "input", "tanya",

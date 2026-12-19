@@ -307,8 +307,28 @@ def _klasifikasi(interp, args, node):
     return max(sorted(jumlah), key=skor)
 
 
+def _lokal(nama):
+    # Modul pelatihan hanya dimuat saat benar-benar dipakai.
+    def panggil(interp, args, node):
+        from .akal_api import jalankan
+        return jalankan(nama, interp, args, node)
+    return panggil
+
+
 def akal_members():
     return {
+        "latih": (_lokal("latih"), 1, 2),
+        "lanjutLatih": (_lokal("lanjutLatih"), 2, 3),
+        "vektor": (_lokal("vektor"), 2, 2),
+        "kemiripan": (_lokal("kemiripan"), 2, 2),
+        "prediksi": (_lokal("prediksi"), 2, 2),
+        "evaluasi": (_lokal("evaluasi"), 2, 2),
+        "latihBahasa": (_lokal("latihBahasa"), 1, 2),
+        "hasilkan": (_lokal("hasilkan"), 2, 3),
+        "simpanModel": (_lokal("simpanModel"), 2, 2),
+        "muatModel": (_lokal("muatModel"), 1, 1),
+        "cari": (_lokal("cari"), 2, 3),
+        "agen": (_lokal("agen"), 2, 2),
         "klasifikasi": (_klasifikasi, 2, 2),
         "tanyaAI": (ai_tanya, 1, 2),
         "tanya": (ai_tanya, 1, 2),

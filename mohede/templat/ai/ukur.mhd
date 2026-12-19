@@ -1,0 +1,46 @@
+// Set ini untuk mengukur perilaku akhir agen. Pisahkan dari contoh yang dilatih.
+impor "topik.mhd" sebagai Topik
+
+buat kasus = [
+    ["bisakah saya instal mohede di laptop", "instalasi"],
+    ["minta panduan instalasi bahasa ini", "instalasi"],
+    ["tolong bantu mengunduh paket mohede", "instalasi"],
+    ["saya perlu memasang paket di windows", "instalasi"],
+    ["bagaimana mulai aplikasi dari terminal", "eksekusi"],
+    ["cara menjalankan berkas mhd saya", "eksekusi"],
+    ["saya ingin eksekusi kode mohede", "eksekusi"],
+    ["apa perintah untuk jalankan aplikasi", "eksekusi"],
+    ["bisakah saya menguji program", "pengujian"],
+    ["cek kesalahan pada kode saya", "pengujian"],
+    ["bagaimana cara memeriksa sintaks berkas", "pengujian"],
+    ["jalankan tes untuk aplikasi ini", "pengujian"],
+    ["cek paket data internet", "asing"],
+    ["kapan kereta akan datang", "asing"],
+    ["mulai program televisi sekarang", "asing"],
+    ["tes mata dan telinga", "asing"],
+    ["mau belajar bahasa jepang", "asing"],
+    ["pasang aplikasi belanja daring", "asing"]
+]
+
+buat model = Topik.latihContoh()
+buat tepat = 0
+buat ditolak = 0
+buat asing = 0
+untuk setiap baris dari kasus {
+    buat hasil = Topik.jawab(model, baris[0], [])
+    buat topik = "asing"
+    jika panjang(hasil.jejak) > 0 dan panjang(hasil.jejak[0].hasil) > 0 {
+        topik = hasil.jejak[0].masukan
+    }
+    jika baris[1] == "asing" {
+        asing += 1
+        jika topik == "asing" { ditolak += 1 }
+    } selain jika topik == baris[1] {
+        tepat += 1
+    }
+    jika topik != baris[1] {
+        tulis "Tinjau", baris[0], "| target", baris[1], "| hasil", topik
+    }
+}
+tulis "Panduan sesuai", tepat, "dari", panjang(kasus) - asing
+tulis "Di luar topik tanpa panduan", ditolak, "dari", asing

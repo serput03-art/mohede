@@ -1,0 +1,17 @@
+// XOR. Kolom pertama adalah vektor fitur, kolom kedua adalah label.
+buat data = [
+    [[0, 0], "sama"], [[0, 1], "beda"],
+    [[1, 0], "beda"], [[1, 1], "sama"]
+]
+buat model = Akal.latih(data, {lebar: 8, putaran: 150, benih: 5})
+untuk setiap baris dari data {
+    buat hasil = Akal.prediksi(model, baris[0])
+    tulis baris[0], hasil.label, hasil.peluang
+}
+buat laporan = Akal.evaluasi(model, data)
+tulis "Urutan kelas", laporan.kelas
+tulis "Matriks pada data latih", laporan.matriks
+buat kiri = Akal.vektor(model, [1, 0])
+buat kanan = Akal.vektor(model, [0, 1])
+tulis "Kemiripan kosinus", Akal.kemiripan(kiri, kanan)
+assert(laporan.akurasi == 1, "Model belum mempelajari XOR")

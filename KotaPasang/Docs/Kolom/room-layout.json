@@ -1,0 +1,173 @@
+{
+  "schema": "game-room.layout.v1",
+  "roomId": "kolom-jembatan",
+  "units": "meters",
+  "surfaces": [
+    {
+      "id": "lantai-datar",
+      "center": [
+        0,
+        -1.25,
+        -8
+      ],
+      "sizeXZ": [
+        14,
+        26
+      ]
+    },
+    {
+      "id": "ramp-pasar",
+      "from": [
+        0,
+        0,
+        20
+      ],
+      "to": [
+        0,
+        -1.25,
+        5
+      ],
+      "width": 14
+    },
+    {
+      "id": "ramp-gudang",
+      "from": [
+        0,
+        -1.25,
+        -21
+      ],
+      "to": [
+        0,
+        0,
+        -36
+      ],
+      "width": 14
+    },
+    {
+      "id": "sisi",
+      "x": [
+        -6.91,
+        6.91
+      ],
+      "z": [
+        -36,
+        20
+      ]
+    },
+    {
+      "id": "dek",
+      "center": [
+        0,
+        5.3,
+        -8
+      ],
+      "size": [
+        101,
+        1.1,
+        23
+      ]
+    }
+  ],
+  "instances": [],
+  "productionCamera": {
+    "viewport": [
+      1280,
+      720
+    ],
+    "location": [
+      0,
+      3.6954,
+      34.1841
+    ],
+    "target": [
+      0,
+      2,
+      27.1
+    ],
+    "verticalFovDegrees": 62.02
+  },
+  "axes": "X ke timur, Y vertikal, Z ke selatan. Dalam meter seperti pada sumber gim.",
+  "existingGeometry": [
+    {
+      "id": "pilar",
+      "x": [
+        -6.4,
+        6.4
+      ],
+      "z": [
+        -17,
+        1
+      ],
+      "size": [
+        1.15,
+        6.4,
+        1.5
+      ]
+    },
+    {
+      "id": "balok",
+      "first": [
+        0,
+        4.57,
+        -18
+      ],
+      "stepZ": 1.1,
+      "count": 20,
+      "size": [
+        13.8,
+        0.31,
+        0.18
+      ]
+    },
+    {
+      "id": "rel",
+      "x": [
+        -5.1,
+        5.1
+      ],
+      "y": 4.46,
+      "z": -8,
+      "size": [
+        0.24,
+        0.22,
+        22
+      ]
+    },
+    {
+      "id": "armatur",
+      "x": [
+        -5.1,
+        5.1
+      ],
+      "y": 4.18,
+      "z": [
+        -15,
+        -7,
+        1
+      ],
+      "size": [
+        0.33,
+        0.31,
+        1.61
+      ]
+    },
+    {
+      "id": "lampu",
+      "x": [
+        -5.1,
+        5.1
+      ],
+      "y": 4.02,
+      "z": [
+        -15,
+        -7,
+        1
+      ],
+      "size": [
+        0.29,
+        0.056,
+        1.46
+      ]
+    }
+  ]
+}
