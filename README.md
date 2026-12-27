@@ -14,25 +14,26 @@
 
 **Mohede** adalah bahasa pemrograman Indonesia untuk membangun aplikasi dan perangkat lunak sistem. Nama *mohede* berasal dari bahasa Nias (*Tanö Niha*) dan berarti *bertutur*.
 
-Di versi **3.4.0**, kompiler yang ditulis dalam Mohede sudah dapat mengompilasi dirinya sendiri untuk Node.js. Dua pustaka baru membantu Anda menyusun pekerjaan yang saling bergantung dan mengolah tabel CSV.
+Kompiler ES2022 dapat membangun ulang seluruh kode kompilernya, termasuk penggerak perintah dan pustaka dasar. Uji tiga generasi memakai [QuickJS](https://bellard.org/quickjs/). Python, C++ dan Node.js tidak diperlukan untuk jalur ini.
 
 [**Kompiler Mohede**](mohede_mandiri/kompiler.mhd) · [Contoh .mhd](examples/) · [Panduan kompiler](docs/mandiri.md) · [Hasil pengujian](HASIL_UJI_3.4.0.md) · [Berkontribusi](CONTRIBUTING.md)
 
+## Languages
+
+**Mohede (.mhd) · 5 dari 5 berkas sumber (100%)** di [mohede_mandiri/](mohede_mandiri/) dan [pustaka/](pustaka/), setelah mengecualikan `benih.cjs` yang dihasilkan kompiler. [Lihat cara menghitung](docs/linguist.md).
+
+Ukuran ini menghitung ekstensi berkas di dua folder. Kompiler memuat templat JavaScript untuk mesin ES2022. Repositori juga memuat implementasi lama, alat pengembangan dan ekstensi editor. GitHub menghitung panel Languages secara terpisah dan belum mengenali Mohede.
+
 ## Coba dengan Docker
 
-Jalankan contoh [halo.mhd](kontainer/halo.mhd) langsung dari [Docker Hub](https://hub.docker.com/r/mohede/mohede). Cukup pasang Docker dengan dukungan kontainer Linux.
+Jalankan [halo.mhd](kontainer/halo.mhd) atau uji pembangunan ulang dari [Docker Hub](https://hub.docker.com/r/mohede/mohede) di Linux AMD64 atau ARM64.
 
 ```sh
-docker run --rm mohede/mohede:3.4.0
+docker run --rm mohede/mohede:3.4.0-mandiri
+docker run --rm mohede/mohede:3.4.0-mandiri mandiri --uji
 ```
 
-Program membaca data CSV dan menghitung waktu pengerjaan tiga tugas. Hasilnya memuat `siapkan -> uji -> kemas (8 menit)`. Untuk menguji kompiler Mohede dengan mengompilasi dirinya dua kali, jalankan
-
-```sh
-docker run --rm mohede/mohede:3.4.0 mandiri --uji
-```
-
-Image ini menjalankan program `.mhd` tanpa Python. Lihat [panduan menjalankan kode sendiri](docs/docker.md) dan [cara menghitung sumber Mohede di GitHub](docs/linguist.md).
+Contoh pertama membaca CSV dan menghasilkan `siapkan -> uji -> kemas (8 menit)`. Perintah kedua menjalankan kompiler generasi pertama pada sumbernya sendiri. Bila kedua hasil sama, muncul `Dua generasi identik`. [Coba kode Anda sendiri](docs/docker.md).
 
 ## Ambil Mohede 3.4.0
 
@@ -41,21 +42,28 @@ git clone https://github.com/serput03-art/mohede.git
 cd mohede
 ```
 
-Anda juga bisa [mengunduh ZIP sumber](https://github.com/serput03-art/mohede/archive/refs/heads/main.zip). Ekstrak arsip lalu buka terminal di folder yang berisi `mohede.py` dan `peralatan/`.
+Atau [unduh ZIP](https://github.com/serput03-art/mohede/archive/refs/heads/main.zip) lalu ekstrak dan buka folder yang berisi `mohede_mandiri/`.
 
-## Coba kompiler yang ditulis dalam Mohede
+### Windows x64
 
-Dari akar repositori, jalankan tiga perintah berikut dengan Node.js 22. Tidak perlu memasang paket npm atau Python.
+Pemasang ini mengambil QuickJS dari situs pengembangnya, memeriksa SHA-256, dan memasangnya hanya di folder proyek.
 
-```sh
-node peralatan/mandiri.cjs --benih --uji
-node peralatan/mandiri.cjs --benih examples/34_alur.mhd -o bin/alur.cjs
-node bin/alur.cjs
+```powershell
+.\peralatan\pasang-mandiri.ps1
+.\mohede.cmd jalan examples/34_alur.mhd
+.\mohede.cmd mandiri --uji -o bin/kompiler.cjs
+.\bin\quickjs-mandiri\qjs.exe --std bin/kompiler.cjs jalan tests/mandiri.mhd
 ```
 
-Perintah pertama mengompilasi [kompiler.mhd](mohede_mandiri/kompiler.mhd), lalu meminta hasilnya mengompilasi sumber yang sama. Pengujian gagal jika kedua generasi berbeda setelah normalisasi akhir baris. Dua perintah berikutnya membangun dan menjalankan perencana pekerjaan. Ubah daftar `pekerjaan` untuk melihat tugas mana yang bisa berjalan bersama dan apa yang perlu diulang bila satu tugas berubah.
+### Linux dan macOS dengan QuickJS
 
-**Self-hosting** di versi ini mencakup pemindai, parser, dan pembangkit kode ES2022 untuk sebagian profil aplikasi. Program `.cjs` berjalan di Node.js. Mesin Python dan C++ tetap menyediakan profil inti, kompilasi native, serta fitur aplikasi yang belum didukung jalur ini. Lihat [panduan dan batas dukungan](docs/mandiri.md), [hasil pengujian](HASIL_UJI_3.4.0.md) dan [cara berkontribusi](CONTRIBUTING.md).
+```sh
+sh mohede.sh jalan examples/34_alur.mhd
+sh mohede.sh mandiri --uji -o bin/kompiler.cjs
+qjs --std bin/kompiler.cjs jalan tests/mandiri.mhd
+```
+
+**Batas dukungan.** Kompiler ini dapat mengompilasi dirinya sendiri dan program dalam [cakupan sintaks mandiri](docs/mandiri.md). Untuk profil inti, LLVM, aplikasi web lengkap, GUI serta sebagian fitur AI, gunakan CLI kompatibilitas `python mohede.py` atau `jalan.kode`. Fitur tersebut belum seluruhnya dipindahkan.
 
 ### Dua pustaka baru dalam `.mhd`
 
@@ -65,8 +73,8 @@ Perintah pertama mengompilasi [kompiler.mhd](mohede_mandiri/kompiler.mhd), lalu 
 | Memproses tabel tanpa kehilangan nol awal, tanda kutip atau baris baru di dalam sel | [Tabel](pustaka/Tabel.mhd) · [contoh 35](examples/35_tabel.mhd) |
 
 ```sh
-node peralatan/mandiri.cjs --benih examples/35_tabel.mhd -o bin/tabel.cjs
-node bin/tabel.cjs
+sh mohede.sh bangun examples/35_tabel.mhd -o bin/tabel.cjs
+qjs --std bin/tabel.cjs
 ```
 
 Kedua pustaka memakai `impor` dengan jalur relatif terhadap berkas pemanggil. [Ekstensi VS Code 3.4.0](vscode-mohede/mohede-3.4.0.vsix) menyediakan bantuan parameter dan cuplikan `alurRencana`, `tabelCSV` serta `ujiMandiri`.
@@ -91,7 +99,7 @@ Keluaran teks LLVM IR dapat diperiksa tanpa instalasi LLVM. Untuk `--format obje
 - Versi: **3.4.0**
 - [Panduan Akal untuk melatih model dan membangun agen](docs/akal.md)
 - Spesifikasi Sistem & OS (`profil inti`): [`docs/spesifikasi_mohede_v3_inti.md`](docs/spesifikasi_mohede_v3_inti.md)
-- CLI utama: `jalan.kode` (`bin/mohede.exe` C++23 mandiri tanpa Python) / `python mohede.py` / `.\mohede.bat` / `.\mohede.cmd`
+- CLI mandiri memakai `mohede.cmd` atau `sh mohede.sh`. Jalur kompatibilitas tersedia lewat `jalan.kode` dan `python mohede.py`.
 - Panduan Agent AI & Roadmap: [`AGENTS.md`](AGENTS.md) & [`ROADMAP_KALAHKAN_PYTHON.md`](ROADMAP_KALAHKAN_PYTHON.md)
 - UI contoh & pesan error: Bahasa Indonesia
 
@@ -350,7 +358,7 @@ Untuk mencetak daftar secara langsung, sisipkan spasi seperti pada `tulis [1, 2]
 
 ## Quick Start
 
-Kompiler mandiri memakai Node.js 22 atau lebih baru. CLI lengkap memakai Python 3.10+ dengan pustaka standar. Untuk membangun program native, siapkan kompiler C++23.
+Kompiler mandiri berjalan di QuickJS atau Node.js 22 ke atas. CLI lengkap memakai Python 3.10+ dengan pustaka standar. Untuk membangun program native, siapkan kompiler C++23.
 
 ### Menjalankan program dengan `jalan.kode` di Windows
 
@@ -1220,7 +1228,7 @@ CLI         : mohede.py (run / repl / check / --dump-ast / version)
 
 | File | Tugas |
 |---|---|
-| `mohede_mandiri/kompiler.mhd` | Pemindai, parser dan pembangkit kode mandiri untuk Node.js |
+| `mohede_mandiri/kompiler.mhd` | Pemindai, parser, penggerak, pustaka dasar dan pembangkit kode ES2022 |
 | `peralatan/mandiri.cjs` | Penggerak bootstrap dan pembanding dua generasi |
 | `pustaka/` | Perencana dependensi dan pembaca serta penulis CSV dalam Mohede |
 | `mohede/llvm_backend.py` | Pembangkit LLVM IR untuk sebagian profil inti |
@@ -1289,10 +1297,10 @@ bahasa_baru/
 
 ## Menjalankan Pengujian
 
-[Pengujian lokal 3.4.0](HASIL_UJI_3.4.0.md) di Windows x64 mencatat **334 tes Python dan 4 tes Node.js lulus**. Uji pustaka juga memeriksa 100 tabel dan 100 graf di interpreter, VM native dan Node.js.
+[Pengujian lokal 3.4.0](HASIL_UJI_3.4.0.md) di Windows x64 mencatat **334 tes Python dan 10 tes Node.js lulus**. Uji pustaka juga memeriksa 100 tabel dan 100 graf di interpreter, VM native dan Node.js.
 
 ```sh
-node --test tests/mandiri.test.cjs
+node --test tests/mandiri.test.cjs tests/mandiri-murni.test.cjs
 python -m unittest discover -s tests -v
 python peralatan/uji_pustaka.py
 ```
@@ -1327,7 +1335,7 @@ sebaiknya diproses secara iteratif.
 
 Pilih jalur eksekusi sesuai fitur yang dipakai program.
 
-- **Kompiler mandiri** menerjemahkan sebagian profil aplikasi ke ES2022. Hasil `.cjs` berjalan di Node.js. Lihat [batas dukungan dan cara menguji dua generasi](docs/mandiri.md).
+- **Kompiler mandiri** menerjemahkan sebagian profil aplikasi ke ES2022. Hasil `.cjs` berjalan di QuickJS atau Node.js. Lihat [batas dukungan dan cara menguji dua generasi](docs/mandiri.md).
 - **CLI lengkap** memakai interpreter Python untuk fitur seperti layanan web, SQLite, GUI dan Akal. Perintah `run` dapat beralih ke interpreter saat program memerlukan fitur yang belum tersedia di backend native.
 - **Build native** memerlukan kompiler C++23. Perintah `build` melaporkan fitur yang belum dapat dikompilasi ke executable.
 - **Profil inti** memakai pemeriksaan dan format keluaran tersendiri. Lihat [spesifikasi profil inti](docs/spesifikasi_mohede_v3_inti.md) dan [contoh LLVM](examples/33_borrow_llvm.mhd).

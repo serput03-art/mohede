@@ -3,7 +3,77 @@
 // Pustaka runtime ikut dalam keluaran sehingga satu berkas .cjs dapat dipindah.
 tetap prolog = r"""// Mohede 3.4.0 | ES2022
 "use strict";
-const fs = require("node:fs");
+// Batas mesin ES2022. QuickJS memakai std/os, Node memakai modul bawaan.
+const qjs = typeof std !== "undefined" && typeof os !== "undefined";
+const fs = qjs ? null : require("node:fs");
+const sesi = typeof $mohede === "undefined" ? null : $mohede;
+function bacaTeks(p) {
+    const isi = qjs ? std.loadFile(p) : fs.readFileSync(p, "utf8");
+    if (isi == null) throw Error("Berkas tidak dapat dibaca: " + p);
+    return isi.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+}
+function lokasi(p) {
+    if (qjs) {
+        const [nama,galat] = os.realpath(p);
+        if (!galat) return nama.replaceAll("\\","/");
+        const i = p.lastIndexOf("/");
+        const [dir,err] = os.realpath(i < 0 ? "." : p.slice(0,i) || "/");
+        if (err) throw Error("Direktori tidak ditemukan: " + p);
+        return dir + "/" + p.slice(i+1);
+    }
+    const path = require("node:path");
+    return (fs.existsSync(p) ? fs.realpathSync(p) :
+        path.join(fs.realpathSync(path.dirname(p)),path.basename(p))).replaceAll("\\","/");
+}
+function terbit(p,isi) {
+    const tmp = p + "." + (qjs ? os.getpid?.() ?? Date.now() : process.pid) + "." + Math.random().toString(36).slice(2) + ".tmp";
+    let ada = false;
+    try {
+        if (qjs) {
+            const fd = os.open(tmp,os.O_CREAT | os.O_WRONLY | os.O_EXCL | (os.O_BINARY ?? 0),0o644);
+            if (fd < 0) throw Error("Gagal membuat berkas sementara: " + p);
+            ada = true;
+            const f = std.fdopen(fd,"w");
+            if (!f) { os.close(fd); throw Error("Berkas tidak dapat dibuka: " + p); }
+            try { f.puts(isi); f.flush(); if (f.error()) throw Error("Gagal menulis " + p); }
+            finally { f.close(); }
+            if (os.rename(tmp,p) !== 0) {
+                if (os.platform !== "win32" || !m_osAda(p))
+                    throw Error("Tidak dapat menerbitkan " + p);
+                // QuickJS di Windows tidak mengganti berkas tujuan yang ada.
+                const [st] = os.stat(p), cadangan = tmp + ".lama";
+                if (!st || (st.mode & os.S_IFMT) !== os.S_IFREG || os.rename(p,cadangan) !== 0)
+                    throw Error("Berkas tujuan tidak dapat diganti: " + p);
+                if (os.rename(tmp,p) !== 0) {
+                    if (os.rename(cadangan,p) !== 0) throw Error("Pulihkan salinan asli dari " + cadangan);
+                    throw Error("Tidak dapat menerbitkan " + p);
+                }
+                if (os.remove(cadangan) !== 0) throw Error("Salinan lama tertinggal di " + cadangan);
+            }
+        } else {
+            const fd = fs.openSync(tmp,"wx");
+            ada = true;
+            try { fs.writeFileSync(fd,isi); } finally { fs.closeSync(fd); }
+            fs.renameSync(tmp,p);
+        }
+        ada = false;
+    } finally {
+        if (ada) { if (qjs) os.remove(tmp); else fs.unlinkSync(tmp); }
+    }
+}
+function muat(kode) { return new Function("require","$mohede",kode); }
+const m_Sistem = {
+    argumen: () => sesi ? [] : (qjs ? scriptArgs.slice(1) : process.argv.slice(2)),
+    program: () => lokasi(qjs ? scriptArgs[0] : process.argv[1]),
+    lokasi, terbit, indukFolder: p => m_osInduk(p),
+    periksa: kode => { muat(kode); },
+    mulai: kode => muat(kode)(qjs ? undefined : require, {}),
+    proses: (kode, masukan) => {
+        const anak = {masukan, keluar: []};
+        muat(kode)(qjs ? undefined : require, anak);
+        return anak.keluar.join("\n");
+    }
+};
 function periksa(ok, pesan) { if (!ok) throw Error(pesan); return true; }
 function benar(x) {
     if (Array.isArray(x)) return x.length !== 0;
@@ -11,13 +81,12 @@ function benar(x) {
     if (x && typeof x === "object") return Object.keys(x).length !== 0;
     return !!x;
 }
-function bentuk(x, dalam = false) {
-    if (x == null) return "null";
-    if (x[tipeKelas]) return "<" + x[tipeKelas].nama + ">";
-    if (Array.isArray(x)) return "[" + x.map(v => bentuk(v, true)).join(", ") + "]";
-    if (typeof x === "object") return "{" + Object.keys(x).map(k =>
-        JSON.stringify(k) + ": " + bentuk(x[k], true)).join(", ") + "}";
-    return dalam && typeof x === "string" ? JSON.stringify(x) : String(x);
+const m_gabungAsli = (xs,p) => xs.join(p), m_kutipAsli = JSON.stringify;
+const m_punyaAsli = Object.hasOwn, m_bidangAsli = (x,k) => x[k], m_sisaAsli = (a,b) => a % b;
+const m_teksAsli = x => x?.[tipeKelas] ? "<" + x[tipeKelas].nama + ">" : String(x);
+function bentuk(x, rinci = false) {
+    if (typeof x === "string") return rinci ? JSON.stringify(x) : x;
+    return m_bentukNilai(x, rinci);
 }
 function tambah(a,b) {
     if (typeof a === "string" || typeof b === "string") return bentuk(a) + bentuk(b);
@@ -31,11 +100,7 @@ function perkalian(a,b) {
     return a*b;
 }
 function bagi(a,b,pos) { periksa(b !== 0, "Pembagian dengan nol" + pos); return a / b; }
-function sisa(a,b,pos) {
-    periksa(b !== 0, "Modulo dengan nol" + pos);
-    const r = a % b;
-    return r && (r < 0) !== (b < 0) ? r+b : r;
-}
+function sisa(a,b,pos) { return m_moduloNilai(a,b,pos); }
 function acuan(o,k) {
     const teks = typeof o === "string";
     if (teks) o = Array.from(o);
@@ -60,9 +125,7 @@ function setara(a,b) {
     if (a === b) return true;
     if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
     if (a[tipeKelas] || b[tipeKelas] || Array.isArray(a) !== Array.isArray(b)) return false;
-    const keys = Object.keys(a);
-    return keys.length === Object.keys(b).length &&
-        keys.every(k => Object.hasOwn(b,k) && setara(a[k],b[k]));
+    return m_setaraIsi(a,b);
 }
 function m_contains(o,k) { return Array.isArray(o) ? o.some(x => setara(x,k)) :
     typeof o === "string" ? o.includes(k) : Object.hasOwn(o,k); }
@@ -124,19 +187,20 @@ function metode(o,k,...a) {
         case "upper": return o.toUpperCase();
         case "lower": return o.toLowerCase();
         case "panjang": case "len": case "length": return m_panjang(o);
-        case "peta": return o.map(x => a[0](x));
-        case "saring": return o.filter(x => benar(a[0](x)));
-        case "jumlah": return o.reduce(tambah, 0);
+        case "peta": case "saring": case "jumlah": return m_olahDaftar(o,k,a[0]);
         default: throw Error("Metode tidak dikenal: " + k);
     }
 }
 function m_rentang(a,b,s=1) {
     if (b === undefined) { b=a; a=0; }
-    periksa(s !== 0, "Langkah rentang tidak boleh nol");
-    const xs=[]; for(let i=a; s>0 ? i<b : i>b; i+=s) xs.push(i);
-    return xs;
+    return m_rentangNilai(a,b,s);
 }
-function m_cetak(...args) { console.log(m_join(args," ")); }
+function m_cetak(...args) {
+    const s = m_join(args," ");
+    if (sesi?.keluar) sesi.keluar.push(s);
+    else if (qjs) std.out.puts(s+"\n");
+    else console.log(s);
+}
 function m_tipe(x) {
     if (x?.[tipeKelas]) return x[tipeKelas].nama;
     if (x == null) return "null";
@@ -149,17 +213,233 @@ const m_trim = s => s.trim(), m_keys = Object.keys, m_values = Object.values;
 const m_int = x => Math.trunc(Number(x)), m_float = Number, m_bool = benar;
 const m_akar = Math.sqrt, m_abs = Math.abs, m_min = Math.min, m_max = Math.max;
 const m_bilang = m_cetak, m_ucapkan = m_cetak, m_tulis = m_cetak, m_tampilkan = m_cetak, m_print = m_cetak;
-const m_JSON = {teks: (x,rapi) => rapi ? JSON.stringify(x,null,2) : bentuk(x,true), urai: JSON.parse};
-const m_Kripto = {sha256: s => require("node:crypto").createHash("sha256").update(s).digest("hex")};
-const m_Berkas = {bacaTeks: p => fs.readFileSync(p,"utf8").replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n")};
+// Primitif I/O, jam dan ekspresi reguler milik target.
+const m_geser32 = (x,n) => x >>> n, m_dan32 = (a,b) => (a & b) >>> 0;
+const m_putar32 = (x,n) => ((x >>> n) | (x << (32-n))) >>> 0;
+const m_xor32 = (x,y,z) => (x ^ y ^ z) >>> 0;
+const m_oktetUTF8 = s => Array.from(encodeURIComponent(s).replace(/%([0-9A-F]{2})/g,(_,hex)=>String.fromCharCode(parseInt(hex,16))),c=>c.charCodeAt(0));
+const m_osBaca = bacaTeks, m_osSimpan = terbit;
+const m_osAda = p => qjs ? !os.stat(p)[1] : fs.existsSync(p);
+const m_osEnv = k => (qjs ? std.getenv(k) : process.env[k]) ?? null;
+const m_osWaktu = Date.now, m_osUrai = JSON.parse, m_osRapi = x => JSON.stringify(x,null,2);
+const m_osPola = (p,s) => {
+    const m = new RegExp(p,"u").exec(s);
+    return m && [m[0],Array.from(s.slice(0,m.index)).length,m.slice(1).map(x=>x??"")];
+};
+const m_osSemua = (p,s) => Array.from(s.matchAll(new RegExp(p,"gu")),m=>Array.from(m,x=>x??""));
+const m_osGanti = (p,g,s) => s.replace(new RegExp(p,"gu"),()=>g);
+const m_osPecah = (p,s) => s.split(new RegExp(p,"gu"));
+const m_osInduk = p => {
+    if (!qjs) fs.mkdirSync(require("node:path").dirname(p),{recursive:true});
+    else {
+        p = p.replaceAll("\\","/");
+        const dirs = p.split("/");
+        dirs.pop();
+        let here = p.startsWith("/") ? "/" : ".";
+        if (os.platform === "win32" && /^[a-z]:$/i.test(dirs[0])) here = dirs.shift() + "/";
+        for (const part of dirs) {
+            if (!part || part === ".") continue;
+            here += "/" + part;
+            if (!m_osAda(here) && os.mkdir(here,0o755) !== 0 && !m_osAda(here))
+                throw Error("Gagal membuat direktori " + here);
+        }
+    }
+};
 let masukanBaris;
 function m_masukan() {
-    masukanBaris ??= fs.readFileSync(0,"utf8").split(/\r?\n/);
+    if (qjs && sesi?.masukan == null) return std.in.getline() ?? "";
+    masukanBaris ??= (sesi?.masukan ?? fs.readFileSync(0,"utf8")).split(/\r?\n/);
     return masukanBaris.shift() ?? "";
 }
-try {
+"""
+tetap sumberDasar = r"""// Pustaka dasar yang dikompilasi bersama setiap program.
+// Nama internal tidak dicampur dengan ruang nama program pengguna.
+tugas bentukNilai(x, rinci) {
+    jika x == kosong { kembalikan "null" }
+    buat jenis = tipe(x)
+    jika jenis == "list" {
+        buat item = []
+        untuk setiap v dari x { item.push(bentukNilai(v, benar)) }
+        kembalikan "[" + gabungAsli(item, ", ") + "]"
+    }
+    jika jenis == "map" {
+        buat item = []
+        untuk setiap k dari keys(x) {
+            item.push(kutipAsli(k) + ": " + bentukNilai(x[k], benar))
+        }
+        kembalikan "{" + gabungAsli(item, ", ") + "}"
+    }
+    jika rinci dan jenis == "string" { kembalikan kutipAsli(x) }
+    kembalikan teksAsli(x)
+}
+
+tugas setaraIsi(a, b) {
+    buat nama = keys(a)
+    jika panjang(nama) != panjang(keys(b)) { kembalikan salah }
+    untuk setiap k dari nama {
+        jika bukan punyaAsli(b, k) { kembalikan salah }
+        jika bidangAsli(a,k) != bidangAsli(b,k) { kembalikan salah }
+    }
+    kembalikan benar
+}
+
+tugas rentangNilai(a, b, langkahNilai) {
+    assert(langkahNilai != 0, "Langkah rentang tidak boleh nol")
+    buat hasil = []
+    saat (langkahNilai > 0 dan a < b) atau (langkahNilai < 0 dan a > b) {
+        hasil.push(a)
+        a += langkahNilai
+    }
+    kembalikan hasil
+}
+
+tugas olahDaftar(xs, metodeDaftar, fnDaftar) {
+    buat hasil = []
+    buat jumlah = 0
+    untuk setiap v dari xs {
+        jika metodeDaftar == "jumlah" { jumlah += v }
+        selain jika metodeDaftar == "peta" { hasil.push(fnDaftar(v)) }
+        selain jika fnDaftar(v) { hasil.push(v) }
+    }
+    jika metodeDaftar == "jumlah" { kembalikan jumlah }
+    kembalikan hasil
+}
+
+tugas moduloNilai(a, b, tempat) {
+    assert(b != 0, "Modulo dengan nol" + tempat)
+    buat r = sisaAsli(a,b)
+    jika r != 0 dan (r < 0) != (b < 0) { kembalikan r + b }
+    kembalikan r
+}
+
+modul JSON {
+    tugas teks(x, rapi = salah) {
+        jika rapi { kembalikan osRapi(x) }
+        kembalikan bentukNilai(x, benar)
+    }
+    tugas urai(s) { kembalikan osUrai(s) }
+}
+
+modul Berkas {
+    tugas bacaTeks(p) { kembalikan osBaca(p) }
+    tugas tulisTeks(p, isi) {
+        osInduk(p)
+        osSimpan(p, teks(isi))
+        kembalikan benar
+    }
+    tugas bacaJSON(p) { kembalikan JSON.urai(bacaTeks(p)) }
+    tugas tulisJSON(p,x) { kembalikan tulisTeks(p, JSON.teks(x, benar)) }
+    tugas ada(p) { kembalikan osAda(p) }
+    tugas env(k, cadangan = "") { kembalikan osEnv(k) ?? teks(cadangan) }
+}
+
+modul Waktu {
+    tugas ms() { kembalikan osWaktu() }
+    tugas sekarang() { kembalikan ms() / 1000 }
+    tugas ukur(aksi) {
+        buat mulai = ms()
+        buat hasil = aksi()
+        kembalikan {hasil: hasil, ms: ms() - mulai}
+    }
+}
+
+modul Regex {
+    tugas cocok(p, s) { kembalikan osPola(p,s) != kosong }
+    tugas cari(p, s) {
+        buat hasil = osPola(p,s)
+        jika hasil == kosong { kembalikan kosong }
+        kembalikan {teks: hasil[0], mulai: hasil[1], akhir: hasil[1] + panjang(hasil[0]), grup: hasil[2]}
+    }
+    tugas cariSemua(p,s) {
+        buat daftar = []
+        untuk setiap temuan dari osSemua(p,s) {
+            jika panjang(temuan) == 1 { daftar.push(temuan[0]) }
+            selain jika panjang(temuan) == 2 { daftar.push(temuan[1]) }
+            selainnya { daftar.push(temuan.irisan(1)) }
+        }
+        kembalikan daftar
+    }
+    tugas ganti(p,g,s) { kembalikan osGanti(p,g,s) }
+    tugas pecah(p,s) { kembalikan osPecah(p,s) }
+}
+
+// SHA-256 menurut FIPS 180-4 bagian 4.2.2, 5 dan 6.2. Pesan adalah teks UTF-8.
+modul Kripto {
+    tugas sha256(s) {
+        buat kata = [
+            0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+            0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+            0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+            0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+            0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+            0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+            0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+            0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]
+        buat nilai = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]
+        buat data = oktetUTF8(teks(s))
+        buat bit = panjang(data) * 8
+        data.push(128)
+        saat panjang(data) % 64 != 56 { data.push(0) }
+        buat skala = 256 ** 7
+        ulangi 8 kali {
+            data.push(int(bit / skala) % 256)
+            skala = skala / 256
+        }
+        buat awal = 0
+        saat awal < panjang(data) {
+            buat w = []
+            ulangi 16 kali {
+                buat n = 0
+                ulangi 4 kali {
+                    n = n * 256 + data[awal]
+                    awal += 1
+                }
+                w.push(n)
+            }
+            untuk setiap j dari rentang(16,64) {
+                buat x = w[j-15]
+                buat y = w[j-2]
+                buat u = xor32(putar32(x,7),putar32(x,18),geser32(x,3))
+                buat v = xor32(putar32(y,17),putar32(y,19),geser32(y,10))
+                w.push(geser32(w[j-16] + u + w[j-7] + v,0))
+            }
+            buat a = nilai[0]
+            buat b = nilai[1]
+            buat c = nilai[2]
+            buat d = nilai[3]
+            buat e = nilai[4]
+            buat f = nilai[5]
+            buat g = nilai[6]
+            buat h = nilai[7]
+            untuk setiap j dari rentang(64) {
+                buat pilih = xor32(dan32(e,f),dan32(xor32(e,0xffffffff,0),g),0)
+                buat mayoritas = xor32(dan32(a,b),dan32(a,c),dan32(b,c))
+                buat p = h + xor32(putar32(e,6),putar32(e,11),putar32(e,25)) + pilih + kata[j] + w[j]
+                buat q = xor32(putar32(a,2),putar32(a,13),putar32(a,22)) + mayoritas
+                h = g
+                g = f
+                f = e
+                e = geser32(d+p,0)
+                d = c
+                c = b
+                b = a
+                a = geser32(p+q,0)
+            }
+            buat blok = [a,b,c,d,e,f,g,h]
+            untuk setiap j dari rentang(8) { nilai[j] = geser32(nilai[j] + blok[j],0) }
+        }
+        buat hasil = ""
+        buat heksa = "0123456789abcdef"
+        untuk setiap n dari nilai {
+            untuk setiap j dari rentang(28,-1,-4) { hasil += heksa[dan32(geser32(n,j),15)] }
+        }
+        kembalikan hasil
+    }
+}
 """
 tetap penutup = r"""} catch (galat) {
+    if (sesi) throw galat;
+    if (qjs) { std.err.puts("Galat Mohede: " + galat.message + "\n"); std.exit(1); }
     console.error("Galat Mohede: " + galat.message);
     process.exitCode = 1;
 }"""
@@ -621,10 +901,16 @@ tugas muatModul(p) {
     buat folder = split(p.lokasi.ganti("\\", "/"), "/")
     folder.pop()
     folder.push(relatif)
-    buat jalur = join(folder, "/")
-    jika p.dalamImpor >= 24 { keliru(p, "Impor melingkar atau terlalu dalam") }
-    buat hasil = terjemah(jalur, p.dalamImpor + 1)
-    kembalikan "const " + nama + "=(()=>{\n" + hasil + "\n})();"
+    buat jalur = normalJalur(join(folder, "/"))
+    jika p.proyek.aktif.get(jalur, salah) { keliru(p, "Impor melingkar: " + jalur) }
+    jika bukan p.proyek.indeks.contains(jalur) {
+        jika p.dalamImpor >= 48 { keliru(p, "Impor terlalu dalam") }
+        buat id = teks(panjang(keys(p.proyek.indeks)))
+        p.proyek.indeks[jalur] = id
+        buat hasil = terjemah(jalur, p.dalamImpor + 1, p.proyek)
+        p.proyek.modulJS.push("let cache" + id + ";\nfunction muat" + id + "(){return cache" + id + "??=(()=>{\n" + hasil + "\n})();}")
+    }
+    kembalikan "const " + nama + "=muat" + p.proyek.indeks[jalur] + "();"
 }
 
 tugas komponenJS(p) {
@@ -885,17 +1171,145 @@ tugas pernyataan(p) {
     kembalikan js + ";"
 }
 
-tugas terjemah(lokasi, dalamImpor) {
-    buat sumber = Berkas.bacaTeks(lokasi)
-    buat p = {deret: pindai(sumber, lokasi), pos: 0, lokasi: lokasi, kedalaman: 0, publik: [], dalamImpor: dalamImpor}
-    buat hasil = []
-    saat lihat(p) != "" {
-        hasil.push(pernyataan(p))
+// Tabel modul per kompilasi. Definisi dimuat saat pernyataan impor dijalankan.
+tugas normalJalur(jalur) {
+    buat nama = jalur.ganti("\\", "/")
+    buat bagian = []
+    untuk setiap ruas dari split(nama, "/") {
+        jika ruas == "" atau ruas == "." { lanjut }
+        jika ruas == ".." dan panjang(bagian) > 0 dan bagian[-1] != ".." {
+            bagian.pop()
+        } selainnya { bagian.push(ruas) }
     }
+    buat awal = ""
+    jika nama.startswith("/") { awal = "/" }
+    jika nama.startswith("//") { awal = "//" }
+    kembalikan awal + join(bagian, "/")
+}
+
+tugas terjemahTeks(sumber, lokasi, dalamImpor, proyek) {
+    buat p = {deret: pindai(sumber, lokasi), pos: 0, lokasi: lokasi, kedalaman: 0, publik: [],
+        dalamImpor: dalamImpor, proyek: proyek}
+    buat hasil = []
+    saat lihat(p) != "" { hasil.push(pernyataan(p)) }
     jika dalamImpor > 0 { hasil.push("return {" + join(p.publik, ",") + "};") }
     kembalikan join(hasil, "\n")
 }
 
-buat jalurUtama = masukan()
-buat kodeUtama = terjemah(jalurUtama, 0)
-cetak(prolog + kodeUtama + "\n" + penutup)
+tugas terjemah(lokasi, kedalaman, proyek) {
+    proyek.aktif[lokasi] = benar
+    buat kode = terjemahTeks(Berkas.bacaTeks(lokasi), lokasi, kedalaman, proyek)
+    proyek.aktif[lokasi] = salah
+    kembalikan kode
+}
+
+tugas bangunSumber(jalur) {
+    buat proyek = {aktif: {}, indeks: {}, modulJS: []}
+    buat dasar = terjemahTeks(sumberDasar, "<pustaka dasar>", 0, proyek)
+    buat kode = terjemah(normalJalur(jalur), 0, proyek)
+    kembalikan prolog + dasar + "\ntry {\n" + join(proyek.modulJS, "\n") + "\n" + kode + "\n" + penutup
+}
+
+// Penggerak dan kompiler ikut dibangun kembali dalam setiap generasi.
+// Mesin lama hanya menyediakan protokol satu baris saat membuat benih.
+tugas argumenKompiler() {
+    coba { kembalikan Sistem.argumen() }
+    tangkap tanpaAntarmuka { kembalikan [] }
+}
+
+tugas arahan() {
+    cetak("Mohede 3.4.0 | kompiler mandiri")
+    cetak("mohede jalan program.mhd")
+    cetak("mohede periksa program.mhd")
+    cetak("mohede bangun program.mhd -o program.cjs")
+    cetak("mohede mandiri --uji [-o kompiler.cjs]")
+}
+
+tugas tujuanSah(jalur, diri) {
+    assert(jalur.lower().endswith(".cjs"), "Tujuan harus berakhiran .cjs")
+    Sistem.indukFolder(jalur)
+    buat nama = Sistem.lokasi(jalur).lower()
+    assert(nama != diri.lower() dan bukan nama.endswith("/benih.cjs"), "Benih dilindungi")
+}
+
+tugas utamaMandiri(args) {
+    jika panjang(args) == 0 {
+        cetak(bangunSumber(masukan()))
+        kembalikan
+    }
+    buat aksi = args[0]
+    jika ["versi","version","--version"].contains(aksi) {
+        cetak("Mohede 3.4.0 (mandiri ES2022)")
+        kembalikan
+    }
+    jika ["--help","-h","bantuan"].contains(aksi) { arahan(); kembalikan }
+    buat jalan = ["jalan","run"].contains(aksi)
+    buat periksa = ["periksa","check"].contains(aksi)
+    buat mandiri = aksi == "mandiri"
+    buat i = 1
+    jika aksi.endswith(".mhd") atau aksi.endswith(".ns") {
+        jalan = benar
+        i = 0
+    }
+    assert(jalan atau periksa atau mandiri atau aksi == "bangun" atau aksi == "build", "Perintah tidak dikenal: " + aksi)
+    buat berkas = ""
+    buat tujuan = ""
+    buat uji = salah
+    saat i < panjang(args) {
+        buat arg = args[i]
+        i += 1
+        jika arg == "-o" atau arg == "--output" {
+            assert(bukan jalan dan bukan periksa dan tujuan == "" dan i < panjang(args), "Tujuan -o tidak valid")
+            tujuan = args[i]
+            assert(tujuan != "", "Tujuan tidak boleh kosong")
+            i += 1
+        } selain jika arg == "--uji" dan mandiri {
+            uji = benar
+        } selain jika arg == "--benih" dan mandiri {
+            lanjut
+        } selain jika arg == "--tanpa-python" {
+            lanjut
+        } selainnya {
+            assert(berkas == "" dan (arg.lower().endswith(".mhd") atau arg.lower().endswith(".ns")), "Argumen tidak dikenal: " + arg)
+            berkas = arg
+        }
+    }
+    buat diri = Sistem.program()
+    buat hasil = ""
+    jika mandiri dan (uji atau berkas == "") {
+        buat folder = split(diri, "/")
+        folder.pop()
+        folder.push("kompiler.mhd")
+        buat sumber = join(folder, "/")
+        hasil = bangunSumber(sumber)
+        Sistem.periksa(hasil)
+        jika uji {
+            buat ulang = Sistem.proses(hasil, sumber)
+            assert(hasil == ulang, "Hasil kompilasi dua generasi berbeda")
+            cetak("Dua generasi identik")
+        }
+    }
+    jika berkas != "" {
+        hasil = bangunSumber(berkas)
+        Sistem.periksa(hasil)
+    }
+    assert(hasil != "", "Nama sumber .mhd diperlukan")
+    jika jalan { Sistem.mulai(hasil); kembalikan }
+    jika periksa { cetak("Sintaks benar", berkas); kembalikan }
+    jika tujuan == "" {
+        jika berkas == "" {
+            jika uji { kembalikan }
+            tujuan = "kompiler.cjs"
+        } selainnya {
+            buat bagian = split(berkas, ".")
+            bagian.pop()
+            bagian.push("cjs")
+            tujuan = join(bagian, ".")
+        }
+    }
+    tujuanSah(tujuan, diri)
+    Sistem.terbit(tujuan, hasil + "\n")
+    cetak("Hasil mandiri:", tujuan)
+}
+
+utamaMandiri(argumenKompiler())

@@ -1,0 +1,25 @@
+// Uji hasil kompilasi, tidak memerlukan interpreter lama.
+impor "../pustaka/Alur.mhd" sebagai Alur
+impor "../pustaka/Tabel.mhd" sebagai Tabel
+
+buat rangkaian = [["buat", []], ["ukur", ["buat"]], ["uji", ["buat"]], ["rilis", ["uji","ukur"]]]
+buat rencana = Alur.jalurKritis(rangkaian, {buat: 2, ukur: 1, uji: 4, rilis: 2})
+assert(rencana.ok dan rencana.durasi == 8)
+assert(rencana.jalur == ["buat","uji","rilis"])
+buat baris = [{id: "001", isi: "Nö 🌱"}, {id: "002", isi: "baris\nbaru, \"kutip\""}]
+buat csv = Tabel.tulisCSV(["id","isi"], baris, ",")
+assert(csv.ok dan Tabel.bacaCSV(csv.teks, ",").data == baris)
+assert(JSON.urai(JSON.teks(baris)) == baris)
+assert(panjang("Nö 🌱") == 4)
+assert([-5 % 3, 5 % -3] == [1,-1])
+assert(rentang(6, 0, -2).peta((n) => n * n).saring((n) => n > 4).jumlah() == 52)
+assert(Regex.cocok("[0-9]+", "kode 19"))
+buat cocok = Regex.cari("([0-9]+)", "🌱 42")
+assert(cocok.grup == ["42"] dan cocok.mulai == 2 dan cocok.akhir == 4)
+assert(Regex.pecah("[, ]+", "a, b c") == ["a","b","c"])
+assert(Regex.cariSemua("[0-9]+", "a1,b22") == ["1","22"])
+assert(Regex.ganti("[0-9]+", "x", "a1,b22") == "ax,bx")
+assert(Waktu.ukur(tugas() { kembalikan 40 + 2 }).hasil == 42)
+assert(Berkas.env("MOHEDE_UJI_TIDAK_DIISI", "ya") == "ya")
+assert(Kripto.sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+cetak("Pustaka mandiri lulus")

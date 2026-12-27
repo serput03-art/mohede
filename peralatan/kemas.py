@@ -30,7 +30,8 @@ def sumber():
                  ".github/workflows/portabel.yml", ".github/workflows/uji-unit.yml",
                  ".github/workflows/docker.yml", "Dockerfile", ".dockerignore",
                  "kontainer/halo.mhd", "kontainer/uji.sh", "docs/docker.md",
-                 "docs/linguist.md", "peralatan/statistik.mhd",
+                 "docs/linguist.md", "peralatan/statistik.mhd", "peralatan/pasang-mandiri.ps1",
+                 "mohede.sh", "tests/mandiri.mhd", "tests/mandiri-murni.test.cjs",
                  "tests/dukungan_native.py", "tests/mandiri.test.cjs", ".gitattributes", ".gitignore",
                  "AGENTS.md", "ROADMAP_KALAHKAN_PYTHON.md", "vscode-mohede/LICENSE",
                  "vscode-mohede/.vscodeignore"):

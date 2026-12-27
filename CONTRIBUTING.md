@@ -4,21 +4,23 @@ Jika menemukan masalah, [buka issue](https://github.com/serput03-art/mohede/issu
 
 ## Mulai dari sumber 3.4.0
 
+Pasang [QuickJS](docs/mandiri.md) dengan dukungan `--std`. Di Windows, setelah mengunduh repositori, jalankan `.\peralatan\pasang-mandiri.ps1` dari PowerShell dan ganti `sh mohede.sh` dengan `.\mohede.cmd`.
+
 Gunakan tombol **Fork** di GitHub. Ganti `NAMA_ANDA` dengan akun pemilik fork lalu buat cabang kerja.
 
 ```sh
 git clone https://github.com/NAMA_ANDA/mohede.git
 cd mohede
 git switch -c perbaikan/contoh
-node peralatan/mandiri.cjs --benih --uji
-node --test tests/mandiri.test.cjs
+sh mohede.sh mandiri --uji
+sh mohede.sh jalan tests/mandiri.mhd
 ```
 
 Jika fork Anda tertinggal, gunakan **Sync fork** di GitHub sebelum mengunduhnya. Untuk mencoba contoh tanpa memasang alat kompilasi di komputer, ikuti [panduan Docker](docs/docker.md).
 
 Kami juga menyambut contoh proyek nyata dalam Mohede. Sertakan cara menjalankan berkas `.mhd` dan keluaran yang diharapkan. [Panduan GitHub Linguist](docs/linguist.md) menjelaskan bagaimana penggunaan di berbagai proyek dapat membantu pengenalan bahasa.
 
-Dua pengujian Node di atas cukup untuk mulai membaca kompiler mandiri. Gunakan Node.js 22 atau lebih baru. Python 3.10+ dengan pustaka standar menjalankan CLI lengkap. Siapkan GCC dan G++ yang mendukung C++23, beserta binutils, untuk membangun VM dan menjalankan rangkaian pengujian native.
+Untuk menguji kompatibilitas Node.js 22 atau lebih baru, jalankan `node --test tests/mandiri.test.cjs tests/mandiri-murni.test.cjs`. Python 3.10+ dengan pustaka standar menjalankan CLI lengkap. Siapkan GCC dan G++ yang mendukung C++23, beserta binutils, untuk membangun VM dan menjalankan rangkaian pengujian native.
 
 ## Pilih area kerja
 

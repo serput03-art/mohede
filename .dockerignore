@@ -1,10 +1,6 @@
 **
 !Dockerfile
-!native_cli/
-!native_cli/mohede_*.hpp
-!native_cli/mohede_main.cpp
-!mohede/
-!mohede/lumbung.hpp
+!mohede.sh
 !kontainer/
 !kontainer/halo.mhd
 !pustaka/
@@ -12,8 +8,8 @@
 !mohede_mandiri/
 !mohede_mandiri/kompiler.mhd
 !mohede_mandiri/benih.cjs
-!peralatan/
-!peralatan/mandiri.cjs
+!tests/
+!tests/mandiri.mhd
 !examples/
 !examples/34_alur.mhd
 !examples/35_tabel.mhd

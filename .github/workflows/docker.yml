@@ -6,10 +6,9 @@ on:
       - .dockerignore
       - .github/workflows/docker.yml
       - kontainer/**
-      - native_cli/**
-      - mohede/lumbung.hpp
+      - mohede.sh
+      - tests/mandiri.mhd
       - mohede_mandiri/**
-      - peralatan/mandiri.cjs
       - peralatan/statistik.mhd
       - pustaka/**
       - examples/3[45]_*.mhd
@@ -35,14 +34,28 @@ jobs:
           persist-credentials: false
       - name: Bangun image pada arsitektur runner
         run: docker build -t mohede:uji .
-      - name: Jalankan Mohede dan uji dua generasi tanpa Python
+      - name: Jalankan Mohede tanpa Python, C++, Node.js maupun benih awal
         run: sh kontainer/uji.sh mohede:uji
       - name: Periksa berkas Mohede dan tata bahasa editor
         shell: bash
         run: |
-          git ls-files -- '*.mhd' > "$RUNNER_TEMP/sumber.txt"
+          git ls-files > "$RUNNER_TEMP/sumber.txt"
           docker run --rm -i --network none --read-only \
             --mount "type=bind,src=$PWD,dst=/kerja,readonly" \
             mohede:uji run peralatan/statistik.mhd < "$RUNNER_TEMP/sumber.txt" \
             | tee "$RUNNER_TEMP/statistik.txt"
-          grep -Fx "Mohede | $(wc -l < "$RUNNER_TEMP/sumber.txt") berkas .mhd" "$RUNNER_TEMP/statistik.txt"
+          grep -Fx "Mohede | $(git ls-files -- '*.mhd' | wc -l) berkas .mhd" "$RUNNER_TEMP/statistik.txt"
+          grep -F 'Mohede (.mhd) |' "$RUNNER_TEMP/statistik.txt"
+      - name: Kemas kompiler, pustaka dan contoh mandiri
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          git archive --format=zip -o mohede-3.4.0-mandiri.zip HEAD \
+            mohede.cmd mohede.bat mohede.sh mohede_mandiri/kompiler.mhd \
+            mohede_mandiri/benih.cjs pustaka tests/mandiri.mhd kontainer/halo.mhd \
+            peralatan/pasang-mandiri.ps1 examples/34_alur.mhd examples/35_tabel.mhd docs/mandiri.md
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-24.04'
+        with:
+          name: mohede-3.4.0-mandiri
+          path: mohede-3.4.0-mandiri.zip
+          if-no-files-found: error

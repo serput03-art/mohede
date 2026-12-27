@@ -2,9 +2,22 @@
 
 Pengujian lokal tanggal 27 Desember 2026 menggunakan Windows x64, Python 3.15.2, Node.js 24.22.1 dan MinGW-w64 GCC/G++ 14.0.1. Mode tanpa layar aktif untuk pengujian GUI. Mesin dan CLI Python memakai pustaka standar.
 
-## Kompiler mandiri
+## Kompiler mandiri di QuickJS
 
-Empat jalur berikut menerjemahkan [sumber yang sama](mohede_mandiri/kompiler.mhd) menjadi **45.740 byte identik** setelah menyamakan akhir baris ke LF. Nilai SHA-256 keluaran UTF-8 adalah `07e18b01581d0f5a980a193d95b03133d698a713839fe24c7d54489bdb5dc212`.
+Kompiler dan penggerak perintah berada di [kompiler.mhd](mohede_mandiri/kompiler.mhd). [Langkah reproduksi](docs/mandiri.md) menghasilkan **74.913 byte identik** pada generasi pertama, kedua dan ketiga. SHA-256 keluaran UTF-8 dengan akhir baris LF adalah `0d4fa1f004eb82c8a6d41ab89ee80cd2b67397f5033e055ac4d56b3fb141f37b`.
+
+- Pengujian memakai QuickJS 2026-06-04 di Windows x64 dan QuickJS 2025-04-26 di Alpine Linux. [Uji pustaka](tests/mandiri.mhd) dijalankan oleh kompiler hasil pembangunan.
+- Image `mohede/mohede:3.4.0-mandiri` untuk Linux AMD64 dan ARM64 memakai generasi ketiga tanpa Python, Node.js, VM C++ atau berkas benih awal. Digest indeks saat penerbitan adalah `sha256:058ecd08876971cf7d4f8577871973336724bc8d9a76e372268ddc34f26a8d0b`.
+- Sepuluh tes kompatibilitas dalam `tests/mandiri.test.cjs` dan `tests/mandiri-murni.test.cjs` lulus. Node.js dipakai untuk pengujian ini.
+- Cakupan ini berlaku untuk [profil mandiri](docs/mandiri.md). Implementasi klasik untuk modul lain masih tersedia di repositori.
+
+## Arsip pengujian awal 3.4.0 sebelum perubahan QuickJS
+
+Hasil di bawah memakai [revisi 997446c](https://github.com/serput03-art/mohede/tree/997446c) dan menggambarkan versi lama dari kompiler serta runtime.
+
+### Kompiler mandiri
+
+Empat jalur berikut menerjemahkan [sumber yang sama](https://github.com/serput03-art/mohede/blob/997446c/mohede_mandiri/kompiler.mhd) menjadi **45.740 byte identik** setelah menyamakan akhir baris ke LF. Nilai SHA-256 keluaran UTF-8 adalah `07e18b01581d0f5a980a193d95b03133d698a713839fe24c7d54489bdb5dc212`.
 
 | Jalur awal | Pemeriksaan |
 |---|---|

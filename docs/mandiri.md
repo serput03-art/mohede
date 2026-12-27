@@ -1,10 +1,10 @@
 # Kompiler mandiri Mohede 3.4.0
 
-[`kompiler.mhd`](../mohede_mandiri/kompiler.mhd) membaca kode Mohede, memecahnya menjadi token, mengurai ekspresi dan pernyataan, lalu menghasilkan JavaScript ES2022. Bahasa yang bisa diterjemahkannya sudah cukup untuk menulis kompiler itu sendiri. Hasil akhirnya adalah satu berkas CommonJS yang berjalan di Node.js.
+[kompiler.mhd](../mohede_mandiri/kompiler.mhd) memuat pemindai, parser, pembangkit kode ES2022, penggerak perintah dan sumber pustaka dasar. Semua bagian ini dibangun ulang dari satu berkas. Hasilnya berjalan dengan [QuickJS](https://bellard.org/quickjs/) yang ditulis dalam C. Tidak perlu Python, kompiler C++, pustaka standar C++ atau Node.js. Node.js 22 ke atas juga dapat menjalankan hasilnya.
 
-## Coba dengan satu berkas
+## Menjalankan program
 
-Dari akar repositori, simpan program berikut sebagai `halo.mhd`.
+Dari akar proyek, simpan contoh berikut dalam `halo.mhd`.
 
 ```mohede
 tugas kuadrat(n) {
@@ -13,47 +13,60 @@ tugas kuadrat(n) {
 cetak("Ya'ahowu!", kuadrat(7))
 ```
 
-Gunakan Node.js 22 atau lebih baru. Tidak ada langkah `npm install`.
+Di Windows x64, jalankan pemasang dari PowerShell. Pemasang memeriksa SHA-256 [arsip QuickJS](https://bellard.org/quickjs/binary_releases/) dan menyimpan mesin di `bin/quickjs-mandiri/` dalam proyek. Folder proyek dapat berisi spasi. Jika sudah ada `qjs.exe` di PATH, peluncur juga bisa memakainya.
 
-```sh
-node peralatan/mandiri.cjs --benih --uji
-node peralatan/mandiri.cjs --benih halo.mhd -o bin/halo.cjs
-node bin/halo.cjs
+```powershell
+.\peralatan\pasang-mandiri.ps1
+.\mohede.cmd periksa halo.mhd
+.\mohede.cmd jalan halo.mhd
+.\mohede.cmd bangun halo.mhd -o bin/halo.cjs
+.\bin\quickjs-mandiri\qjs.exe --std bin/halo.cjs
 ```
 
-Keluaran program adalah `Ya'ahowu! 49`. Pindahkan `halo.cjs` ke direktori baru dan jalankan kembali. Modul Mohede yang diimpor sudah ikut di dalamnya. Berkas data yang dibaca program saat berjalan tetap perlu tersedia.
-
-Tanpa nama sumber, hasilnya `bin/kompiler.cjs`. Dengan nama sumber tanpa `-o`, hasilnya berada di samping berkas `.mhd` atau `.ns`. Penggerak memeriksa sintaks keluaran melalui `node --check` sebelum mengganti berkas tujuan. Ia tidak menjalankan program pengguna saat membangun.
-
-## Bagaimana self-hosting diuji
-
-1. **Tahap awal.** `--benih` memakai [benih.cjs](../mohede_mandiri/benih.cjs) yang ikut di repositori. Tanpa opsi ini, [penggerak](../peralatan/mandiri.cjs) memilih VM native jika tersedia. Jika VM belum dibangun, pemanggilan dari `python mohede.py mandiri` memakai interpreter dan pemanggilan langsung lewat Node memakai benih.
-2. **Generasi pertama.** Jalankan kompiler awal pada `kompiler.mhd`. Simpan teks keluaran sebagai program Node.js baru.
-3. **Generasi kedua.** Dengan `--uji`, jalankan generasi pertama pada sumber yang sama. Perintah gagal jika teks kedua keluaran berbeda setelah CRLF diseragamkan ke LF.
-4. **Uji program lain.** Uji Node menghapus isi `PATH` pada proses anak dan memakai jalur absolut untuk Node. Ia menguji kompilasi ulang, program baru, contoh, kesalahan sintaks dan kesalahan saat program berjalan. Uji Python juga membandingkan keluaran beberapa contoh dengan interpreter.
+Di Linux atau macOS, pasang QuickJS dengan dukungan `--std`. Di Alpine Linux 3.23 paketnya bernama `quickjs`.
 
 ```sh
-node --test tests/mandiri.test.cjs
+sh mohede.sh periksa halo.mhd
+sh mohede.sh jalan halo.mhd
+sh mohede.sh bangun halo.mhd -o bin/halo.cjs
+qjs --std bin/halo.cjs
+```
+
+Hasilnya `Ya'ahowu! 49`. Perintah `periksa` memeriksa sintaks sumber dan hasil tanpa menjalankan program. `bangun` menulis kode ke berkas sementara sebelum menerbitkan keluaran, dan menolak penggantian benih. Modul yang diimpor ikut dalam hasil. Berkas data yang dibaca saat program berjalan harus tetap tersedia.
+
+## Ulangi pengujian self-hosting
+
+```sh
+sh mohede.sh mandiri --uji
+sh mohede.sh bangun mohede_mandiri/kompiler.mhd -o bin/satu.cjs
+qjs --std bin/satu.cjs bangun mohede_mandiri/kompiler.mhd -o bin/dua.cjs
+qjs --std bin/dua.cjs bangun mohede_mandiri/kompiler.mhd -o bin/tiga.cjs
+cmp mohede_mandiri/benih.cjs bin/satu.cjs
+cmp bin/satu.cjs bin/dua.cjs
+cmp bin/dua.cjs bin/tiga.cjs
+qjs --std bin/tiga.cjs jalan tests/mandiri.mhd
+```
+
+1. [benih.cjs](../mohede_mandiri/benih.cjs) adalah hasil kompilasi yang disimpan di Git agar orang bisa memulai tanpa alat versi lama.
+2. Setiap generasi membaca kembali `kompiler.mhd` dan menghasilkan pengganti dirinya dengan seluruh perintah yang sama. `mandiri --uji` mencari sumber ini di samping kompiler yang dijalankan. Gunakan `bangun` dengan jalur sumber eksplisit jika memindahkan hasil ke folder lain.
+3. [Dockerfile](https://github.com/serput03-art/mohede/blob/main/Dockerfile) menghapus benih sebelum generasi kedua dan menghapus generasi pertama sebelum generasi ketiga. Image akhir hanya menerima hasil terakhir beserta sumber untuk pengujian ulang, pustaka, contoh dan peluncur. QuickJS mengeksekusi JavaScript yang dihasilkan.
+4. Pengujian di `tests/mandiri.mhd` menjalankan kode lain dengan kompiler baru. Cakupannya meliputi CSV, graf, daftar, Unicode, JSON, waktu, regex, variabel lingkungan dan SHA-256.
+
+### Batas antara bahasa dan mesin
+
+`sumberDasar` adalah teks Mohede yang diparsing dan dikompilasi bersama program. Bagian `prolog` dan `penutup` di `kompiler.mhd` berisi templat JavaScript untuk target ES2022, termasuk operasi nilai, representasi kelas dan penghubung ke layanan mesin. Pustaka [Alur](../pustaka/Alur.mhd) dan [Tabel](../pustaka/Tabel.mhd) merupakan modul Mohede biasa.
+
+### Kompatibilitas
+
+Untuk menjalankan kompiler yang sama di Node.js, gunakan `node mohede_mandiri/benih.cjs jalan halo.mhd`. Tanpa argumen, benih membaca jalur sumber dari satu baris masukan dan mengirim kode ke keluaran standar. Penggerak lama `peralatan/mandiri.cjs` dan VM C++ disimpan untuk menguji kompatibilitas hasil.
+
+```sh
+node --test tests/mandiri.test.cjs tests/mandiri-murni.test.cjs
 python -m unittest discover -s tests -p test_v340.py -v
+python peralatan/uji_pustaka.py
 ```
 
-Setelah VM dibangun, jalankan `python peralatan/uji_pustaka.py` untuk membandingkan 100 tabel dan 100 graf dengan data acuan yang sama di interpreter, VM native dan Node.js.
-
-Untuk mengulang dari mesin lain, gunakan salah satu perintah berikut dari akar proyek. Pada Windows, executable native bernama `bin/mohede.exe`.
-
-```sh
-bin/mohede mandiri --tanpa-python --uji -o bin/dari-vm.cjs
-python mohede.py mandiri --uji -o bin/dari-cli.cjs
-```
-
-Kompiler hasil bootstrap sendiri hanya memerlukan satu baris masukan berupa jalur berkas. Kode dikirim ke keluaran standar dan pesan galat ke aliran galat. Contoh berikut menggunakan shell POSIX.
-
-```sh
-printf '%s\n' 'examples/35_tabel.mhd' | node bin/kompiler.cjs > bin/tabel.cjs
-node bin/tabel.cjs
-```
-
-Pengujian dua generasi membuktikan bahwa keluaran stabil untuk sumber kompiler itu sendiri. Kesamaan itu belum menjamin semua program pengguna akan berperilaku sama dengan interpreter. Laporkan contoh perbedaan melalui [panduan kontribusi](../CONTRIBUTING.md).
+Perintah terakhir memakai VM yang sudah dibangun dan membandingkan 100 tabel serta 100 graf pada mesin kompatibilitas dan Node.js.
 
 ## Batas bahasa
 
@@ -63,10 +76,10 @@ Pengujian dua generasi membuktikan bahwa keluaran stabil untuk sumber kompiler i
 | Ekspresi | Operasi aritmetika, perbandingan isi daftar dan peta, indeks negatif, `dan` dan `atau` dengan evaluasi singkat, `??` dan ternari |
 | Pernyataan | `buat`, `tetap`, `tugas`, lambda, rekursi, percabangan, perulangan, `coba` dan `tangkap`, sebagian Gaya Kertas dan `cocokkan` |
 | Objek dan modul | `kelas`, `baru`, `warisi`, `ini`, `induk`, `komponen` dan `impor "lokal.mhd" sebagai Nama` |
-| Runtime | Operasi dasar teks, daftar, peta, `cetak`, `masukan`, `Berkas.bacaTeks`, `JSON.teks`, `JSON.urai` dan `Kripto.sha256`. Prolog JavaScript ada di bagian awal `kompiler.mhd`. |
-| Impor | Relatif terhadap berkas yang mengimpor. Isi modul disisipkan saat kompilasi dengan batas kedalaman 24. Pengimporan berulang dapat membuat lebih dari satu instans modul. |
+| Runtime | Daftar, teks, peta, `cetak`, `masukan`, `Berkas` (teks, JSON, env dan ada), `JSON`, `Waktu` (ms, sekarang, ukur), `Regex` (sintaks ECMAScript, pengganti literal) dan `Kripto.sha256` untuk teks UTF-8. |
+| Impor | Relatif terhadap pengimpor. Jalur `.` dan `..` dinormalisasi. Satu instans per jalur, penolakan siklus dan batas kedalaman 48. |
 
-Gunakan pengenal ASCII. Isi interpolasi harus berupa ekspresi satu baris. Angka mengikuti `Number` JavaScript dengan batas bilangan bulat aman ±(2⁵³−1). Anotasi tipe sederhana dibaca tanpa pemeriksaan statis penuh. `masukan()` membaca aliran masukan sampai akhir.
+Gunakan pengenal ASCII. Isi interpolasi harus berupa ekspresi satu baris. Angka mengikuti `Number` JavaScript dengan batas bilangan bulat aman ±(2⁵³−1). Anotasi tipe sederhana dibaca tanpa pemeriksaan statis penuh. `masukan()` membaca satu baris di QuickJS. Di Node.js aliran dibaca sampai akhir.
 
 Gunakan CLI lengkap untuk profil inti, LLVM, generik berbatas dan sifat, tugas latar, `klien`, layanan web, GUI dan Akal. Jalur mandiri belum menyediakan seluruh pustaka bawaan dan belum menegakkan kontrak maupun izin. Batasi eksekusi pada sumber dan modul yang Anda percaya.
 

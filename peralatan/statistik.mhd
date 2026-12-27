@@ -1,22 +1,39 @@
-// Dari akar proyek, alirkan hasil git ls-files -- '*.mhd' ke program ini.
+// Dari akar proyek, alirkan hasil git ls-files tanpa filter ke program ini.
 // Hitung berkas fisik yang dilacak Git, termasuk salinan contoh untuk situs.
 buat bagian = {}
 buat dikenal = {}
 buat jumlah = 0
+buat sumber = 0
+buat mohede = 0
+buat benih = salah
 selama benar {
     buat jalur = masukan()
     jika jalur == "" { berhenti }
-    jika bukan jalur.endswith(".mhd") atau dikenal.contains(jalur) { lanjut }
+    jika dikenal.contains(jalur) { lanjut }
     dikenal[jalur] = benar
     buat nama = split(jalur, "/")[0]
+    jika jalur == "mohede_mandiri/benih.cjs" {
+        benih = benar
+        lanjut
+    }
+    jika nama == "mohede_mandiri" atau nama == "pustaka" {
+        sumber += 1
+        jika jalur.endswith(".mhd") { mohede += 1 }
+    }
+    jika bukan jalur.endswith(".mhd") { lanjut }
     bagian[nama] = bagian.get(nama, 0) + 1
     jumlah += 1
 }
-assert(jumlah > 0, "Masukan kosong. Gunakan git ls-files -- '*.mhd'.")
+assert(jumlah > 0, "Masukan kosong. Gunakan git ls-files.")
 buat tata = JSON.urai(Berkas.bacaTeks("vscode-mohede/syntaxes/mohede.tmLanguage.json"))
 assert(tata.name == "Mohede" dan tata.scopeName == "source.mohede")
 assert(tata.fileTypes.contains("mhd"), "Tata bahasa editor harus mengenali .mhd")
 cetak("Mohede | " + teks(jumlah) + " berkas .mhd")
+jika benih dan sumber > 0 {
+    cetak("Sumber mohede_mandiri/ dan pustaka/ tanpa benih hasil kompilasi")
+    cetak("Mohede (.mhd) | " + teks(mohede) + "/" + teks(sumber) + " berkas")
+    assert(mohede == sumber, "Ada berkas non-Mohede. Tinjau kembali pengukuran di README.")
+}
 untuk setiap nama dari keys(bagian) {
     cetak(nama + "  " + teks(bagian[nama]))
 }

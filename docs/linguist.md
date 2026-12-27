@@ -14,16 +14,16 @@ Dari akar klona Git, jalankan perintah ini di PowerShell atau Bash dengan Node.j
 
 ```sh
 node peralatan/mandiri.cjs --benih peralatan/statistik.mhd -o bin/statistik.cjs
-git ls-files -- '*.mhd' | node bin/statistik.cjs
+git ls-files | node bin/statistik.cjs
 ```
 
 Atau gunakan Docker dengan folder proyek hanya-baca.
 
 ```sh
-git ls-files -- '*.mhd' | docker run --rm -i --network none --read-only --mount "type=bind,source=$PWD,target=/kerja,readonly" mohede/mohede:3.4.0 run peralatan/statistik.mhd
+git ls-files | docker run --rm -i --network none --read-only --mount "type=bind,source=$PWD,target=/kerja,readonly" mohede/mohede:3.4.0-mandiri run peralatan/statistik.mhd
 ```
 
-[statistik.mhd](../peralatan/statistik.mhd) memeriksa tata bahasa editor dan menghitung setiap jalur satu kali. Hasil awal versi 3.4.0 adalah 75 berkas, termasuk salinan contoh di situs. Angka ini menghitung berkas fisik dalam satu repositori. GitHub memakai ukuran kode dalam byte untuk panel Languages.
+[statistik.mhd](../peralatan/statistik.mhd) memeriksa tata bahasa editor dan menghitung setiap jalur satu kali. Versi mandiri mencatat 76 berkas, termasuk salinan contoh di situs. Pemeriksaan kedua menghitung semua berkas yang dilacak di `mohede_mandiri/` dan `pustaka/` kecuali `benih.cjs`, artefak yang kesamaannya diperiksa dengan `cmp`. Kelima berkas sumber berekstensi `.mhd`. Perhitungan ini tidak memeriksa bahasa di dalam literal teks seperti templat kode JavaScript. Angka ini menghitung berkas fisik dalam satu repositori. GitHub memakai ukuran kode dalam byte untuk panel Languages.
 
 ## Menuju dukungan bawaan
 

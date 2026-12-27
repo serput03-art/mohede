@@ -38,7 +38,16 @@ jobs:
       - name: Bootstrap dari benih tanpa Python
         run: |
           node peralatan/mandiri.cjs --benih --uji
-          node --test tests/mandiri.test.cjs
+          node --test tests/mandiri.test.cjs tests/mandiri-murni.test.cjs
+      - name: Uji penggerak mandiri di Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./peralatan/pasang-mandiri.ps1
+          ./mohede.cmd mandiri --uji -o bin/hasil-quickjs.cjs
+          if ($LASTEXITCODE) { exit 1 }
+          if ((Get-FileHash bin/hasil-quickjs.cjs).Hash -ne (Get-FileHash mohede_mandiri/benih.cjs).Hash) { throw 'Hasil QuickJS berbeda' }
+          ./mohede.cmd jalan tests/mandiri.mhd
       - name: Bangun VM Windows
         if: runner.os == 'Windows'
         run: ./native_cli/build_cli.ps1
