@@ -1,0 +1,22 @@
+// Dari akar proyek, alirkan hasil git ls-files -- '*.mhd' ke program ini.
+// Hitung berkas fisik yang dilacak Git, termasuk salinan contoh untuk situs.
+buat bagian = {}
+buat dikenal = {}
+buat jumlah = 0
+selama benar {
+    buat jalur = masukan()
+    jika jalur == "" { berhenti }
+    jika bukan jalur.endswith(".mhd") atau dikenal.contains(jalur) { lanjut }
+    dikenal[jalur] = benar
+    buat nama = split(jalur, "/")[0]
+    bagian[nama] = bagian.get(nama, 0) + 1
+    jumlah += 1
+}
+assert(jumlah > 0, "Masukan kosong. Gunakan git ls-files -- '*.mhd'.")
+buat tata = JSON.urai(Berkas.bacaTeks("vscode-mohede/syntaxes/mohede.tmLanguage.json"))
+assert(tata.name == "Mohede" dan tata.scopeName == "source.mohede")
+assert(tata.fileTypes.contains("mhd"), "Tata bahasa editor harus mengenali .mhd")
+cetak("Mohede | " + teks(jumlah) + " berkas .mhd")
+untuk setiap nama dari keys(bagian) {
+    cetak(nama + "  " + teks(bagian[nama]))
+}

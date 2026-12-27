@@ -7,10 +7,14 @@ on:
       - .github/workflows/docker.yml
       - kontainer/**
       - native_cli/**
+      - mohede/lumbung.hpp
       - mohede_mandiri/**
       - peralatan/mandiri.cjs
+      - peralatan/statistik.mhd
       - pustaka/**
       - examples/3[45]_*.mhd
+      - vscode-mohede/syntaxes/mohede.tmLanguage.json
+      - .gitattributes
   pull_request:
   workflow_dispatch:
 
@@ -33,3 +37,12 @@ jobs:
         run: docker build -t mohede:uji .
       - name: Jalankan Mohede dan uji dua generasi tanpa Python
         run: sh kontainer/uji.sh mohede:uji
+      - name: Periksa berkas Mohede dan tata bahasa editor
+        shell: bash
+        run: |
+          git ls-files -- '*.mhd' > "$RUNNER_TEMP/sumber.txt"
+          docker run --rm -i --network none --read-only \
+            --mount "type=bind,src=$PWD,dst=/kerja,readonly" \
+            mohede:uji run peralatan/statistik.mhd < "$RUNNER_TEMP/sumber.txt" \
+            | tee "$RUNNER_TEMP/statistik.txt"
+          grep -Fx "Mohede | $(wc -l < "$RUNNER_TEMP/sumber.txt") berkas .mhd" "$RUNNER_TEMP/statistik.txt"

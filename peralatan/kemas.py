@@ -28,6 +28,9 @@ def sumber():
                  "nusa.py", "nusa.bat",
                  f"vscode-mohede/{NAMA}.vsix", "releases/nusascript-4.2.0-mohede-update.vsix",
                  ".github/workflows/portabel.yml", ".github/workflows/uji-unit.yml",
+                 ".github/workflows/docker.yml", "Dockerfile", ".dockerignore",
+                 "kontainer/halo.mhd", "kontainer/uji.sh", "docs/docker.md",
+                 "docs/linguist.md", "peralatan/statistik.mhd",
                  "tests/dukungan_native.py", "tests/mandiri.test.cjs", ".gitattributes", ".gitignore",
                  "AGENTS.md", "ROADMAP_KALAHKAN_PYTHON.md", "vscode-mohede/LICENSE",
                  "vscode-mohede/.vscodeignore"):
@@ -47,7 +50,7 @@ def sumber():
 
 def isi(path):
     data = path.read_bytes()
-    if path.suffix == ".sh":
+    if path.suffix in (".sh", ".mhd", ".cjs") or path.name == "Dockerfile":
         return data.replace(b"\r\n", b"\n")
     return data
 

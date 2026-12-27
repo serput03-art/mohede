@@ -3,6 +3,8 @@
 !native_cli/
 !native_cli/mohede_*.hpp
 !native_cli/mohede_main.cpp
+!mohede/
+!mohede/lumbung.hpp
 !kontainer/
 !kontainer/halo.mhd
 !pustaka/

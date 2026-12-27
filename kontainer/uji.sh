@@ -13,9 +13,12 @@ uji run /opt/mohede/examples/34_alur.mhd | grep -F '10 menit'
 uji run /opt/mohede/examples/35_tabel.mhd | grep -F '001 Kopi'
 docker run --rm --network none --read-only --entrypoint sh "$image" -ec '
     test "$(id -u)" -ne 0
-    ! command -v python
-    ! command -v python3
-    ! command -v g++
+    for alat in python python3 g++; do
+        if command -v "$alat"; then
+            echo "Image akhir masih menyertakan $alat" >&2
+            exit 1
+        fi
+    done
 '
 work=$(mktemp -d)
 trap 'rm -f "$work/program saya.mhd"; rmdir "$work"' EXIT

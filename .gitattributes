@@ -1,3 +1,5 @@
+# Panel Languages hanya menghitung sumber Mohede. Lihat docs/linguist.md.
+* -linguist-detectable
 *.sh text eol=lf
 *.cjs text eol=lf
 *.mhd text eol=lf linguist-language=Mohede linguist-detectable=true

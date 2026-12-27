@@ -7,22 +7,16 @@ Jika menemukan masalah, [buka issue](https://github.com/serput03-art/mohede/issu
 Gunakan tombol **Fork** di GitHub. Ganti `NAMA_ANDA` dengan akun pemilik fork lalu buat cabang kerja.
 
 ```sh
-git clone --branch feat/mohede-3.4.0 https://github.com/NAMA_ANDA/mohede.git
+git clone https://github.com/NAMA_ANDA/mohede.git
 cd mohede
 git switch -c perbaikan/contoh
 node peralatan/mandiri.cjs --benih --uji
 node --test tests/mandiri.test.cjs
 ```
 
-Jika fork hanya memuat cabang utama, ambil cabang 3.4.0 langsung dari proyek asal sebelum membuat cabang kerja.
+Jika fork Anda tertinggal, gunakan **Sync fork** di GitHub sebelum mengunduhnya. Untuk mencoba contoh tanpa memasang alat kompilasi di komputer, ikuti [panduan Docker](docs/docker.md).
 
-```sh
-git clone https://github.com/NAMA_ANDA/mohede.git
-cd mohede
-git remote add hulu https://github.com/serput03-art/mohede.git
-git fetch hulu feat/mohede-3.4.0
-git switch -c perbaikan/contoh FETCH_HEAD
-```
+Kami juga menyambut contoh proyek nyata dalam Mohede. Sertakan cara menjalankan berkas `.mhd` dan keluaran yang diharapkan. [Panduan GitHub Linguist](docs/linguist.md) menjelaskan bagaimana penggunaan di berbagai proyek dapat membantu pengenalan bahasa.
 
 Dua pengujian Node di atas cukup untuk mulai membaca kompiler mandiri. Gunakan Node.js 22 atau lebih baru. Python 3.10+ dengan pustaka standar menjalankan CLI lengkap. Siapkan GCC dan G++ yang mendukung C++23, beserta binutils, untuk membangun VM dan menjalankan rangkaian pengujian native.
 
@@ -79,4 +73,4 @@ python mohede.py bench --sistem
 git diff --check
 ```
 
-Kirim cabang kerja ke fork dan buka pull request dengan cabang tujuan `serput03-art/mohede` → `feat/mohede-3.4.0`. Jelaskan langkah reproduksi, perubahan perilaku, hasil pengujian dan bagian yang belum diuji. Pisahkan perbaikan yang tidak berkaitan agar setiap perubahan mudah ditinjau.
+Kirim cabang kerja ke fork dan buka pull request dengan cabang tujuan `serput03-art/mohede` → `main`. Jelaskan langkah reproduksi, perubahan perilaku, hasil pengujian dan bagian yang belum diuji. Pisahkan perbaikan yang tidak berkaitan agar setiap perubahan mudah ditinjau.

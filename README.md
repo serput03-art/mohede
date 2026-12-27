@@ -8,22 +8,40 @@
 
 # Mohede 3.4.0
 
+[![Bahasa Mohede (.mhd)](https://img.shields.io/badge/Mohede-.mhd-006B67)](docs/linguist.md)
+[![Docker Hub 3.4.0](https://img.shields.io/badge/Docker_Hub-3.4.0-086DD7)](https://hub.docker.com/r/mohede/mohede)
+[![Uji Docker](https://github.com/serput03-art/mohede/actions/workflows/docker.yml/badge.svg?branch=main)](https://github.com/serput03-art/mohede/actions/workflows/docker.yml)
+
 **Mohede** adalah bahasa pemrograman Indonesia untuk membangun aplikasi dan perangkat lunak sistem. Nama *mohede* berasal dari bahasa Nias (*Tanö Niha*) dan berarti *bertutur*.
 
 Di versi **3.4.0**, kompiler yang ditulis dalam Mohede sudah dapat mengompilasi dirinya sendiri untuk Node.js. Dua pustaka baru membantu Anda menyusun pekerjaan yang saling bergantung dan mengolah tabel CSV.
 
-[**Kode sumber 3.4.0**](https://github.com/serput03-art/mohede/tree/feat/mohede-3.4.0) · [**Unduh ZIP sumber**](https://github.com/serput03-art/mohede/archive/refs/heads/feat/mohede-3.4.0.zip) · [Panduan kompiler](docs/mandiri.md) · [Hasil pengujian](HASIL_UJI_3.4.0.md) · [Berkontribusi](CONTRIBUTING.md)
+[**Kompiler Mohede**](mohede_mandiri/kompiler.mhd) · [Contoh .mhd](examples/) · [Panduan kompiler](docs/mandiri.md) · [Hasil pengujian](HASIL_UJI_3.4.0.md) · [Berkontribusi](CONTRIBUTING.md)
+
+## Coba dengan Docker
+
+Jalankan contoh [halo.mhd](kontainer/halo.mhd) langsung dari [Docker Hub](https://hub.docker.com/r/mohede/mohede). Cukup pasang Docker dengan dukungan kontainer Linux.
+
+```sh
+docker run --rm mohede/mohede:3.4.0
+```
+
+Program membaca data CSV dan menghitung waktu pengerjaan tiga tugas. Hasilnya memuat `siapkan -> uji -> kemas (8 menit)`. Untuk menguji kompiler Mohede dengan mengompilasi dirinya dua kali, jalankan
+
+```sh
+docker run --rm mohede/mohede:3.4.0 mandiri --uji
+```
+
+Image ini menjalankan program `.mhd` tanpa Python. Lihat [panduan menjalankan kode sendiri](docs/docker.md) dan [cara menghitung sumber Mohede di GitHub](docs/linguist.md).
 
 ## Ambil Mohede 3.4.0
 
-Kode untuk panduan ini berada di cabang `feat/mohede-3.4.0`. Jika memakai Git, pilih cabang tersebut saat mengunduh repositori.
-
 ```sh
-git clone --branch feat/mohede-3.4.0 --single-branch https://github.com/serput03-art/mohede.git mohede-3.4.0
-cd mohede-3.4.0
+git clone https://github.com/serput03-art/mohede.git
+cd mohede
 ```
 
-Jika memakai ZIP, ekstrak arsip lalu buka terminal di folder yang berisi `mohede.py` dan `peralatan/`.
+Anda juga bisa [mengunduh ZIP sumber](https://github.com/serput03-art/mohede/archive/refs/heads/main.zip). Ekstrak arsip lalu buka terminal di folder yang berisi `mohede.py` dan `peralatan/`.
 
 ## Coba kompiler yang ditulis dalam Mohede
 
