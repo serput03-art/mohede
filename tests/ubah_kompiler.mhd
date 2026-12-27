@@ -1,0 +1,37 @@
+// Jalankan dari akar proyek melalui "mohede jalan", tanpa alat kompilasi lain.
+// Uji ini membaca kompiler yang sedang berjalan, termasuk di image tanpa benih.
+buat awal = Berkas.bacaTeks(Sistem.program())
+buat asli = Berkas.bacaTeks("mohede_mandiri/kompiler.mhd")
+buat daftar = '["tulis", "bilang", "ucapkan"]'
+buat tambahan = '["tulis", "bilang", "ucapkan", "wartakan"]'
+assert(panjang(split(asli, daftar)) == 2, "Perbarui contoh perubahan sintaks")
+buat tempat = Berkas.env("MOHEDE_RUANG_UJI", "bin") + "/ubah-" + teks(Waktu.ms())
+assert(bukan Berkas.ada(tempat), "Folder pengujian sudah ada")
+buat salinan = tempat + "/kompiler.mhd"
+buat program = tempat + "/salam.mhd"
+Berkas.tulisTeks(salinan, asli.ganti(daftar, tambahan))
+Berkas.tulisTeks(program, 'wartakan "Ya\'ahowu!", 6 * 7')
+
+buat ditolak = salah
+coba {
+    Sistem.proses(awal, program)
+} tangkap pesan {
+    ditolak = pesan.contains("salam.mhd") dan pesan.contains("baris 1")
+}
+assert(ditolak, "Kompiler asli harus menolak kata uji")
+
+// Hanya keluaran tahap sebelumnya yang menerima jalur sumber tahap berikutnya.
+buat mesin = awal
+untuk setiap nomor dari rentang(1, 4) {
+    buat hasil = Sistem.proses(mesin, salinan)
+    jika nomor == 1 {
+        assert(hasil != awal.trim(), "Perubahan di sumber tidak masuk ke hasil")
+    } selainnya {
+        assert(hasil == mesin, "Kode berubah pada generasi " + teks(nomor))
+    }
+    buat salam = Sistem.proses(hasil, program)
+    assert(Sistem.proses(salam, "") == "Ya'ahowu! 42", "Sintaks baru gagal")
+    mesin = hasil
+}
+assert(Berkas.bacaTeks("mohede_mandiri/kompiler.mhd") == asli)
+cetak("Tiga generasi mewarisi sintaks baru")

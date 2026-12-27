@@ -10,11 +10,14 @@ GitHub menghitung bahasa dengan [Linguist](https://docs.github.com/en/repositori
 
 ## Hitung berkas dengan Mohede
 
-Dari akar klona Git, jalankan perintah ini di PowerShell atau Bash dengan Node.js 22 atau lebih baru.
+Dari akar klona Git, jalankan salah satu perintah berikut setelah [memasang QuickJS](mandiri.md).
+
+```powershell
+git ls-files | .\mohede.cmd jalan peralatan/statistik.mhd
+```
 
 ```sh
-node peralatan/mandiri.cjs --benih peralatan/statistik.mhd -o bin/statistik.cjs
-git ls-files | node bin/statistik.cjs
+git ls-files | sh mohede.sh jalan peralatan/statistik.mhd
 ```
 
 Atau gunakan Docker dengan folder proyek hanya-baca.
@@ -23,7 +26,7 @@ Atau gunakan Docker dengan folder proyek hanya-baca.
 git ls-files | docker run --rm -i --network none --read-only --mount "type=bind,source=$PWD,target=/kerja,readonly" mohede/mohede:3.4.0-mandiri run peralatan/statistik.mhd
 ```
 
-[statistik.mhd](../peralatan/statistik.mhd) memeriksa tata bahasa editor dan menghitung setiap jalur satu kali. Versi mandiri mencatat 76 berkas, termasuk salinan contoh di situs. Pemeriksaan kedua menghitung semua berkas yang dilacak di `mohede_mandiri/` dan `pustaka/` kecuali `benih.cjs`, artefak yang kesamaannya diperiksa dengan `cmp`. Kelima berkas sumber berekstensi `.mhd`. Perhitungan ini tidak memeriksa bahasa di dalam literal teks seperti templat kode JavaScript. Angka ini menghitung berkas fisik dalam satu repositori. GitHub memakai ukuran kode dalam byte untuk panel Languages.
+[statistik.mhd](../peralatan/statistik.mhd) memeriksa tata bahasa editor dan menghitung setiap jalur satu kali. Versi mandiri mencatat 77 berkas, termasuk salinan contoh di situs. Pemeriksaan kedua menghitung semua berkas yang dilacak di `mohede_mandiri/` dan `pustaka/` kecuali `benih.cjs`, artefak yang kesamaannya diperiksa dengan `cmp`. Kelima berkas sumber berekstensi `.mhd`. Perhitungan ini tidak memeriksa bahasa di dalam literal teks seperti templat kode JavaScript. Angka ini menghitung berkas fisik dalam satu repositori. GitHub memakai ukuran kode dalam byte untuk panel Languages.
 
 ## Menuju dukungan bawaan
 

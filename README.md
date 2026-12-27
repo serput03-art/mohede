@@ -14,7 +14,7 @@
 
 **Mohede** adalah bahasa pemrograman Indonesia untuk membangun aplikasi dan perangkat lunak sistem. Nama *mohede* berasal dari bahasa Nias (*Tanö Niha*) dan berarti *bertutur*.
 
-Kompiler ES2022 dapat membangun ulang seluruh kode kompilernya, termasuk penggerak perintah dan pustaka dasar. Uji tiga generasi memakai [QuickJS](https://bellard.org/quickjs/). Python, C++ dan Node.js tidak diperlukan untuk jalur ini.
+Kompiler ES2022 dapat membangun ulang seluruh kode kompilernya, termasuk penggerak perintah dan pustaka dasar. [Uji tiga generasi](tests/ubah_kompiler.mhd) menambahkan satu kata pada salinan sumber dan membuktikan bahwa ketiga generasi mewarisi perubahan tersebut. Jalur ini memakai [QuickJS](https://bellard.org/quickjs/) dan berjalan tanpa Python, C++ atau Node.js.
 
 [**Kompiler Mohede**](mohede_mandiri/kompiler.mhd) · [Contoh .mhd](examples/) · [Panduan kompiler](docs/mandiri.md) · [Hasil pengujian](HASIL_UJI_3.4.0.md) · [Berkontribusi](CONTRIBUTING.md)
 

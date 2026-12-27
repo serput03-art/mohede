@@ -8,6 +8,7 @@ on:
       - kontainer/**
       - mohede.sh
       - tests/mandiri.mhd
+      - tests/ubah_kompiler.mhd
       - mohede_mandiri/**
       - peralatan/statistik.mhd
       - pustaka/**
@@ -36,6 +37,12 @@ jobs:
         run: docker build -t mohede:uji .
       - name: Jalankan Mohede tanpa Python, C++, Node.js maupun benih awal
         run: sh kontainer/uji.sh mohede:uji
+      - name: Pastikan tiga generasi mewarisi perubahan sintaks dari sumber Mohede
+        run: |
+          docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev \
+            --cap-drop ALL --security-opt=no-new-privileges -e MOHEDE_RUANG_UJI=/tmp \
+            --mount "type=bind,source=$PWD,target=/kerja,readonly" \
+            mohede:uji jalan tests/ubah_kompiler.mhd
       - name: Periksa berkas Mohede dan tata bahasa editor
         shell: bash
         run: |
@@ -51,7 +58,7 @@ jobs:
         run: |
           git archive --format=zip -o mohede-3.4.0-mandiri.zip HEAD \
             mohede.cmd mohede.bat mohede.sh mohede_mandiri/kompiler.mhd \
-            mohede_mandiri/benih.cjs pustaka tests/mandiri.mhd kontainer/halo.mhd \
+            mohede_mandiri/benih.cjs pustaka tests/mandiri.mhd tests/ubah_kompiler.mhd kontainer/halo.mhd \
             peralatan/pasang-mandiri.ps1 examples/34_alur.mhd examples/35_tabel.mhd docs/mandiri.md
       - uses: actions/upload-artifact@v4
         if: matrix.os == 'ubuntu-24.04'

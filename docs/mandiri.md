@@ -52,6 +52,14 @@ qjs --std bin/tiga.cjs jalan tests/mandiri.mhd
 3. [Dockerfile](https://github.com/serput03-art/mohede/blob/main/Dockerfile) menghapus benih sebelum generasi kedua dan menghapus generasi pertama sebelum generasi ketiga. Image akhir hanya menerima hasil terakhir beserta sumber untuk pengujian ulang, pustaka, contoh dan peluncur. QuickJS mengeksekusi JavaScript yang dihasilkan.
 4. Pengujian di `tests/mandiri.mhd` menjalankan kode lain dengan kompiler baru. Cakupannya meliputi CSV, graf, daftar, Unicode, JSON, waktu, regex, variabel lingkungan dan SHA-256.
 
+### Buktikan bahwa perubahan sumber ikut diwariskan
+
+Jalankan [uji perubahan sintaks](../tests/ubah_kompiler.mhd) dari akar proyek di Windows dengan `.\mohede.cmd jalan tests/ubah_kompiler.mhd` atau di Linux dan macOS dengan `sh mohede.sh jalan tests/ubah_kompiler.mhd`.
+
+Uji ini membuat salinan kompiler dan menambahkan kata `wartakan` sebagai padanan `tulis` hanya dalam salinan itu. Kompiler awal harus menolak `wartakan "Ya'ahowu!", 6 * 7`. Setiap generasi berikutnya harus mengompilasi program tersebut dan menghasilkan `Ya'ahowu! 42`. Hasil generasi pertama harus berbeda dari berkas awal dan identik dengan dua hasil berikutnya. Sumber asli diperiksa lagi di akhir.
+
+Secara lokal, dua berkas uji disimpan di `bin/ubah-<waktu>/` untuk diperiksa. GitHub Actions memakai direktori sementara dalam kontainer tanpa jaringan dan memasang repositori hanya-baca.
+
 ### Batas antara bahasa dan mesin
 
 `sumberDasar` adalah teks Mohede yang diparsing dan dikompilasi bersama program. Bagian `prolog` dan `penutup` di `kompiler.mhd` berisi templat JavaScript untuk target ES2022, termasuk operasi nilai, representasi kelas dan penghubung ke layanan mesin. Pustaka [Alur](../pustaka/Alur.mhd) dan [Tabel](../pustaka/Tabel.mhd) merupakan modul Mohede biasa.
