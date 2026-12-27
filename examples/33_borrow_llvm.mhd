@@ -1,0 +1,36 @@
+// =========================================================================
+// Contoh 33 — Mohede v3.3.0 Profil Inti: Borrow Checker & Backend LLVM IR
+// Uji: python mohede.py build examples/33_borrow_llvm.mhd --profil inti --format llvm -o tmp/contoh33.ll
+// =========================================================================
+
+@tataletak(c)
+@milik
+struktur Penyangga {
+    alamat: usize,
+    panjang: u32,
+}
+
+@ekspor
+tugas jumlah_rentang(batas: u32): u32 {
+    buat total: u32 = 0u32
+    buat i: u32 = 0u32
+    saat (i < batas) {
+        total = total +% i
+        i = i +% 1u32
+    }
+    kembalikan total
+}
+
+@ekspor
+tugas uji_pinjam_aman(): u32 {
+    buat buf: Penyangga = Penyangga { alamat: 4096usize, panjang: 64u32 }
+    {
+        buat p1: *tetap Penyangga = &buf
+        buat p2: *tetap Penyangga = &buf
+        buat _x: usize = p1 as usize
+        buat _y: usize = p2 as usize
+    }
+    // Setelah blok berakhir, pinjaman dilepas dan pindah aman
+    buat pindah_buf: Penyangga = pindah buf
+    kembalikan pindah_buf.panjang
+}

@@ -8,12 +8,12 @@
 
 # Mohede for VS Code — Tulis Kode Seperti Bertutur (`.mhd`)
 
-Ketik `akalLatih`, `akalBahasa` atau `akalAgen` untuk memulai eksperimen AI. Ketik `Akal.` atau `AI.` untuk membuka pelengkapan metode. Buat proyek dengan `python mohede.py init asisten --template ai` dari folder sumber Mohede 3.2.0. Fitur pelatihan dan agen memakai interpreter Python 3.10+ tanpa paket tambahan.
+Ketik `akalLatih`, `akalBahasa` atau `akalAgen` untuk memulai eksperimen AI. Ketik `Akal.` atau `AI.` untuk membuka pelengkapan metode. Buat proyek dengan `python mohede.py init asisten --template ai` dari folder sumber Mohede 3.3.0. Fitur pelatihan dan agen memakai interpreter Python 3.10+ tanpa paket tambahan.
 
 > **Mengapa Mohede?**
 > Terinspirasi dari **Bahasa Nias (*Tanö Niha*)**, kata ***"mohede"*** berarti **berbicara / bertutur / bersuara**. Bahasa pemrograman **Mohede** (`.mhd`) dirancang agar menulis logika program, server API, tampilan web interaktif, hingga game 2D terasa sealami bertutur dalam Bahasa Indonesia — ringan dipelajari, kuat untuk produksi, dan dapat dikompilasi ke binary native `.exe` (C++23).
 
-Dukungan resmi bahasa **Mohede** (`.mhd`) untuk Visual Studio Code **v3.2.0** — **Dual-Profile: `profil aplikasi` (Fullstack) + `profil inti` (Fondasi Sistem Operasi Bare-Metal Freestanding)**.
+Dukungan resmi bahasa **Mohede** (`.mhd`) untuk Visual Studio Code **v3.3.0** — **Dual-Profile: `profil aplikasi` (Fullstack) + `profil inti` (Fondasi Sistem Operasi Bare-Metal Freestanding)**.
 
 Ketik `gim3d` untuk menyisipkan contoh 3D. Di dalam blok `klien`, ketik `buat dunia = Pentas3D.buka()` lalu `dunia.` untuk melihat kamera, bentuk, masukan, model OBJ dan fisika. Bangun HTML mandiri dengan `python mohede.py build examples/27_pentas.mhd --format gim3d`, atau gunakan `--format apk` dengan JDK dan SDK Android.
 
@@ -168,7 +168,7 @@ jalan.kode build utama.mhd -o app.exe      # bangun .exe mandiri bebas Python & 
 jalan.kode build utama.mhd --profil inti --format objek -o kernel.o   # kompilator bare-metal freestanding
 jalan.kode check utama.mhd --profil inti --dump-ir --laporan-stack    # analisis statis E001-E012 & IR
 jalan.kode bersih                          # bersihkan cache .mohede_build/ (100% native C++)
-jalan.kode versi                           # Mohede 3.2.0 (Native Standalone C++23)
+jalan.kode versi                           # Mohede 3.3.0 (Native Standalone C++23)
 ```
 
 ### Perintah CLI (`mohede.py` / `mohede.bat`)
@@ -220,7 +220,7 @@ Logo resmi **Mohede | Spiral** menggunakan bentuk pita spiral dinamis yang melam
 
 ### Memasang paket `.vsix` ke VS Code lokal
 ```powershell
-code --install-extension mohede-3.2.0.vsix --force
+code --install-extension mohede-3.3.0.vsix --force
 code --list-extensions --show-versions
 ```
 Jika jendela VS Code sudah terbuka, jalankan **Developer: Reload Window** agar ikon `.mhd`, Grammar, IntelliSense, dan Snippets **Mohede** langsung aktif.
@@ -229,7 +229,7 @@ Jika jendela VS Code sudah terbuka, jalankan **Developer: Reload Window** agar i
 ```powershell
 cd vscode-mohede
 npx --yes @vscode/vsce package
-# -> menghasilkan mohede-3.2.0.vsix
+# -> menghasilkan mohede-3.3.0.vsix
 ```
 
 ### Publish ke VS Code Marketplace / OpenVSX
@@ -239,7 +239,7 @@ npx --yes @vscode/vsce package
    npx --yes @vscode/vsce login mohede
    npx --yes @vscode/vsce publish
    ```
-   Atau unggah langsung file **`mohede-3.2.0.vsix`** lewat tombol **`+ New extension`** di Marketplace Portal.
+   Atau unggah langsung file **`mohede-3.3.0.vsix`** lewat tombol **`+ New extension`** di Marketplace Portal.
 
 ---
 

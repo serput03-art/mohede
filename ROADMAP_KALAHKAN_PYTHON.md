@@ -4,6 +4,8 @@ Visi: menjadikan **Mohede (`.mhd`)** bahasa pemrograman modern asal Indonesia (t
 
 ---
 
+> **Catatan status:** dokumen ini ditulis pada era v1.1.0. Versi resmi saat ini adalah **v3.3.0** (lihat `mohede/__init__.py`); `profil inti` (diperkenalkan di v3.0) dijelaskan di `docs/spesifikasi_mohede_v3_inti.md`. Tabel dan fase di bawah masih berstatus historis sampai ditinjau ulang per fitur.
+
 ## Peta Keunggulan Mohede vs Python (Status Saat Ini: v1.1.0)
 
 | Aspek | Python 3 (CPython) | Mohede v1.1.0 | Status |

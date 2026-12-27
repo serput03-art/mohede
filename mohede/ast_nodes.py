@@ -153,6 +153,7 @@ class FnDecl(Node):
     col: int = 1
     attrs: List[Any] = field(default_factory=list)
     type_params: List[str] = field(default_factory=list)
+    type_bounds: Dict[str, List[str]] = field(default_factory=dict)
     is_export: bool = False
     param_type_exprs: Dict[str, Any] = field(default_factory=dict)
     return_type_expr: Any = None
@@ -203,10 +204,48 @@ class ModuleDecl(Node):
 
 @dataclass
 class ClassDecl(Node):
-    """Deklarasi kelas OOP: kelas Nama [warisi Induk] { buat ... tugas ... }"""
+    """Deklarasi kelas OOP: kelas Nama[<T>] [warisi Induk] { buat ... tugas ... }"""
     name: str = ""
     parent: Optional[str] = None
     fields: List[Any] = field(default_factory=list)
+    methods: List[Any] = field(default_factory=list)
+    line: int = 1
+    col: int = 1
+    type_params: List[str] = field(default_factory=list)
+    type_bounds: Dict[str, List[str]] = field(default_factory=dict)
+
+
+@dataclass
+class TraitMethodSig(Node):
+    """Tanda tangan (atau metode bawaan) di dalam deklarasi `sifat` / `antarmuka`."""
+    name: str = ""
+    params: List[Tuple[str, Any]] = field(default_factory=list)
+    param_types: Dict[str, Optional[str]] = field(default_factory=dict)
+    return_type: Optional[str] = None
+    default_body: Any = None
+    is_async: bool = False
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class TraitDecl(Node):
+    """Deklarasi trait/interface: sifat Nama[<T>] { tugas metode(...): Tipe }"""
+    name: str = ""
+    type_params: List[str] = field(default_factory=list)
+    type_bounds: Dict[str, List[str]] = field(default_factory=dict)
+    methods: List[Any] = field(default_factory=list)
+    line: int = 1
+    col: int = 1
+
+
+@dataclass
+class ImplDecl(Node):
+    """Implementasi trait atau blok metode: terapkan Sifat untuk Kelas { ... }"""
+    trait_name: Optional[str] = None
+    target_name: str = ""
+    type_params: List[str] = field(default_factory=list)
+    type_bounds: Dict[str, List[str]] = field(default_factory=dict)
     methods: List[Any] = field(default_factory=list)
     line: int = 1
     col: int = 1

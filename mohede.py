@@ -43,7 +43,7 @@ from mohede.transpiler import (                   # noqa: E402
 _SUBCOMMANDS = {
     "run", "dev", "repl", "check", "version", "build", "bench", "inti", "kernel",
     "init", "fmt", "rapikan", "uji", "paket", "rekam", "putar",
-    "tambah", "lepas", "lsp", "bersih", "clean",
+    "tambah", "lepas", "lsp", "bersih", "clean", "bindgen",
 }
 
 
@@ -1929,6 +1929,58 @@ def cmd_paket(args):
             print("Dependensi: " + ", ".join(
                 f"{k} ({v})" for k, v in deps.items()))
         return 0
+    if action in ("verifikasi", "verify"):
+        lock_path = project / "mohede.lock"
+        if not lock_path.is_file():
+            print("Tidak ada mohede.lock di proyek ini.", file=sys.stderr)
+            return 1
+        _hdr, blocks = _lock_blocks(lock_path.read_text(encoding="utf-8"))
+        if not blocks:
+            print("mohede.lock kosong; tidak ada paket untuk diverifikasi.")
+            return 0
+        ok_count = 0
+        fail_count = 0
+        for blk in blocks:
+            m_name = re.search(r'^nama\s*=\s*"([^"]+)"', blk, re.M)
+            m_path = re.search(r'^(?:path|jalur)\s*=\s*"([^"]+)"', blk, re.M)
+            m_sha = re.search(r'^sha256\s*=\s*"([^"]+)"', blk, re.M)
+            if not (m_name and m_path and m_sha):
+                continue
+            pname, prel, expected = m_name.group(1), m_path.group(1), m_sha.group(1)
+            target_p = (project / prel).resolve()
+            if not target_p.exists():
+                print(f"GAGAL {pname}: berkas/folder hilang ({prel})", file=sys.stderr)
+                fail_count += 1
+                continue
+            actual = _package_hash(target_p)
+            if actual != expected:
+                print(f"GAGAL {pname}: checksum SHA-256 tidak cocok (diharapkan {expected[:12]}…, aktual {actual[:12]}…)", file=sys.stderr)
+                fail_count += 1
+            else:
+                print(f"OK    {pname} ({actual[:12]}…)")
+                ok_count += 1
+        print(f"Verifikasi selesai: {ok_count} valid, {fail_count} gagal.")
+        return 0 if fail_count == 0 else 1
+    if action in ("cari", "search"):
+        import json as _json
+        reg_arg = getattr(args, "registry", None)
+        reg_path = Path(reg_arg).resolve() if reg_arg else (project / "mohede_registry.json")
+        if not reg_path.is_file():
+            print(f"Indeks registry tidak ditemukan: {reg_path}", file=sys.stderr)
+            return 1
+        data = _json.loads(reg_path.read_text(encoding="utf-8"))
+        items = data.get("paket", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+        q = (args.target or "").strip().lower()
+        matched = [
+            it for it in items
+            if not q or q in str(it.get("nama", "")).lower() or q in str(it.get("deskripsi", "")).lower()
+        ]
+        if not matched:
+            print(f"Tidak ada paket cocok untuk '{args.target or ''}'.")
+            return 0
+        for it in matched:
+            print(f"  {it.get('nama', '-')} v{it.get('versi', '0.0.0')} — {it.get('deskripsi', '')}")
+        return 0
     if action in ("hapus", "remove", "uninstall"):
         if not args.target:
             print("Error: nama paket wajib diberikan", file=sys.stderr)
@@ -1956,6 +2008,21 @@ def cmd_paket(args):
     print(f"  Pakai dengan: gunakan {name}")
     return 0
 
+
+def cmd_bindgen(args):
+    """Hasilkan deklarasi FFI Mohede `profil inti` dari berkas header C (.h)."""
+    from mohede.bindgen import generate_c_bindings_file
+    header = Path(args.header)
+    if not header.is_file():
+        print(f"Error: berkas header tidak ditemukan: {header}", file=sys.stderr)
+        return 1
+    out_path = Path(args.output) if getattr(args, "output", None) else None
+    code = generate_c_bindings_file(header, out_path)
+    if out_path is not None:
+        print(f"Binding FFI Mohede ditulis ke: {out_path}")
+    else:
+        print(code, end="")
+    return 0
 
 
 def cmd_rekam(args):
@@ -2120,7 +2187,7 @@ def build_parser():
                          help="path output (default: <file>.exe untuk aplikasi, .o/.a/.bin/.cpp untuk inti)")
     p_build.add_argument("--profil", choices=["aplikasi", "inti"], default="aplikasi",
                          help="profil kompilasi: 'aplikasi' (default) atau 'inti' (freestanding bare-metal)")
-    p_build.add_argument("--format", choices=["objek", "pustaka", "biner", "eksekusi", "cpp", "gim3d", "apk"],
+    p_build.add_argument("--format", choices=["objek", "pustaka", "biner", "eksekusi", "cpp", "llvm", "objek-llvm", "gim3d", "apk"],
                          default="objek",
                          help="gim3d (HTML) atau apk (Android), atau format --profil inti (bawaan objek)")
     p_build.add_argument("--aset", action="append", default=[], metavar="NAMA=JALUR",
@@ -2214,17 +2281,26 @@ def build_parser():
                        help="file atau folder pengujian (default: folder saat ini)")
     p_uji.set_defaults(func=cmd_uji)
     p_paket = sub.add_parser(
-        "paket", help="kelola paket lokal (pasang/daftar/info/hapus)")
+        "paket", help="kelola paket lokal & registry (pasang/daftar/info/hapus/verifikasi/cari)")
 
     p_paket.add_argument(
         "aksi", choices=["pasang", "install", "tambah", "daftar", "list",
-                         "info", "hapus", "remove"],
+                         "info", "hapus", "remove", "verifikasi", "verify",
+                         "cari", "search"],
         help="aksi paket yang dijalankan")
     p_paket.add_argument("target", nargs="?", default=None,
-                         help="path paket lokal (pasang) atau nama paket")
+                         help="path paket lokal (pasang), nama paket, atau kata kunci cari")
     p_paket.add_argument("--ke", dest="ke", default=".",
                          help="folder proyek (default: folder saat ini)")
+    p_paket.add_argument("--registry", dest="registry", default=None,
+                         help="path indeks mohede_registry.json untuk aksi cari")
     p_paket.set_defaults(func=cmd_paket)
+    p_bindgen = sub.add_parser(
+        "bindgen", help="hasilkan binding FFI profil inti dari header C (.h)")
+    p_bindgen.add_argument("header", help="path berkas header C (.h)")
+    p_bindgen.add_argument("-o", "--output", default=None,
+                           help="berkas keluaran .mhd (default: stdout)")
+    p_bindgen.set_defaults(func=cmd_bindgen)
     p_rekam = sub.add_parser(
         "rekam", help="rekam jejak eksekusi ke file .mhdtrace")
 

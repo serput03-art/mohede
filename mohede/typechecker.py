@@ -70,6 +70,7 @@ _BUILTIN_RETURN_TYPES = {
     "upper": "teks", "lower": "teks", "trim": "teks",
     "split": "daftar", "join": "teks",
     "assert": "kosong", "memoriMB": "pecahan", "memoryMB": "pecahan",
+    "kumpulMemori": "bulat", "gc": "bulat",
     "intiCPU": "bulat", "cpuCount": "bulat",
     "adalah": "logika", "isinstance": "logika",
     "peta": "daftar", "map": "daftar",
@@ -115,6 +116,13 @@ class _ClassInfo:
 
 
 @dataclass
+class _TraitInfo:
+    name: str
+    methods: Dict[str, Tuple[_FnSig, bool]] = field(default_factory=dict)  # name -> (sig, has_default)
+    type_params: List[str] = field(default_factory=list)
+
+
+@dataclass
 class _ModuleInfo:
     name: str
     vars: Dict[str, str] = field(default_factory=dict)
@@ -147,6 +155,9 @@ class TypeChecker:
         self.source_path = Path(source_path).resolve() if source_path else None
         self.diagnostics: List[TypeDiagnostic] = []
         self.classes: Dict[str, _ClassInfo] = {}
+        self.traits: Dict[str, _TraitInfo] = {}
+        self.class_traits: Dict[str, Set[str]] = {}
+        self.active_type_params: Set[str] = set()
         self.modules: Dict[str, _ModuleInfo] = {}
         self.funcs: Dict[str, _FnSig] = {}
         # scopes: list of dict[name -> (declared_type, is_const, is_locked)]
@@ -169,9 +180,16 @@ class TypeChecker:
         if raw.endswith("?") and len(raw) > 1:
             inner = self.norm_type(raw[:-1], node)
             return inner if inner.endswith("?") else f"{inner}?"
+        if "<" in raw and raw.endswith(">"):
+            base = raw.split("<", 1)[0].strip()
+            return self.norm_type(base, node)
+        if raw in self.active_type_params:
+            return f"tparam:{raw}"
         low = raw.lower()
         if low in _CANON_TYPES:
             return _CANON_TYPES[low]
+        if raw in self.traits:
+            return f"sifat:{raw}"
         if raw in self.classes:
             return f"kelas:{raw}"
         if "." in raw:
@@ -224,6 +242,8 @@ class TypeChecker:
     def is_assignable(self, expected: str, actual: str) -> bool:
         if expected == "semua" or actual == "semua":
             return True
+        if expected.startswith("tparam:") or actual.startswith("tparam:"):
+            return True
         if expected == actual:
             return True
         if expected.endswith("?"):
@@ -236,6 +256,10 @@ class TypeChecker:
             return True
         if expected == "pecahan" and actual == "bulat":
             return True
+        if expected.startswith("sifat:") and actual.startswith("kelas:"):
+            tname = expected[6:]
+            cname = actual[6:]
+            return tname in self.class_traits.get(cname, set())
         if expected.startswith("kelas:") and actual.startswith("kelas:"):
             return self._is_subclass(actual[6:], expected[6:])
         return False
@@ -464,27 +488,52 @@ class TypeChecker:
                 self.classes[stmt.name] = _ClassInfo(
                     name=stmt.name, parent=stmt.parent)
                 self._define(stmt.name, f"kelas_ctor:{stmt.name}", False, False)
+            elif isinstance(stmt, ast.TraitDecl):
+                self.traits[stmt.name] = _TraitInfo(
+                    name=stmt.name, type_params=list(stmt.type_params))
+                self._define(stmt.name, f"sifat:{stmt.name}", False, False)
 
-        # Pass 1: isi detail kelas (field, metode, ini.*) & fungsi top-level
+        # Pass 1: isi detail kelas, sifat, terapkan, & fungsi top-level
         for stmt in program.statements:
-            if isinstance(stmt, ast.ClassDecl):
+            if isinstance(stmt, ast.TraitDecl):
+                tinfo = self.traits[stmt.name]
+                saved_tp = set(self.active_type_params)
+                self.active_type_params.update(stmt.type_params)
+                try:
+                    for m in stmt.methods:
+                        ptypes = {k: self.norm_type(v, m) for k, v in m.param_types.items()}
+                        rtype = self.norm_type(m.return_type, m) if m.return_type else "semua"
+                        sig = _FnSig(m.name, m.params, ptypes, rtype, m.is_async)
+                        tinfo.methods[m.name] = (sig, m.default_body is not None)
+                finally:
+                    self.active_type_params = saved_tp
+            elif isinstance(stmt, ast.ClassDecl):
                 cinfo = self.classes[stmt.name]
-                if cinfo.parent:
-                    cinfo.parent_info = self._lookup_class(cinfo.parent)
-                for f in stmt.fields:
-                    if f.type_name:
-                        ft = self.norm_type(f.type_name, f)
-                    else:
-                        inferred = self._quick_expr_type(f.value, {})
-                        # Field tanpa anotasi bernilai `kosong` tetap gradual (`semua`)
-                        ft = "semua" if inferred == "kosong" else inferred
-                    cinfo.fields[f.name] = ft
-                for m in stmt.methods:
-                    msig = self._build_fn_sig(m)
-                    cinfo.methods[m.name] = msig
-                    self._collect_ini_fields(m.body, cinfo.fields, msig.param_types)
+                saved_tp = set(self.active_type_params)
+                self.active_type_params.update(getattr(stmt, "type_params", []))
+                try:
+                    if cinfo.parent:
+                        cinfo.parent_info = self._lookup_class(cinfo.parent)
+                    for f in stmt.fields:
+                        if f.type_name:
+                            ft = self.norm_type(f.type_name, f)
+                        else:
+                            inferred = self._quick_expr_type(f.value, {})
+                            ft = "semua" if inferred == "kosong" else inferred
+                        cinfo.fields[f.name] = ft
+                    for m in stmt.methods:
+                        msig = self._build_fn_sig(m)
+                        cinfo.methods[m.name] = msig
+                        self._collect_ini_fields(m.body, cinfo.fields, msig.param_types)
+                finally:
+                    self.active_type_params = saved_tp
             elif isinstance(stmt, ast.FnDecl):
-                sig = self._build_fn_sig(stmt)
+                saved_tp = set(self.active_type_params)
+                self.active_type_params.update(getattr(stmt, "type_params", []))
+                try:
+                    sig = self._build_fn_sig(stmt)
+                finally:
+                    self.active_type_params = saved_tp
                 self.funcs[stmt.name] = sig
                 self._define(stmt.name, "tugas", False, False)
             elif isinstance(stmt, ast.ViewDecl):
@@ -493,6 +542,49 @@ class TypeChecker:
                 self._define(stmt.name, "tugas", False, False)
             elif isinstance(stmt, (ast.ComponentDecl, ast.ModuleDecl)):
                 self._define(stmt.name, "semua", False, False)
+
+        # Pass 1b: terapkan sifat/metode ke kelas target & validasi kelengkapan sifat
+        for stmt in program.statements:
+            if isinstance(stmt, ast.ImplDecl):
+                cinfo = self._lookup_class(stmt.target_name)
+                if cinfo is None:
+                    self._error(
+                        f"Target '{stmt.target_name}' pada blok 'terapkan' bukan kelas yang dikenal",
+                        stmt, len(stmt.target_name))
+                    continue
+                saved_tp = set(self.active_type_params)
+                self.active_type_params.update(getattr(stmt, "type_params", []))
+                try:
+                    impl_names = set()
+                    for m in stmt.methods:
+                        msig = self._build_fn_sig(m)
+                        cinfo.methods[m.name] = msig
+                        impl_names.add(m.name)
+                        self._collect_ini_fields(m.body, cinfo.fields, msig.param_types)
+                    if stmt.trait_name:
+                        tinfo = self.traits.get(stmt.trait_name)
+                        if tinfo is None:
+                            self._error(
+                                f"Sifat '{stmt.trait_name}' tidak ditemukan",
+                                stmt, len(stmt.trait_name))
+                        else:
+                            for mname, (tsig, has_default) in tinfo.methods.items():
+                                if mname not in cinfo.methods:
+                                    if has_default:
+                                        cinfo.methods[mname] = tsig
+                                    else:
+                                        self._error(
+                                            f"Kelas '{stmt.target_name}' belum mengimplementasikan metode wajib '{mname}' dari sifat '{stmt.trait_name}'",
+                                            stmt, len(stmt.target_name))
+                                else:
+                                    csig = cinfo.methods[mname]
+                                    if csig.required > tsig.max_args or csig.max_args < tsig.required:
+                                        self._error(
+                                            f"Jumlah parameter metode '{mname}' pada '{stmt.target_name}' tidak cocok dengan sifat '{stmt.trait_name}'",
+                                            stmt, len(mname))
+                            self.class_traits.setdefault(stmt.target_name, set()).add(stmt.trait_name)
+                finally:
+                    self.active_type_params = saved_tp
 
     # ------------------------------------------------------------ public
     def check(self, program: ast.Program) -> List[TypeDiagnostic]:
@@ -697,13 +789,44 @@ class TypeChecker:
                             f"Field '{f.name}' pada kelas '{node.name}': "
                             f"diharapkan {self._display_type(ft)}, "
                             f"mendapat {self._display_type(vt)}", f)
-                elif f.type_name and ft not in ("semua", "kosong"):
+                elif f.type_name and ft not in ("semua", "kosong") and not ft.startswith("tparam:"):
                     self._error(
                         f"Field '{f.name}' pada kelas '{node.name}' bertipe "
                         f"'{self._display_type(ft)}' harus diberi nilai awal", f)
-            for m in node.methods:
-                msig = cinfo.methods.get(m.name) or self._build_fn_sig(m)
-                self._check_fn_body(m, msig, owner_cls=cinfo)
+            saved_tp = set(self.active_type_params)
+            self.active_type_params.update(getattr(node, "type_params", []))
+            try:
+                for m in node.methods:
+                    msig = cinfo.methods.get(m.name) or self._build_fn_sig(m)
+                    self._check_fn_body(m, msig, owner_cls=cinfo)
+            finally:
+                self.active_type_params = saved_tp
+        elif isinstance(node, ast.TraitDecl):
+            saved_tp = set(self.active_type_params)
+            self.active_type_params.update(getattr(node, "type_params", []))
+            try:
+                for m in node.methods:
+                    if m.default_body is not None:
+                        ptypes = {k: self.norm_type(v, m) for k, v in m.param_types.items()}
+                        rtype = self.norm_type(m.return_type, m) if m.return_type else "semua"
+                        sig = _FnSig(m.name, m.params, ptypes, rtype, m.is_async)
+                        dummy_fn = ast.FnDecl(name=m.name, params=m.params, body=m.default_body,
+                                              param_types=m.param_types, return_type=m.return_type,
+                                              line=m.line, col=m.col)
+                        self._check_fn_body(dummy_fn, sig, owner_cls=None)
+            finally:
+                self.active_type_params = saved_tp
+        elif isinstance(node, ast.ImplDecl):
+            cinfo = self._lookup_class(node.target_name)
+            if cinfo is not None:
+                saved_tp = set(self.active_type_params)
+                self.active_type_params.update(getattr(node, "type_params", []))
+                try:
+                    for m in node.methods:
+                        msig = cinfo.methods.get(m.name) or self._build_fn_sig(m)
+                        self._check_fn_body(m, msig, owner_cls=cinfo)
+                finally:
+                    self.active_type_params = saved_tp
         elif isinstance(node, (ast.ComponentDecl, ast.ModuleDecl)):
             self.scopes.append({})
             try:

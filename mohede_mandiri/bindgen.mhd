@@ -1,0 +1,211 @@
+// =========================================================================
+// mohede_mandiri/bindgen.mhd — Generator Binding C -> Mohede (Self-Hosted)
+// Ditulis 100% dalam bahasa Mohede sendiri (.mhd) dan berjalan langsung di
+// CLI native mandiri `bin/mohede.exe --tanpa-python` maupun `mohede.py`.
+// =========================================================================
+
+tugas petaTipeC(mentah: teks): teks {
+    buat s = trim(mentah)
+    buat adalahConst = salah
+    jika (s.startswith("const ")) {
+        adalahConst = benar
+        s = trim(s.potong(6, panjang(s)))
+    }
+    buat jumlahPtr = 0
+    saat (s.endswith("*")) {
+        jumlahPtr = jumlahPtr + 1
+        s = trim(s.potong(0, panjang(s) - 1))
+    }
+    jika (s.endswith(" const")) {
+        adalahConst = benar
+        s = trim(s.potong(0, panjang(s) - 6))
+    }
+
+    buat dasar = s
+    jika (s == "void") { dasar = "kosong" }
+    selain jika (s == "bool" atau s == "_Bool") { dasar = "logika" }
+    selain jika (s == "char" atau s == "signed char" atau s == "int8_t") { dasar = "i8" }
+    selain jika (s == "unsigned char" atau s == "uint8_t") { dasar = "u8" }
+    selain jika (s == "short" atau s == "int16_t") { dasar = "i16" }
+    selain jika (s == "unsigned short" atau s == "uint16_t") { dasar = "u16" }
+    selain jika (s == "int" atau s == "int32_t" atau s == "signed int") { dasar = "i32" }
+    selain jika (s == "unsigned int" atau s == "unsigned" atau s == "uint32_t") { dasar = "u32" }
+    selain jika (s == "long" atau s == "long long" atau s == "int64_t") { dasar = "i64" }
+    selain jika (s == "unsigned long" atau s == "unsigned long long" atau s == "uint64_t") { dasar = "u64" }
+    selain jika (s == "size_t" atau s == "uintptr_t") { dasar = "usize" }
+    selain jika (s == "ssize_t" atau s == "ptrdiff_t" atau s == "intptr_t") { dasar = "isize" }
+    selain jika (s == "float") { dasar = "f32" }
+    selain jika (s == "double") { dasar = "f64" }
+
+    jika (jumlahPtr > 0) {
+        jika (dasar == "kosong") {
+            dasar = "u8"
+        }
+        buat hasil = dasar
+        buat k = 0
+        saat (k < jumlahPtr) {
+            jika (k == 0 dan adalahConst) {
+                hasil = "*tetap " + hasil
+            } selainnya {
+                hasil = "*" + hasil
+            }
+            k = k + 1
+        }
+        kembalikan hasil
+    }
+    kembalikan dasar
+}
+
+tugas pisahTipeDanNama(deklarasi: teks): daftar {
+    buat s = trim(deklarasi)
+    jika (s == "" atau s == "void") {
+        kembalikan ["", ""]
+    }
+    // Cari pemisah terakhir (spasi atau '*') sebelum nama identifier
+    buat i = panjang(s) - 1
+    saat (i >= 0) {
+        buat ch = s.potong(i, i + 1)
+        jika (ch == " " atau ch == "\t" atau ch == "*") {
+            buat tipeBag = trim(s.potong(0, i + 1))
+            buat namaBag = trim(s.potong(i + 1, panjang(s)))
+            kembalikan [tipeBag, namaBag]
+        }
+        i = i - 1
+    }
+    kembalikan [s, "arg"]
+}
+
+tugas hasilkanBindingC(sumberHeader: teks, namaHeader: teks): teks {
+    buat barisList = split(sumberHeader, "\n")
+    buat keluaran = [
+        "// Dihasilkan otomatis oleh Mohede Self-Hosted Bindgen v3.3.0",
+        "// Sumber header: " + namaHeader,
+        ""
+    ]
+    buat fungsiList = []
+    buat dalamStruct = salah
+    buat namaStruct = ""
+    buat bidangStruct = []
+
+    buat idx = 0
+    saat (idx < panjang(barisList)) {
+        buat baris = trim(barisList[idx])
+        idx = idx + 1
+
+        jika (baris == "" atau baris.startswith("//") atau baris.startswith("#") atau baris.startswith("/*") atau baris.startswith("*")) {
+            lanjut
+        }
+
+        // Tangkap awal `typedef struct ... {` atau `struct Nama {`
+        jika (bukan dalamStruct dan (baris.startswith("typedef struct") atau baris.startswith("struct ")) dan baris.contains("{")) {
+            dalamStruct = benar
+            bidangStruct = []
+            namaStruct = ""
+            buat pot = split(baris, "{")[0]
+            buat kata = split(trim(pot), " ")
+            jika (panjang(kata) >= 2 dan kata[panjang(kata) - 1] != "struct") {
+                namaStruct = kata[panjang(kata) - 1]
+            }
+            lanjut
+        }
+
+        jika (dalamStruct) {
+            jika (baris.contains("}")) {
+                buat setelah = trim(split(baris, "}")[1])
+                jika (setelah.endswith(";")) {
+                    setelah = trim(setelah.potong(0, panjang(setelah) - 1))
+                }
+                jika (setelah != "") {
+                    namaStruct = setelah
+                }
+                jika (namaStruct == "") {
+                    namaStruct = "StrukturAnonim"
+                }
+                keluaran.push("@tataletak(c)")
+                keluaran.push("struktur " + namaStruct + " {")
+                buat b = 0
+                saat (b < panjang(bidangStruct)) {
+                    keluaran.push("    " + bidangStruct[b])
+                    b = b + 1
+                }
+                keluaran.push("}")
+                keluaran.push("")
+                dalamStruct = salah
+                lanjut
+            }
+            buat bersih = baris
+            jika (bersih.endswith(";")) {
+                bersih = trim(bersih.potong(0, panjang(bersih) - 1))
+            }
+            buat pasangan = pisahTipeDanNama(bersih)
+            jika (pasangan[0] != "" dan pasangan[1] != "") {
+                bidangStruct.push(pasangan[1] + ": " + petaTipeC(pasangan[0]) + ",")
+            }
+            lanjut
+        }
+
+        // Tangkap prototipe fungsi C: `tipe nama(param1, param2);`
+        jika (baris.contains("(") dan baris.contains(")") dan baris.endswith(";")) {
+            jika (baris.startswith("typedef ")) {
+                lanjut
+            }
+            buat bersihFn = trim(baris.potong(0, panjang(baris) - 1))
+            jika (bersihFn.startswith("extern ")) {
+                bersihFn = trim(bersihFn.potong(7, panjang(bersihFn)))
+            }
+            buat bagianKiri = split(bersihFn, "(")[0]
+            buat sisa = split(bersihFn, "(")[1]
+            buat isiParam = trim(split(sisa, ")")[0])
+            buat kepala = pisahTipeDanNama(bagianKiri)
+            buat retTipe = petaTipeC(kepala[0])
+            buat fnNama = kepala[1]
+
+            buat paramHasil = []
+            jika (isiParam != "" dan isiParam != "void") {
+                buat daftarP = split(isiParam, ",")
+                buat p = 0
+                saat (p < panjang(daftarP)) {
+                    buat pp = pisahTipeDanNama(daftarP[p])
+                    buat pNama = pp[1]
+                    jika (pNama == "") {
+                        pNama = "p" + teks(p)
+                    }
+                    paramHasil.push(pNama + ": " + petaTipeC(pp[0]))
+                    p = p + 1
+                }
+            }
+            buat sig = "    tugas " + fnNama + "(" + join(paramHasil, ", ") + ")"
+            jika (retTipe != "" dan retTipe != "kosong") {
+                sig = sig + ": " + retTipe
+            }
+            fungsiList.push(sig)
+        }
+    }
+
+    jika (panjang(fungsiList) > 0) {
+        keluaran.push("eksternal \"C\" {")
+        buat f = 0
+        saat (f < panjang(fungsiList)) {
+            keluaran.push(fungsiList[f])
+            f = f + 1
+        }
+        keluaran.push("}")
+    }
+
+    kembalikan join(keluaran, "\n") + "\n"
+}
+
+// Uji mandiri saat dijalankan langsung tanpa argumen eksternal
+buat contohHeader = """
+typedef struct {
+    uint32_t lebar;
+    uint32_t tinggi;
+    const uint8_t* piksel;
+} KanvasC;
+
+int32_t hitung_crc32(const uint8_t* data, size_t panjang_data);
+void tutup_kanvas(KanvasC* k);
+"""
+
+buat hasilUji = hasilkanBindingC(contohHeader, "contoh_c.h")
+cetak(hasilUji)

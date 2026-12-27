@@ -299,6 +299,18 @@ private:
             peek(1).type == TT::Ident) {
             return parseClassDecl();
         }
+        // v3.3.0: sifat/terapkan (trait/impl) belum didukung VM native -> fallback deterministik
+        if (t == TT::Ident &&
+            (tok.text == "sifat" || tok.text == "antarmuka" ||
+             tok.text == "trait" || tok.text == "interface") &&
+            peek(1).type == TT::Ident) {
+            throw NeedsPythonFallback("deklarasi 'sifat' (trait/antarmuka)");
+        }
+        if (t == TT::Ident &&
+            (tok.text == "terapkan" || tok.text == "implementasi" || tok.text == "impl") &&
+            (peek(1).type == TT::Ident || peek(1).type == TT::Lt)) {
+            throw NeedsPythonFallback("blok 'terapkan' (implementasi sifat)");
+        }
         if (t == TT::Ident && tok.text == "hitung" &&
             (peek(1).type == TT::In ||
              (peek(1).type == TT::Ident && peek(2).type == TT::In))) {
@@ -776,6 +788,9 @@ private:
     StmtP parseFnDecl() {
         Token tok = advance(); // tugas / fn
         Token nameTok = expect(TT::Ident, "Diharapkan nama fungsi");
+        if (check(TT::Lt)) {
+            throw NeedsPythonFallback("parameter tipe generik '<T>' pada tugas '" + nameTok.text + "'");
+        }
         std::vector<ParamSpec> params;
         if (check(TT::Lparen)) {
             params = parseParamsList();
@@ -818,6 +833,9 @@ private:
     StmtP parseClassDecl() {
         Token tok = advance(); // kelas / class
         Token nameTok = expect(TT::Ident, "Diharapkan nama kelas setelah 'kelas'");
+        if (check(TT::Lt)) {
+            throw NeedsPythonFallback("parameter tipe generik '<T>' pada kelas '" + nameTok.text + "'");
+        }
         std::string parentName;
         if (isIdent2("warisi", "extends")) {
             advance();

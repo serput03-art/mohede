@@ -17,6 +17,8 @@ Kode diagnostik terstandar:
 - E010: Simbol, tipe, bidang struktur/gabungan, varian enum tak dikenal, atau siklus tipe.
 - E011: Ketidakcocokan jumlah argumen panggilan atau lebar bitfield tidak valid.
 - E012: Indeks/irisan array statis di luar batas, atribut tidak valid, atau tanda tangan `@masuk`/`@panik`.
+- E013: Konflik peminjaman / aliasing pada nilai `@milik` (pinjaman ubah bersamaan atau move saat dipinjam).
+- E014: Kebocoran masa hidup referensi lintas-blok (dangling borrow ke variabel lokal berskope lebih pendek).
 """
 
 from dataclasses import dataclass
@@ -187,6 +189,7 @@ class _VarInfo:
     has_const_val: bool = False
     line: int = 1
     col: int = 1
+    scope_depth: int = 0
 
 
 @dataclass
@@ -340,6 +343,7 @@ class IntiChecker:
         self.scopes: List[Dict[str, _VarInfo]] = []
         self.var_state: Dict[int, str] = {}
         self.var_origin: Dict[int, Optional[str]] = {}
+        self._active_borrows: Dict[int, List[Tuple[int, bool, int]]] = {}
         self.unsafe_depth = 0
         self.in_defer = False
         self.current_fn_name: Optional[str] = None
@@ -1572,6 +1576,7 @@ class IntiChecker:
     ) -> _VarInfo:
         vid = self._next_var_id
         self._next_var_id += 1
+        sdepth = max(0, len(self.scopes) - 1)
         info = _VarInfo(
             var_id=vid,
             name=name,
@@ -1583,13 +1588,47 @@ class IntiChecker:
             has_const_val=has_const_val,
             line=getattr(node, "line", 1) if node else 1,
             col=getattr(node, "col", 1) if node else 1,
+            scope_depth=sdepth,
         )
         self.scopes[-1][name] = info
         self.var_state[vid] = "init" if initialized else "uninit"
         self.var_origin[vid] = origin
+        if origin is not None and isinstance(_canon_type(type_expr), (ast.TypePointer, ast.TypeSlice)):
+            self._register_borrow(vid, origin, _canon_type(type_expr), sdepth, node)
         if not is_static and self.current_fn_name is not None:
             self._record_local(info)
         return info
+
+    def _register_borrow(
+        self, borrower_vid: int, origin_name: str, ref_type: ast.TypeExpr, sdepth: int, node: Any
+    ) -> None:
+        if self.unsafe_depth > 0:
+            return
+        owner = self._lookup_var(origin_name)
+        if owner is None or owner.is_static or not self._is_owned_type(owner.type_expr):
+            return
+        is_mut = not getattr(ref_type, "is_const", False)
+        active = self._active_borrows.get(owner.var_id, [])
+        active = [b for b in active if b[0] != borrower_vid]
+        if active:
+            has_mut = any(b[1] for b in active)
+            if is_mut or has_mut:
+                self._emit(
+                    "E013",
+                    f"Konflik peminjaman pada '@milik' '{owner.name}': tidak boleh memiliki pinjaman ubah (*T) bersamaan dengan pinjaman aktif lain",
+                    node,
+                    hint=f"Akhiri masa hidup pinjaman sebelumnya terhadap '{owner.name}' atau gunakan pinjaman baca '*tetap T'",
+                )
+        active.append((borrower_vid, is_mut, sdepth))
+        self._active_borrows[owner.var_id] = active
+
+    def _release_scope_borrows(self, popped_depth: int) -> None:
+        for owner_id in list(self._active_borrows.keys()):
+            rem = [b for b in self._active_borrows[owner_id] if b[2] < popped_depth]
+            if rem:
+                self._active_borrows[owner_id] = rem
+            else:
+                self._active_borrows.pop(owner_id, None)
 
     def _record_local(self, info: _VarInfo) -> None:
         if isinstance(info.type_expr, _ErrorType):
@@ -1737,8 +1776,10 @@ class IntiChecker:
                 self._check_deferred_moves_at_exit(self._scope_deferred_moves[-1], block)
         finally:
             if push_scope:
+                popped_depth = len(self.scopes) - 1
                 self.scopes.pop()
                 self._scope_deferred_moves.pop()
+                self._release_scope_borrows(popped_depth)
         return terminated
 
     def _check_stmt(self, stmt: Any) -> bool:
@@ -2229,6 +2270,13 @@ class IntiChecker:
                         "E005",
                         f"Tidak dapat memindahkan kepemilikan dari variabel statis '{info.name}'",
                         node,
+                    )
+                elif self.unsafe_depth <= 0 and self._active_borrows.get(info.var_id):
+                    self._emit(
+                        "E013",
+                        f"Tidak dapat memindahkan nilai '@milik' '{info.name}' saat masih dipinjam secara aktif",
+                        node,
+                        hint=f"Akhiri blok peminjaman '{info.name}' terlebih dahulu sebelum memindahkannya",
                     )
                 elif self.var_state.get(info.var_id) == "init":
                     self.var_state[info.var_id] = "moved"
@@ -3102,6 +3150,17 @@ class IntiChecker:
             if not isinstance(target_t, _ErrorType):
                 self._check_assignable(target_t, val_t, node.value, "penugasan '='")
             if var_info is not None:
+                if val_orig is not None and isinstance(_canon_type(var_info.type_expr), (ast.TypePointer, ast.TypeSlice)):
+                    src_info = self._lookup_var(val_orig)
+                    if src_info is not None and not src_info.is_static and var_info.scope_depth < src_info.scope_depth:
+                        self._emit(
+                            "E014",
+                            f"Referensi ke variabel lokal '{src_info.name}' tidak dapat disimpan ke '{var_info.name}' yang memiliki masa hidup lebih panjang (dangling borrow)",
+                            node,
+                            hint=f"Deklarasikan '{src_info.name}' di blok yang sama atau lebih luar daripada '{var_info.name}'",
+                        )
+                    else:
+                        self._register_borrow(var_info.var_id, val_orig, _canon_type(var_info.type_expr), var_info.scope_depth, node)
                 self.var_state[var_info.var_id] = "init"
                 self.var_origin[var_info.var_id] = val_orig
             elif val_orig is not None and not self._target_traverses_indirection(node.target):

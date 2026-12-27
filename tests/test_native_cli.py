@@ -71,7 +71,7 @@ class TestNativeCliDanJalanKode(unittest.TestCase):
 
         v = self._run_native("versi", "--tanpa-python")
         self.assertEqual(v.returncode, 0, v.stderr)
-        self.assertIn("Mohede 3.2.0", v.stdout)
+        self.assertIn("Mohede 3.3.0", v.stdout)
         self.assertIn("Native Standalone C++23", v.stdout)
 
         h = self._run_native("bantuan", "--tanpa-python")

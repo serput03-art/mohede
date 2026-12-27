@@ -405,7 +405,7 @@ class TestEkstensiV3(unittest.TestCase):
         ext = ROOT / "vscode-mohede"
         pkg = json.loads((ext / "package.json").read_text(
             encoding="utf-8"))
-        self.assertEqual(pkg["version"], "3.2.0")
+        self.assertEqual(pkg["version"], "3.3.0")
         self.assertEqual(pkg["displayName"], "Mohede")
         self.assertEqual(pkg["contributes"]["languages"][0]["extensions"], [".mhd"])
         self.assertEqual(pkg["main"], "./extension.js")
@@ -414,7 +414,7 @@ class TestEkstensiV3(unittest.TestCase):
         self.assertTrue((ext / "CHANGELOG.md").is_file())
         self.assertTrue((ext / "images" / "mohede-icon.png").is_file())
         self.assertTrue((ext / "images" / "mohede-icon.svg").is_file())
-        self.assertTrue((ext / "mohede-3.2.0.vsix").is_file())
+        self.assertTrue((ext / "mohede-3.3.0.vsix").is_file())
         self.assertTrue((ROOT / "releases" / "nusascript-4.2.0-mohede-update.vsix").is_file())
         self.assertTrue((ext / "images" / "mohede-file-dark.svg").is_file())
         self.assertTrue((ext / "images" / "mohede-file-light.svg").is_file())
@@ -454,7 +454,7 @@ class TestEkstensiV3(unittest.TestCase):
                        "mohede.py build", "mohede.py dev", "Layanan", "Tampilan",
                        "BasisData", "Permainan", "status", "efek", "dengar",
                        "ambilJSON", "panggungGulir", "akordeonPita",
-                       "mohede-3.2.0.vsix"):
+                       "mohede-3.3.0.vsix"):
             self.assertIn(needle, readme)
 
         changelog = (ext / "CHANGELOG.md").read_text(encoding="utf-8")

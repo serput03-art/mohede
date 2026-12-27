@@ -2802,6 +2802,8 @@ def _target_to_arch(target: str) -> str:
         return "riscv64"
     if t.startswith(("riscv32",)):
         return "riscv32"
+    if t.startswith(("wasm32",)):
+        return "wasm32"
     if t.startswith(("i386", "i686", "x86-")):
         return "i386"
     return "x86_64"
@@ -2900,6 +2902,76 @@ def compile_inti_source(
     )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    if fmt == "llvm":
+        from .llvm_backend import emit_llvm_ir
+        llvm_ir = emit_llvm_ir(ir_mod)
+        output_path.write_text(llvm_ir, encoding="utf-8")
+        return CompileResult(
+            ok=True,
+            output_path=output_path,
+            fmt=fmt,
+            target=target,
+            safety_mode=safety_mode,
+            cpp_source=llvm_ir,
+            ir_dump=ir_text,
+            stack_report=stack_text,
+            diagnostics=diags,
+            size_bytes=output_path.stat().st_size,
+        )
+    if fmt == "objek-llvm":
+        from .llvm_backend import emit_llvm_ir
+        llvm_ir = emit_llvm_ir(ir_mod)
+        clang_bin = _find_tool(("clang", "llc"))
+        if not clang_bin:
+            return CompileResult(
+                ok=False,
+                output_path=output_path,
+                fmt=fmt,
+                target=target,
+                safety_mode=safety_mode,
+                cpp_source=llvm_ir,
+                ir_dump=ir_text,
+                stack_report=stack_text,
+                diagnostics=diags,
+                compiler_stderr=(
+                    "Format 'objek-llvm' memerlukan 'clang' atau 'llc' di PATH; "
+                    "gunakan '--format llvm' untuk menghasilkan berkas .ll secara mandiri."
+                ),
+            )
+        with tempfile.TemporaryDirectory(prefix="mohede_llvm_") as td:
+            ll_path = Path(td) / "modul.ll"
+            ll_path.write_text(llvm_ir, encoding="utf-8")
+            cmd = (
+                [clang_bin, "-filetype=obj", str(ll_path), "-o", str(output_path)]
+                if Path(clang_bin).stem.lower() == "llc"
+                else [clang_bin, "-c", "-O2", "-ffreestanding", str(ll_path), "-o", str(output_path)]
+            )
+            proc = subprocess.run(cmd, capture_output=True, text=True)
+            if proc.returncode != 0:
+                return CompileResult(
+                    ok=False,
+                    output_path=output_path,
+                    fmt=fmt,
+                    target=target,
+                    safety_mode=safety_mode,
+                    cpp_source=llvm_ir,
+                    ir_dump=ir_text,
+                    stack_report=stack_text,
+                    diagnostics=diags,
+                    compiler_stderr=proc.stderr,
+                )
+        return CompileResult(
+            ok=True,
+            output_path=output_path,
+            fmt=fmt,
+            target=target,
+            safety_mode=safety_mode,
+            cpp_source=llvm_ir,
+            ir_dump=ir_text,
+            stack_report=stack_text,
+            diagnostics=diags,
+            size_bytes=output_path.stat().st_size,
+        )
     if fmt == "cpp":
         output_path.write_text(cpp_code, encoding="utf-8")
         return CompileResult(

@@ -27,6 +27,7 @@ CPP_PRELUDE = r'''
 #include <condition_variable>
 #include <chrono>
 #include <climits>
+#include <deque>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -57,10 +58,9 @@ CPP_PRELUDE = r'''
 #endif
 using namespace std;
 
-// Region/Arena allocator: alokasi list/map/fungsi native dari bump
-// allocator per-proses — tanpa malloc/free per objek dan tanpa
-// urusan lifetime di kode sumber Mohede (dibebaskan sekaligus saat
-// proses berakhir, seperti region Rust tanpa borrow checker manual).
+// Region/Arena allocator deterministik v3.3.0: membebaskan seluruh chunk
+// saat reset() atau destruktor berjalan sehingga aplikasi long-running
+// tidak mengalami kebocoran memori tak terbatas.
 struct ArenaMohede {
     struct Chunk { char* mem = nullptr; size_t cap = 0; Chunk* next = nullptr; };
     mutex mtx;
@@ -68,6 +68,21 @@ struct ArenaMohede {
     char* ptr = nullptr;
     char* end = nullptr;
     size_t usedBytes = 0;
+    ~ArenaMohede() { reset(); }
+    void reset() {
+        lock_guard<mutex> lock(mtx);
+        Chunk* cur = head;
+        while (cur) {
+            Chunk* nxt = cur->next;
+            delete[] cur->mem;
+            delete cur;
+            cur = nxt;
+        }
+        head = nullptr;
+        ptr = nullptr;
+        end = nullptr;
+        usedBytes = 0;
+    }
     void* alloc(size_t bytes, size_t align) {
         lock_guard<mutex> lock(mtx);
         if (align == 0) align = 1;
@@ -186,17 +201,105 @@ struct SaluranMohede {
         return v;
     }
 };
+// --- Work-Stealing Bounded Thread Pool v3.3.0 (KolamKerjaMohede) ---
+struct KolamKerjaMohede {
+    struct AntreanPekerja {
+        mutex mtx;
+        deque<function<void()>> q;
+    };
+    vector<unique_ptr<AntreanPekerja>> antrean;
+    vector<thread> pekerja;
+    mutex wakeMtx;
+    condition_variable wakeCv;
+    atomic<bool> berhenti{false};
+    atomic<size_t> rr{0};
+    atomic<size_t> pending{0};
+
+    explicit KolamKerjaMohede(size_t n = 0) {
+        if (n == 0) {
+            unsigned hc = thread::hardware_concurrency();
+            n = hc >= 2 ? static_cast<size_t>(hc) : 2;
+        }
+        antrean.reserve(n);
+        for (size_t i = 0; i < n; ++i) antrean.push_back(make_unique<AntreanPekerja>());
+        pekerja.reserve(n);
+        for (size_t i = 0; i < n; ++i) {
+            pekerja.emplace_back([this, i]() { loopPekerja(i); });
+        }
+    }
+    ~KolamKerjaMohede() {
+        berhenti.store(true, memory_order_release);
+        wakeCv.notify_all();
+        for (auto& th : pekerja) {
+            if (th.joinable()) th.join();
+        }
+    }
+    void kirim(function<void()> fn) {
+        size_t idx = rr.fetch_add(1, memory_order_relaxed) % antrean.size();
+        {
+            lock_guard<mutex> lk(antrean[idx]->mtx);
+            antrean[idx]->q.push_back(move(fn));
+        }
+        pending.fetch_add(1, memory_order_release);
+        wakeCv.notify_one();
+    }
+    bool cobaAmbil(size_t selfIdx, function<void()>& out) {
+        // 1) LIFO dari antrean lokal (cache locality)
+        {
+            lock_guard<mutex> lk(antrean[selfIdx]->mtx);
+            if (!antrean[selfIdx]->q.empty()) {
+                out = move(antrean[selfIdx]->q.back());
+                antrean[selfIdx]->q.pop_back();
+                return true;
+            }
+        }
+        // 2) Work-stealing FIFO dari pekerja lain
+        size_t n = antrean.size();
+        for (size_t off = 1; off < n; ++off) {
+            size_t victim = (selfIdx + off) % n;
+            unique_lock<mutex> lk(antrean[victim]->mtx, try_to_lock);
+            if (lk.owns_lock() && !antrean[victim]->q.empty()) {
+                out = move(antrean[victim]->q.front());
+                antrean[victim]->q.pop_front();
+                return true;
+            }
+        }
+        return false;
+    }
+    void loopPekerja(size_t selfIdx) {
+        while (true) {
+            function<void()> job;
+            if (cobaAmbil(selfIdx, job)) {
+                pending.fetch_sub(1, memory_order_acq_rel);
+                job();
+                continue;
+            }
+            unique_lock<mutex> lk(wakeMtx);
+            wakeCv.wait_for(lk, chrono::milliseconds(2), [&]() {
+                return berhenti.load(memory_order_acquire) || pending.load(memory_order_acquire) > 0;
+            });
+            if (berhenti.load(memory_order_acquire) && pending.load(memory_order_acquire) == 0) {
+                break;
+            }
+        }
+    }
+};
+static KolamKerjaMohede& kolamKerjaMohede() {
+    static KolamKerjaMohede pool;
+    return pool;
+}
+
 struct TaskStateMohede {
-    mutex joinMtx;
-    thread th;
+    mutex doneMtx;
+    condition_variable doneCv;
     Nilai hasil;
     exception_ptr galat;
     atomic<bool> selesai{false};
     atomic<bool> dibatalkan{false};
     atomic<bool> galatDitangani{false};
     void gabung() {
-        lock_guard<mutex> lk(joinMtx);
-        if (th.joinable() && th.get_id() != this_thread::get_id()) th.join();
+        unique_lock<mutex> lk(doneMtx);
+        doneCv.wait(lk, [&] { return selesai.load(memory_order_acquire); });
     }
 };
 using SaluranPtr = shared_ptr<SaluranMohede>;
@@ -219,20 +322,38 @@ static mutex& registryLatarMutex() { static mutex m; return m; }
 static vector<TaskPtr>& registryLatar() {
     static vector<TaskPtr> r; return r;
 }
+static size_t bersihkanRegistryLatar() {
+    lock_guard<mutex> lk(registryLatarMutex());
+    auto& reg = registryLatar();
+    size_t sebelum = reg.size();
+    reg.erase(remove_if(reg.begin(), reg.end(), [](const TaskPtr& t) {
+        return t && t->selesai.load(memory_order_acquire) && (!t->galat || t->galatDitangani.load());
+    }), reg.end());
+    return sebelum - reg.size();
+}
 static Nilai ns_jalankan_latar(function<Nilai()> fn) {
     auto t = make_shared<TaskStateMohede>();
     {
-        lock_guard<mutex> lk(t->joinMtx);
-        t->th = thread([t, fn]() mutable {
+        lock_guard<mutex> lk(registryLatarMutex());
+        auto& reg = registryLatar();
+        if (reg.size() > 64) {
+            reg.erase(remove_if(reg.begin(), reg.end(), [](const TaskPtr& x) {
+                return x && x->selesai.load(memory_order_acquire) && (!x->galat || x->galatDitangani.load());
+            }), reg.end());
+        }
+        reg.push_back(t);
+    }
+    kolamKerjaMohede().kirim([t, fn = move(fn)]() mutable {
+        if (!t->dibatalkan.load(memory_order_acquire)) {
             try { t->hasil = fn(); }
             catch (...) { t->galat = current_exception(); }
-            t->selesai = true;
-        });
-    }
-    {
-        lock_guard<mutex> lk(registryLatarMutex());
-        registryLatar().push_back(t);
-    }
+        }
+        {
+            lock_guard<mutex> lk(t->doneMtx);
+            t->selesai.store(true, memory_order_release);
+        }
+        t->doneCv.notify_all();
+    });
     return nilaiTask(t);
 }
 static void tungguSemuaLatar() {
@@ -1393,6 +1514,12 @@ static Nilai ns_memoriMB(const vector<Nilai>&) {
     return Nilai(0.0);
 #endif
 }
+static Nilai ns_kumpul_memori(const vector<Nilai>& args) {
+    cekArity("kumpulMemori", args.size(), 0, 0);
+    size_t dibersihkan = bersihkanRegistryLatar();
+    arenaMohede().reset();
+    return Nilai(static_cast<long long>(dibersihkan));
+}
 static Nilai ns_assert(const vector<Nilai>& args) {
     cekArity("assert", args.size(), 1, 2);
     if (!kebenaran(args[0]))
@@ -2035,6 +2162,7 @@ BUILTIN_MAP = {
     "assert": "ns_assert",
     "adalah": "ns_adalah", "isinstance": "ns_adalah",
     "memoriMB": "ns_memoriMB", "memoryMB": "ns_memoriMB",
+    "kumpulMemori": "ns_kumpul_memori", "gc": "ns_kumpul_memori",
     "saluran": "ns_saluran", "buatSaluran": "ns_saluran",
     "channel": "ns_saluran",
     "cekTabrakan": "ns_tabrakan2", "tabrakan": "ns_tabrakan2",
@@ -2805,6 +2933,39 @@ class Transpiler:
                     self._unit_classes[stmt.name] = meta
                     class_order.append(meta)
 
+            # Gabungkan metode dari `terapkan` (ImplDecl) & metode bawaan `sifat` (TraitDecl) ke kelas
+            _unit_traits = {
+                st.name: st for st in program.statements
+                if isinstance(st, ast.TraitDecl)
+            }
+            for st in program.statements:
+                if isinstance(st, ast.ImplDecl):
+                    meta = self._unit_classes.get(st.target_name)
+                    if meta is None:
+                        raise UnsupportedFeature(
+                            f"terapkan untuk target eksternal/tak dikenal '{st.target_name}'", st)
+                    cnode = meta["node"]
+                    existing = {m.name: idx for idx, m in enumerate(cnode.methods)}
+                    merged_methods = list(cnode.methods)
+                    for m in st.methods:
+                        if m.name in existing:
+                            merged_methods[existing[m.name]] = m
+                        else:
+                            existing[m.name] = len(merged_methods)
+                            merged_methods.append(m)
+                    if st.trait_name and st.trait_name in _unit_traits:
+                        tnode = _unit_traits[st.trait_name]
+                        for tm in tnode.methods:
+                            if tm.name not in existing and tm.default_body is not None:
+                                merged_methods.append(ast.FnDecl(
+                                    name=tm.name, params=tm.params,
+                                    body=tm.default_body,
+                                    param_types=tm.param_types,
+                                    return_type=tm.return_type,
+                                    is_async=tm.is_async,
+                                    line=tm.line, col=tm.col))
+                    cnode.methods = merged_methods
+
             # Resolusi induk kelas (lokal atau lintas modul `Mod.Induk`)
             for meta in class_order:
                 cnode = meta["node"]
@@ -2898,7 +3059,7 @@ class Transpiler:
 
             exec_stmts = [
                 s for s in program.statements
-                if not isinstance(s, (ast.FnDecl, ast.KompilasiStmt, ast.ClassDecl))
+                if not isinstance(s, (ast.FnDecl, ast.KompilasiStmt, ast.ClassDecl, ast.TraitDecl, ast.ImplDecl))
             ]
             if is_main:
                 forbid_unbox = (

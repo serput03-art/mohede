@@ -1,0 +1,52 @@
+// =========================================================================
+// mohede_mandiri/verifikasi_paket.mhd — Validator Manifest & Lockfile
+// Ditulis 100% dalam bahasa Mohede sendiri (.mhd) untuk memverifikasi
+// konsistensi dependensi proyek Mohede secara mandiri.
+// =========================================================================
+
+tugas hitungEntriLock(isiLock: teks): bulat {
+    buat baris = split(isiLock, "\n")
+    buat jumlah = 0
+    buat i = 0
+    saat (i < panjang(baris)) {
+        buat b = trim(baris[i])
+        jika (b.startswith("sha256")) {
+            jumlah = jumlah + 1
+        }
+        i = i + 1
+    }
+    kembalikan jumlah
+}
+
+tugas cocokSemver(versiTersedia: teks, syaratVersi: teks): logika {
+    buat s = trim(syaratVersi)
+    buat v = trim(versiTersedia)
+    jika (s == "" atau s == "*" atau s == v) {
+        kembalikan benar
+    }
+    jika (s.startswith("^")) {
+        buat target = trim(s.potong(1, panjang(s)))
+        buat pV = split(v, ".")
+        buat pT = split(target, ".")
+        jika (panjang(pV) >= 2 dan panjang(pT) >= 2) {
+            kembalikan pV[0] == pT[0] dan int(pV[1]) >= int(pT[1])
+        }
+    }
+    jika (s.startswith("~")) {
+        buat target = trim(s.potong(1, panjang(s)))
+        buat pV = split(v, ".")
+        buat pT = split(target, ".")
+        jika (panjang(pV) >= 3 dan panjang(pT) >= 3) {
+            kembalikan pV[0] == pT[0] dan pV[1] == pT[1] dan int(pV[2]) >= int(pT[2])
+        }
+    }
+    kembalikan v == s
+}
+
+// Uji mandiri validator semver & lockfile
+assert(cocokSemver("3.3.0", "^3.2.0"), "Semver ^3.2.0 harus cocok dengan 3.3.0")
+assert(bukan cocokSemver("4.0.0", "^3.2.0"), "Semver ^3.2.0 tidak boleh cocok dengan 4.0.0")
+assert(cocokSemver("1.4.9", "~1.4.2"), "Semver ~1.4.2 harus cocok dengan 1.4.9")
+buat contohLock = "[paket.inti]\nversi = \"1.0.0\"\nsha256 = \"abc123\"\n"
+assert(hitungEntriLock(contohLock) == 1, "Harus menghitung 1 entri sha256")
+cetak("VERIFIKASI_MANDIRI_OK: semver & lockfile valid")

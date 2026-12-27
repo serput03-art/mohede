@@ -486,6 +486,7 @@ class MohedeClass:
         self.field_decls = field_decls  # [ast.LetDecl]
         self.methods = methods          # {name: MohedeFunction}
         self.closure = closure
+        self.traits = set()             # set of trait names
 
     def lookup_method(self, name):
         cur = self
@@ -503,11 +504,34 @@ class MohedeClass:
             cur = cur.parent
         return False
 
+    def implements_trait(self, trait_name):
+        cur = self
+        while cur is not None:
+            if trait_name in cur.traits:
+                return True
+            cur = cur.parent
+        return False
+
     def __ns_type__(self):
         return "class"
 
     def __ns_str__(self):
         return f"<kelas {self.name}>"
+
+
+class MohedeTrait:
+    """Representasi sifat/antarmuka Mohede (`sifat Nama { ... }`)."""
+
+    def __init__(self, name, method_sigs, default_methods):
+        self.name = name
+        self.method_sigs = method_sigs          # {name: ast.TraitMethodSig}
+        self.default_methods = default_methods  # {name: MohedeFunction}
+
+    def __ns_type__(self):
+        return "trait"
+
+    def __ns_str__(self):
+        return f"<sifat {self.name}>"
 
 
 class SuperProxy:
@@ -1173,6 +1197,46 @@ class Interpreter:
             cls_obj = MohedeClass(
                 node.name, parent_cls, node.fields, methods, env)
             env.define(node.name, cls_obj, False, self, node)
+        elif isinstance(node, ast.TraitDecl):
+            sigs = {}
+            defaults = {}
+            for m in node.methods:
+                sigs[m.name] = m
+                if m.default_body is not None:
+                    defaults[m.name] = MohedeFunction(
+                        m.name, m.params, m.default_body, env, True,
+                        is_async=getattr(m, "is_async", False),
+                        param_types=getattr(m, "param_types", None),
+                        return_type=getattr(m, "return_type", None))
+            env.define(node.name, MohedeTrait(node.name, sigs, defaults),
+                       False, self, node)
+        elif isinstance(node, ast.ImplDecl):
+            target_cls = self._resolve_dotted_name(node.target_name, env, node)
+            if not isinstance(target_cls, MohedeClass):
+                self.error(f"Target '{node.target_name}' pada 'terapkan' bukan kelas", node)
+            for m in node.methods:
+                target_cls.methods[m.name] = MohedeFunction(
+                    m.name, m.params, m.body, env, True,
+                    syarat=getattr(m, "syarat", None),
+                    jamin=getattr(m, "jamin", None),
+                    izin=getattr(m, "izin", None),
+                    is_async=getattr(m, "is_async", False),
+                    param_types=getattr(m, "param_types", None),
+                    return_type=getattr(m, "return_type", None))
+            if node.trait_name:
+                trait_obj = self._resolve_dotted_name(node.trait_name, env, node)
+                if not isinstance(trait_obj, MohedeTrait):
+                    self.error(f"'{node.trait_name}' bukan sebuah sifat", node)
+                for mname, d_fn in trait_obj.default_methods.items():
+                    if mname not in target_cls.methods:
+                        target_cls.methods[mname] = d_fn
+                for mname in trait_obj.method_sigs:
+                    fn, _ = target_cls.lookup_method(mname)
+                    if fn is None:
+                        self.error(
+                            f"Kelas '{target_cls.name}' belum mengimplementasikan metode wajib '{mname}' dari sifat '{trait_obj.name}'",
+                            node)
+                target_cls.traits.add(trait_obj.name)
         elif isinstance(node, ast.ImportStmt):
             namespace = self._exec_import(node)
             env.define(node.alias or namespace.name, namespace,
@@ -1356,6 +1420,12 @@ class Interpreter:
             return None
 
     def _check_type(self, value, type_name_raw, node, env=None):
+        if "<" in type_name_raw and type_name_raw.endswith(">"):
+            type_name_raw = type_name_raw.split("<", 1)[0].strip()
+        if type_name_raw.endswith("?") and len(type_name_raw) > 1:
+            if value is None:
+                return
+            type_name_raw = type_name_raw[:-1]
         key = type_name_raw.lower()
         normalized = _TYPE_ALIASES.get(key)
         if normalized is None:
@@ -1368,6 +1438,20 @@ class Interpreter:
                         f"Tipe tidak cocok: diharapkan {type_name_raw}, "
                         f"mendapat {type_name(value)} "
                         f"(nilai: {stringify(value, True)})", node)
+                return
+            if env is not None:
+                try:
+                    maybe_trait = env.get(type_name_raw)
+                    if isinstance(maybe_trait, MohedeTrait):
+                        if not (isinstance(value, MohedeInstance) and value.cls.implements_trait(maybe_trait.name)):
+                            self.error(
+                                f"Tipe tidak cocok: diharapkan sifat {type_name_raw}, "
+                                f"mendapat {type_name(value)}", node)
+                        return
+                except KeyError:
+                    pass
+            # Parameter tipe generik (mis. T, U, K, V) memakai type-erasure saat runtime
+            if len(type_name_raw) == 1 and type_name_raw.isupper():
                 return
             self.error(f"Nama tipe tidak dikenal: '{type_name_raw}' "
                        f"(pilihan: bulat, pecahan, angka, teks, logika, "
@@ -2435,6 +2519,12 @@ class Interpreter:
         define(["memoriMB", "memoryMB"],
                lambda i, a, n: float(peak_memory_mb()), 0, 0)
 
+        def fn_kumpul_memori(interp, args, node):
+            import gc as _py_gc
+            return int(_py_gc.collect())
+
+        define(["kumpulMemori", "gc"], fn_kumpul_memori, 0, 0)
+
         def fn_saluran(interp, args, node):
             capacity = args[0] if args else 0
             if not is_int(capacity) or capacity < 0:
@@ -2538,8 +2628,10 @@ class Interpreter:
 
         def fn_adalah(interp, args, node):
             obj, target_cls = args[0], args[1]
+            if isinstance(target_cls, MohedeTrait):
+                return isinstance(obj, MohedeInstance) and obj.cls.implements_trait(target_cls.name)
             if not isinstance(target_cls, MohedeClass):
-                interp.error("Argumen kedua 'adalah' harus berupa kelas", node)
+                interp.error("Argumen kedua 'adalah' harus berupa kelas atau sifat", node)
             return isinstance(obj, MohedeInstance) and obj.cls.is_subclass_of(target_cls)
 
         define(["peta", "map"], fn_peta, 2, 2)

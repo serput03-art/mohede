@@ -52,7 +52,7 @@ namespace {
 using namespace mohede;
 namespace fs = std::filesystem;
 
-constexpr const char* MOHEDE_VERSION = "3.2.0";
+constexpr const char* MOHEDE_VERSION = "3.3.0";
 
 bool has_profil_inti(const std::vector<std::string>& args) {
     for (size_t i = 1; i < args.size(); ++i) {

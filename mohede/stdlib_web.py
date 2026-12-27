@@ -77,8 +77,9 @@ _REVEAL_JS = """
       });
     }, { threshold: 0.01, rootMargin: '80px 0px 80px 0px' });
     els.forEach((el) => io.observe(el));
+  } else {
+    window.addEventListener('scroll', checkVisible, { passive: true });
   }
-  window.addEventListener('scroll', checkVisible, { passive: true });
   checkVisible();
 })();
 """
@@ -87,32 +88,7 @@ _SMOOTH_SCROLL_JS = """
 (function __mhdGulirHalus(){
   if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   if ('ontouchstart' in window && navigator.maxTouchPoints > 0) return;
-  var targetY = window.scrollY, currentY = window.scrollY, active = false;
-  function step() {
-    var diff = targetY - currentY;
-    if (Math.abs(diff) < 0.5) {
-      currentY = targetY;
-      window.scrollTo(0, currentY);
-      active = false;
-      return;
-    }
-    currentY += diff * 0.12;
-    window.scrollTo(0, currentY);
-    requestAnimationFrame(step);
-  }
-  window.addEventListener('wheel', function(e) {
-    if (e.ctrlKey || document.body.style.overflow === 'hidden') return;
-    var scrollable = e.target.closest ? e.target.closest('.mhd-modal__panel, [data-mhd-native-scroll]') : null;
-    if (scrollable) return;
-    e.preventDefault();
-    var maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-    if (!active) { currentY = window.scrollY; targetY = currentY; }
-    targetY = Math.max(0, Math.min(maxScroll, targetY + e.deltaY));
-    if (!active) { active = true; requestAnimationFrame(step); }
-  }, { passive: false });
-  window.addEventListener('scroll', function() {
-    if (!active) { currentY = window.scrollY; targetY = currentY; }
-  }, { passive: true });
+  document.documentElement.style.scrollBehavior = 'smooth';
 })();
 """
 
@@ -125,10 +101,13 @@ _PANGGUNG_JS = """
 (function(){
   var stages = Array.prototype.slice.call(document.querySelectorAll('[data-mhd-panggung]'));
   if (!stages.length) return;
+  var frame = 0;
   function updateStages() {
+    frame = 0;
     var vh = window.innerHeight || 900;
     stages.forEach(function(el) {
       var r = el.getBoundingClientRect();
+      if (r.bottom < -vh || r.top > vh * 2) return;
       var span = Math.max(1, r.height - vh);
       var p = Math.min(1, Math.max(0, -r.top / span));
       el.style.setProperty('--p', p.toFixed(4));
@@ -142,7 +121,9 @@ _PANGGUNG_JS = """
       el.style.setProperty('--y5', ((1 - p) * 22).toFixed(2) + 'px');
     });
   }
-  window.addEventListener('scroll', function(){ requestAnimationFrame(updateStages); }, { passive: true });
+  window.addEventListener('scroll', function(){
+    if (!frame) frame = requestAnimationFrame(updateStages);
+  }, { passive: true });
   window.addEventListener('resize', updateStages);
   updateStages();
 })();
@@ -152,7 +133,7 @@ _EDITORIAL_RUNTIME_JS = """
 (function(){
   var grids = Array.prototype.slice.call(document.querySelectorAll('[data-mhd-grid-vektor]'));
   var cursorEl = document.querySelector('[data-mhd-kursor]');
-  var mx = -200, my = -200, cx = -200, cy = -200, tick = 0;
+  var mx = -200, my = -200, cx = -200, cy = -200, tick = 0, raf = 0;
   function resizeGrids() {
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
     grids.forEach(function(cv) {
@@ -164,8 +145,27 @@ _EDITORIAL_RUNTIME_JS = """
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     });
   }
+  function hasVisibleGrid() {
+    var vh = window.innerHeight || 900;
+    for (var i = 0; i < grids.length; i++) {
+      var r = grids[i].getBoundingClientRect();
+      if (r.bottom >= 0 && r.top <= vh && r.width >= 10 && r.height >= 10) return true;
+    }
+    return false;
+  }
   function loop() {
+    raf = 0;
+    if (document.hidden) return;
     tick += 0.012;
+    if (!hasVisibleGrid()) {
+      if (cursorEl && cursorEl.classList.contains('is-visible')) {
+        cx += (mx - cx) * 0.2;
+        cy += (my - cy) * 0.2;
+        cursorEl.style.transform = 'translate3d(' + cx.toFixed(1) + 'px,' + cy.toFixed(1) + 'px,0) translate(-50%,-50%)';
+        raf = requestAnimationFrame(loop);
+      }
+      return;
+    }
     grids.forEach(function(cv) {
       var r = cv.getBoundingClientRect();
       if (r.width < 10 || r.height < 10) return;
@@ -194,11 +194,12 @@ _EDITORIAL_RUNTIME_JS = """
       cy += (my - cy) * 0.2;
       cursorEl.style.transform = 'translate3d(' + cx.toFixed(1) + 'px,' + cy.toFixed(1) + 'px,0) translate(-50%,-50%)';
     }
-    if (grids.length || cursorEl) requestAnimationFrame(loop);
+    if (grids.length || cursorEl) raf = requestAnimationFrame(loop);
   }
   if (grids.length || cursorEl) {
     document.addEventListener('mousemove', function(e) {
       mx = e.clientX; my = e.clientY;
+      if (!raf && !document.hidden) raf = requestAnimationFrame(loop);
       if (!cursorEl) return;
       cursorEl.classList.add('is-visible');
       var z = e.target.closest ? e.target.closest('[data-kursor],[data-cursor]') : null;
@@ -211,8 +212,14 @@ _EDITORIAL_RUNTIME_JS = """
     });
     document.addEventListener('mouseleave', function(){ if (cursorEl) cursorEl.classList.remove('is-visible'); });
     window.addEventListener('resize', resizeGrids);
+    window.addEventListener('scroll', function(){
+      if (!raf && !document.hidden && hasVisibleGrid()) raf = requestAnimationFrame(loop);
+    }, { passive: true });
     resizeGrids();
-    requestAnimationFrame(loop);
+    if (hasVisibleGrid()) raf = requestAnimationFrame(loop);
+    document.addEventListener('visibilitychange', function(){
+      if (!document.hidden && !raf) raf = requestAnimationFrame(loop);
+    });
   }
 })();
 """

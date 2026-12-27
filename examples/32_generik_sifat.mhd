@@ -1,0 +1,44 @@
+// =========================================================================
+// Contoh 32 — Mohede v3.3.0: Generics, Sifat (Trait/Interface), & Pool Latar
+// =========================================================================
+
+sifat DapatDirangkum {
+    tugas ringkas(): teks
+    tugas label(): teks {
+        kembalikan "[Ringkasan] " + ini.ringkas()
+    }
+}
+
+kelas Kotak<T> {
+    buat isi: T
+    tugas baru(nilai: T) {
+        ini.isi = nilai
+    }
+    tugas ambil(): T {
+        kembalikan ini.isi
+    }
+}
+
+terapkan DapatDirangkum untuk Kotak {
+    tugas ringkas(): teks {
+        kembalikan "Kotak(" + teks(ini.isi) + ")"
+    }
+}
+
+tugas cetakRingkas<T: DapatDirangkum>(item: T): teks {
+    kembalikan item.label()
+}
+
+buat k = Kotak(42)
+assert(k.ambil() == 42, "Kotak<T> harus menyimpan nilai 42")
+assert(adalah(k, DapatDirangkum), "Kotak harus memenuhi sifat DapatDirangkum")
+buat hasil = cetakRingkas(k)
+assert(hasil == "[Ringkasan] Kotak(42)", "Metode default sifat harus berfungsi")
+
+// Uji pool latar + pembersihan memori deterministik
+buat t1 = jalankan latar { kembalikan 10 + 20 }
+buat t2 = jalankan latar { kembalikan 30 + 40 }
+buat total = (tunggu t1) + (tunggu t2)
+assert(total == 100, "Work-stealing pool harus menghitung 100")
+buat dibersihkan = kumpulMemori()
+cetak(hasil + " | total=" + teks(total) + " | gc=" + teks(dibersihkan))

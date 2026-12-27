@@ -260,7 +260,7 @@ class TestCLIAllInOneV11(unittest.TestCase):
             self.assertEqual(r_cek_after.returncode, 0, r_cek_after.stdout)
 
     def test_contoh_06_dan_versi_1_1_0(self):
-        self.assertEqual(__version__, "3.2.0")
+        self.assertEqual(__version__, "3.3.0")
         proc = run_cli("run", str(ROOT / "examples" / "06_paralel_dan_kelas.mhd"))
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("Ama Nias <ama@mohede.id> [admin] (Level 9)", proc.stdout)

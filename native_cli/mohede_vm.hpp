@@ -1785,15 +1785,15 @@ public:
                 for (long long i = a; i < b; ++i) out += cps[static_cast<size_t>(i)];
                 return Value::str(out);
             }
-            if (mname == "contains" || mname == "includes") {
+            if (mname == "contains" || mname == "includes" || mname == "mengandung") {
                 if (args.size() != 1 || args[0].t != VT::Str) throw RuntimeError2("contains butuh string", line);
                 return Value::boolean(s.find(args[0].s) != std::string::npos);
             }
-            if (mname == "startswith") {
+            if (mname == "startswith" || mname == "diawali") {
                 if (args.size() != 1 || args[0].t != VT::Str) throw RuntimeError2("startswith butuh string", line);
                 return Value::boolean(s.rfind(args[0].s, 0) == 0);
             }
-            if (mname == "endswith") {
+            if (mname == "endswith" || mname == "diakhiri") {
                 if (args.size() != 1 || args[0].t != VT::Str) throw RuntimeError2("endswith butuh string", line);
                 const std::string& suf = args[0].s;
                 return Value::boolean(s.size() >= suf.size() && s.compare(s.size() - suf.size(), suf.size(), suf) == 0);
@@ -2580,6 +2580,9 @@ public:
         });
         addFn({"memoriMB", "memoryMB"}, [](std::vector<Value>&, int) -> Value {
             return Value::floating(peak_memory_mb());
+        });
+        addFn({"kumpulMemori", "gc"}, [](std::vector<Value>&, int) -> Value {
+            return Value::integer(0);
         });
         addFn({"cekTabrakan", "tabrakan"}, [](std::vector<Value>& args, int ln) -> Value {
             if (args.size() != 2 || args[0].t != VT::Map || args[1].t != VT::Map)

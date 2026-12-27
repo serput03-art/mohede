@@ -341,6 +341,12 @@ class Parser:
         if t == "IDENT" and tok.value in ("kelas", "class") \
                 and self.peek().type == "IDENT":
             return self.parse_class()
+        if t == "IDENT" and tok.value in ("sifat", "antarmuka", "trait", "interface") \
+                and self.peek().type == "IDENT":
+            return self.parse_trait()
+        if t == "IDENT" and tok.value in ("terapkan", "implementasi", "impl") \
+                and self.peek().type in ("IDENT", "LT"):
+            return self.parse_impl()
         if t == "IDENT" and tok.value == "hitung" and (
                 self.peek().type == "IN"
                 or (self.peek().type == "IDENT" and self.peek(2).type == "IN")):
@@ -729,12 +735,13 @@ class Parser:
             f"Diharapkan '>' untuk menutup argumen tipe generik; "
             f"ditemukan {tok.describe()}", tok)
 
-    def _parse_optional_type_params(self):
-        """Parse parameter tipe generik opsional: `<T, U>`."""
+    def _parse_optional_type_params_with_bounds(self):
+        """Parse parameter tipe generik opsional dengan batas sifat: `<T: Sifat1 + Sifat2, U>`."""
         if not self.check("LT"):
-            return []
+            return [], {}
         self.advance()  # <
         params = []
+        bounds = {}
         self.skip_newlines()
         if not self.check("GT"):
             while True:
@@ -742,6 +749,16 @@ class Parser:
                 p_tok = self.expect("IDENT", "Diharapkan nama parameter tipe generik")
                 params.append(p_tok.value)
                 self.skip_newlines()
+                if self.match("COLON"):
+                    b_list = []
+                    while True:
+                        self.skip_newlines()
+                        b_tok = self.expect("IDENT", "Diharapkan nama sifat/batasan setelah ':'")
+                        b_list.append(b_tok.value)
+                        self.skip_newlines()
+                        if not self.match("PLUS"):
+                            break
+                    bounds[p_tok.value] = b_list
                 if not self.match("COMMA"):
                     break
                 self.skip_newlines()
@@ -749,6 +766,11 @@ class Parser:
                     break
         self.skip_newlines()
         self.expect("GT", "Diharapkan '>' untuk menutup parameter tipe generik")
+        return params, bounds
+
+    def _parse_optional_type_params(self):
+        """Parse parameter tipe generik opsional: `<T, U>`."""
+        params, _bounds = self._parse_optional_type_params_with_bounds()
         return params
 
     def _parse_generic_type_args(self):
@@ -1736,7 +1758,7 @@ class Parser:
     def parse_fn_decl(self, izin=None, is_async=False, attrs=None, is_export=False):
         tok = self.advance()  # FN
         name_tok = self.expect("IDENT", "Diharapkan nama tugas setelah 'tugas'")
-        type_params = self._parse_optional_type_params()
+        type_params, type_bounds = self._parse_optional_type_params_with_bounds()
         if self.check("LPAREN"):
             params, param_types, param_type_exprs = self._parse_params_typed_rich()
         else:
@@ -1769,6 +1791,7 @@ class Parser:
                           return_type=return_type,
                           line=tok.line, col=tok.col,
                           attrs=attrs_list, type_params=type_params,
+                          type_bounds=type_bounds,
                           is_export=effective_export,
                           param_type_exprs=param_type_exprs,
                           return_type_expr=return_type_expr)
@@ -1794,6 +1817,7 @@ class Parser:
     def parse_class(self):
         tok = self.advance()  # kontekstual 'kelas' / 'class'
         name_tok = self.expect("IDENT", "Diharapkan nama kelas setelah 'kelas'")
+        type_params, type_bounds = self._parse_optional_type_params_with_bounds()
         parent = None
         if self.check("IDENT") and self.current().value in ("warisi", "extends"):
             self.advance()
@@ -1853,7 +1877,122 @@ class Parser:
                     self.current())
         else:
             self.expect("RBRACE", f"Diharapkan '}}' untuk menutup kelas yang dibuka di baris {open_tok.line}")
-        return ast.ClassDecl(name_tok.value, parent, fields, methods, tok.line, tok.col)
+        return ast.ClassDecl(name_tok.value, parent, fields, methods, tok.line, tok.col,
+                             type_params=type_params, type_bounds=type_bounds)
+
+    def parse_trait(self):
+        tok = self.advance()  # kontekstual 'sifat' / 'antarmuka' / 'trait' / 'interface'
+        name_tok = self.expect("IDENT", "Diharapkan nama sifat setelah 'sifat'")
+        type_params, type_bounds = self._parse_optional_type_params_with_bounds()
+        save_tr = self.pos
+        self.skip_newlines()
+        is_paper = not self.check("LBRACE")
+        if is_paper:
+            self.pos = save_tr
+            open_tok = tok
+        else:
+            open_tok = self.expect("LBRACE", "Diharapkan '{' untuk memulai isi sifat")
+        methods = []
+        self.skip_separators()
+        while not self.at_end():
+            if not is_paper and self.check("RBRACE"):
+                break
+            if is_paper and self._is_paper_closer(("selesai", "akhir")):
+                break
+            is_async = bool(self.match("ASYNC"))
+            if not (self.check("FN") and self.peek().type == "IDENT"):
+                raise self._error(
+                    f"Di dalam sifat hanya boleh deklarasi 'tugas <nama>(...)'; ditemukan {self.current().describe()}",
+                    self.current())
+            mtok = self.advance()
+            mname = self.expect("IDENT", "Diharapkan nama metode sifat")
+            if self.check("LPAREN"):
+                params, param_types, _ = self._parse_params_typed_rich()
+            else:
+                params, param_types = [], {}
+            ret_expr = self._parse_optional_type_expr(allow_thin_arrow=True)
+            ret_type = ast.type_expr_to_str(ret_expr) if ret_expr is not None else None
+            default_body = None
+            if self.match("ARROW"):
+                body, is_block = self.parse_lambda_body(mtok)
+                if not is_block:
+                    body = ast.Block([ast.ReturnStmt(body, body.line, body.col)], body.line, body.col)
+                default_body = body
+            elif self.check("LBRACE"):
+                default_body = self.parse_block()
+            methods.append(ast.TraitMethodSig(
+                name=mname.value, params=params, param_types=param_types,
+                return_type=ret_type, default_body=default_body,
+                is_async=is_async, line=mtok.line, col=mtok.col))
+            self.skip_separators()
+        if is_paper:
+            if self._is_ident("selesai", "akhir"):
+                self.advance()
+            else:
+                raise self._error(
+                    f"Sifat '{name_tok.value}' di baris {tok.line} belum ditutup — tambahkan kata 'selesai'",
+                    self.current())
+        else:
+            self.expect("RBRACE", f"Diharapkan '}}' untuk menutup sifat yang dibuka di baris {open_tok.line}")
+        return ast.TraitDecl(
+            name=name_tok.value, type_params=type_params, type_bounds=type_bounds,
+            methods=methods, line=tok.line, col=tok.col)
+
+    def parse_impl(self):
+        tok = self.advance()  # kontekstual 'terapkan' / 'implementasi' / 'impl'
+        type_params, type_bounds = self._parse_optional_type_params_with_bounds()
+        first_tok = self.expect("IDENT", "Diharapkan nama sifat atau kelas setelah 'terapkan'")
+        # Lewati argumen tipe opsional pada nama pertama, mis. `Sifat<T>`
+        if self.check("LT"):
+            self._parse_generic_type_args()
+        trait_name = None
+        target_name = first_tok.value
+        if self.check("FOR") or (self.check("IDENT") and self.current().value in ("untuk", "for")):
+            self.advance()
+            trait_name = first_tok.value
+            target_tok = self.expect("IDENT", "Diharapkan nama kelas/struktur target setelah 'untuk'")
+            target_name = target_tok.value
+            if self.check("LT"):
+                self._parse_generic_type_args()
+        save_im = self.pos
+        self.skip_newlines()
+        is_paper = not self.check("LBRACE")
+        if is_paper:
+            self.pos = save_im
+            open_tok = tok
+        else:
+            open_tok = self.expect("LBRACE", "Diharapkan '{' untuk memulai isi 'terapkan'")
+        methods = []
+        self.skip_separators()
+        while not self.at_end():
+            if not is_paper and self.check("RBRACE"):
+                break
+            if is_paper and self._is_paper_closer(("selesai", "akhir")):
+                break
+            cur = self.current()
+            if cur.type == "FN" and self.peek().type == "IDENT":
+                methods.append(self.parse_fn_decl())
+            elif cur.type == "ASYNC" and self.peek().type == "FN" and self.peek(2).type == "IDENT":
+                self.advance()
+                methods.append(self.parse_fn_decl(is_async=True))
+            else:
+                raise self._error(
+                    f"Di dalam 'terapkan' hanya boleh deklarasi 'tugas <nama>'; ditemukan {cur.describe()}",
+                    cur)
+            self.skip_separators()
+        if is_paper:
+            if self._is_ident("selesai", "akhir"):
+                self.advance()
+            else:
+                raise self._error(
+                    f"Blok 'terapkan' di baris {tok.line} belum ditutup — tambahkan kata 'selesai'",
+                    self.current())
+        else:
+            self.expect("RBRACE", f"Diharapkan '}}' untuk menutup 'terapkan' yang dibuka di baris {open_tok.line}")
+        return ast.ImplDecl(
+            trait_name=trait_name, target_name=target_name,
+            type_params=type_params, type_bounds=type_bounds,
+            methods=methods, line=tok.line, col=tok.col)
 
     def parse_import(self):
         tok = self.advance()  # IMPORT

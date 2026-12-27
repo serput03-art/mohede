@@ -159,6 +159,8 @@ class TestV32MotionDanDev(unittest.TestCase):
             'data-mhd-muat',
         ):
             self.assertIn(needle, out)
+        self.assertIn("scrollBehavior = 'smooth'", out)
+        self.assertNotIn("window.addEventListener('wheel'", out)
 
     def test_cli_dev_subcommand_dan_sse_hook(self):
         parser = mohede_cli.build_parser()
@@ -243,7 +245,7 @@ class TestV33SintaksDanDesignSystem(unittest.TestCase):
 
 class TestV40ReaktifDanTampilanDeklaratif(unittest.TestCase):
     def test_versi_4_0_0(self):
-        self.assertEqual(__version__, "3.2.0")
+        self.assertEqual(__version__, "3.3.0")
 
     def test_deklarasi_tampilan_komponen_deklaratif(self):
         out = run_ns("""
