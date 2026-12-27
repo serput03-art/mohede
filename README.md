@@ -6,13 +6,24 @@
   </picture>
 </p>
 
-# Mohede
+# Mohede 3.4.0
 
-> **Terinspirasi dari Bahasa Nias (*Tanö Niha*)**, kata ***"mohede"*** berarti
-> **berbicara / bertutur / bersuara** — mencerminkan filosofi bahasa pemrograman
-> yang mengalir sealami bertutur dalam Bahasa Indonesia.
+**Mohede** adalah bahasa pemrograman Indonesia untuk membangun aplikasi dan perangkat lunak sistem. Nama *mohede* berasal dari bahasa Nias (*Tanö Niha*) dan berarti *bertutur*.
 
-**Mohede 3.4.0** adalah bahasa pemrograman Indonesia dengan dua profil untuk aplikasi dan pemrograman sistem.
+Di versi **3.4.0**, kompiler yang ditulis dalam Mohede sudah dapat mengompilasi dirinya sendiri untuk Node.js. Dua pustaka baru membantu Anda menyusun pekerjaan yang saling bergantung dan mengolah tabel CSV.
+
+[**Kode sumber 3.4.0**](https://github.com/serput03-art/mohede/tree/feat/mohede-3.4.0) · [**Unduh ZIP sumber**](https://github.com/serput03-art/mohede/archive/refs/heads/feat/mohede-3.4.0.zip) · [Panduan kompiler](docs/mandiri.md) · [Hasil pengujian](HASIL_UJI_3.4.0.md) · [Berkontribusi](CONTRIBUTING.md)
+
+## Ambil Mohede 3.4.0
+
+Kode untuk panduan ini berada di cabang `feat/mohede-3.4.0`. Jika memakai Git, pilih cabang tersebut saat mengunduh repositori.
+
+```sh
+git clone --branch feat/mohede-3.4.0 --single-branch https://github.com/serput03-art/mohede.git mohede-3.4.0
+cd mohede-3.4.0
+```
+
+Jika memakai ZIP, ekstrak arsip lalu buka terminal di folder yang berisi `mohede.py` dan `peralatan/`.
 
 ## Coba kompiler yang ditulis dalam Mohede
 
@@ -26,7 +37,7 @@ node bin/alur.cjs
 
 Perintah pertama mengompilasi [kompiler.mhd](mohede_mandiri/kompiler.mhd), lalu meminta hasilnya mengompilasi sumber yang sama. Pengujian gagal jika kedua generasi berbeda setelah normalisasi akhir baris. Dua perintah berikutnya membangun dan menjalankan perencana pekerjaan. Ubah daftar `pekerjaan` untuk melihat tugas mana yang bisa berjalan bersama dan apa yang perlu diulang bila satu tugas berubah.
 
-**Cakupan self-hosting** mencakup pemindai, parser, dan pembangkit kode ES2022 untuk sebagian profil aplikasi. Program `.cjs` berjalan di Node.js. Mesin Python dan C++ tetap menyediakan profil inti, kompilasi native, serta fitur aplikasi yang belum didukung jalur ini. Lihat [panduan dan batas dukungan](docs/mandiri.md), [hasil pengujian](HASIL_UJI_3.4.0.md) dan [cara berkontribusi](CONTRIBUTING.md).
+**Self-hosting** di versi ini mencakup pemindai, parser, dan pembangkit kode ES2022 untuk sebagian profil aplikasi. Program `.cjs` berjalan di Node.js. Mesin Python dan C++ tetap menyediakan profil inti, kompilasi native, serta fitur aplikasi yang belum didukung jalur ini. Lihat [panduan dan batas dukungan](docs/mandiri.md), [hasil pengujian](HASIL_UJI_3.4.0.md) dan [cara berkontribusi](CONTRIBUTING.md).
 
 ### Dua pustaka baru dalam `.mhd`
 
@@ -56,7 +67,7 @@ Keluaran teks LLVM IR dapat diperiksa tanpa instalasi LLVM. Untuk `--format obje
 ## Profil bahasa
 
 - **`profil aplikasi`** (bawaan, kompatibel mundur 100%): fullstack web (`tampilan`, `klien { ... }` → ES2022 JS), OOP `kelas`/`warisi`, Gaya Kertas ramah anak (`maka ... selesai`), `cocokkan`, kontrak `syarat`/`jamin`, `izin`, `reaktif`/`kekal`, 10+ modul bawaan zero-`pip` (`Layanan`, `Tampilan`, `Lumbung`, `KlienHTTP`, `Waktu`, `Kripto`, `Regex`, `JSON`, `BasisData`, `Berkas`, `Permainan`, `Akal`, `Jendela`, `Dunia3D`), serta **transpiler Native C++23 `-O3 -march=native -flto` + `paralelPeta` multi-core bebas GIL** menghasilkan **`.exe` native mandiri** tanpa Python.
-- **`profil inti` (`--profil inti` — Baru di v3.0.0!)**: **kompilator sistem & fondasi sistem operasi bare-metal freestanding** tanpa libc, tanpa STL heap, tanpa GC, tanpa exception/RTTI, tanpa red-zone, dan tanpa SSE otomatis — dilengkapi tipe lebar tetap (`u8`..`u64`, `i8`..`i64`, `usize`, `isize`, `f32`, `f64`, `tak_kembali`, `Hasil<T, E>`, `Opsi<T>`/`T?`), `struktur` + bitfield, `gabungan`, `enum`, pointer `*T`/`*tetap T`/`*volatil T`, slice `&[T]`, `bahaya`, `tunda` (LIFO), `rakitan`, FFI `eksternal "C"`/`ekspor`, atribut `@tataletak(c)`/`@padat`/`@sejajar(N)`/`@masuk`/`@panik`/`@bagian`/`@milik`, analisis statis ketat **`E001`–`E012`** (`mohede/inti_checker.py`), Typed IR (`mohede/ir.py`, `--dump-ir`, `--laporan-stack`), dan keluaran objek `.o` murni (`nm -u = 0`), `.a`, `.bin` (via skrip linker `.ld`), serta benchmark sistem lintas bahasa (`python mohede.py bench --sistem`).
+- **`profil inti` (`--profil inti`)**: **kompilator sistem & fondasi sistem operasi bare-metal freestanding** tanpa libc, tanpa STL heap, tanpa GC, tanpa exception/RTTI, tanpa red-zone, dan tanpa SSE otomatis — dilengkapi tipe lebar tetap (`u8`..`u64`, `i8`..`i64`, `usize`, `isize`, `f32`, `f64`, `tak_kembali`, `Hasil<T, E>`, `Opsi<T>`/`T?`), `struktur` + bitfield, `gabungan`, `enum`, pointer `*T`/`*tetap T`/`*volatil T`, slice `&[T]`, `bahaya`, `tunda` (LIFO), `rakitan`, FFI `eksternal "C"`/`ekspor`, atribut `@tataletak(c)`/`@padat`/`@sejajar(N)`/`@masuk`/`@panik`/`@bagian`/`@milik`, analisis statis ketat **`E001`–`E012`** (`mohede/inti_checker.py`), Typed IR (`mohede/ir.py`, `--dump-ir`, `--laporan-stack`), dan keluaran objek `.o` murni (`nm -u = 0`), `.a`, `.bin` (via skrip linker `.ld`), serta benchmark sistem lintas bahasa (`python mohede.py bench --sistem`).
 
 - Ekstensi file resmi: **`.mhd`** *(kompatibel mundur dengan `.ns`)*
 - Versi: **3.4.0**
@@ -68,7 +79,7 @@ Keluaran teks LLVM IR dapat diperiksa tanpa instalasi LLVM. Untuk `--format obje
 
 ---
 
-## Memulai dengan Mohede 3.4.0
+## Panduan aplikasi dan instalasi
 
 ### Melatih AI sendiri dengan Akal
 
@@ -321,14 +332,11 @@ Untuk mencetak daftar secara langsung, sisipkan spasi seperti pada `tulis [1, 2]
 
 ## Quick Start
 
-Syarat: **Python 3.10+** (proyek ini diuji dengan Python 3.15.2). Tidak ada
-paket yang perlu di-install.
+Kompiler mandiri memakai Node.js 22 atau lebih baru. CLI lengkap memakai Python 3.10+ dengan pustaka standar. Untuk membangun program native, siapkan kompiler C++23.
 
-Dari folder proyek (`D:\bahasa_baru`), jalankan:
+### Menjalankan program dengan `jalan.kode` di Windows
 
-### Menjalankan Langsung dengan `jalan.kode` (100% Mandiri Tanpa Python)
-
-Cukup ketik **`jalan.kode`** di terminal PowerShell maupun CMD dari folder mana saja (selama `D:\bahasa_baru` ada di Windows `PATH`):
+Dari direktori sumber Mohede 3.4.0, bangun CLI native dengan MinGW-w64. Tambahkan direktori sumber ke `PATH` agar `jalan.kode` dapat dipanggil dari PowerShell dan CMD.
 
 ```powershell
 # 1. Bangun binary mandiri bin\mohede.exe sekali saja (C++23 static, 0 DLL, 0 Python):
@@ -373,7 +381,7 @@ tambahkan `.\` di depan (karena folder kerja tidak ada di `PATH`):
 .\mohede.bat run examples\01_dasar.mhd
 ```
 
-Contoh cepat **Gaya Kertas (v2.2.0 — bebas `;` dan `{}` opsional, anak kecil pun bisa menulisnya!)**:
+Dengan **Gaya Kertas**, Anda bisa menulis blok `maka ... selesai` tanpa kurung kurawal atau titik koma.
 
 ```mohede
 nama adalah "Nia"
@@ -468,6 +476,10 @@ Folder [`examples/`](examples/) berisi:
 | [`12_terbang.mhd`](examples/12_terbang.mhd) | Game penerbangan 3D dengan pustaka Ruang3D. |
 | [`13_inti.mhd`](examples/13_inti.mhd) | Monitor keyboard untuk sektor boot BIOS x86. |
 | [`14_lintas.mhd`](examples/14_lintas.mhd) | LCG untuk benchmark identik. |
+| [`32_generik_sifat.mhd`](examples/32_generik_sifat.mhd) | Generik berbatas, sifat dan tugas latar. |
+| [`33_borrow_llvm.mhd`](examples/33_borrow_llvm.mhd) | Pemeriksaan kepemilikan dan pembentukan LLVM IR. |
+| [`34_alur.mhd`](examples/34_alur.mhd) | Jadwal kerja, dampak perubahan, jalur kritis dan siklus dependensi. |
+| [`35_tabel.mhd`](examples/35_tabel.mhd) | Baca dan tulis CSV dengan sel multibaris serta nomor pesanan bernol awal. |
 
 ## Backend, Web Fullstack, dan Game 2D (v2.0.0)
 
@@ -563,7 +575,7 @@ res.html(Web.halaman("Toko Saya", isi))
 | `Web.tabel(header, baris)`, `Web.daftar(items)` | Isi tabel/list ter-escape HTML otomatis |
 | `Web.template(teks, data)` | Template: `{{kunci}}` (escape), `{{{kunci}}}` (raw), `{{#each list}}...{{/each}}` (`{{@index}}`, `{{this}}`), `{{#if}}...{{else}}...{{/if}}` |
 
-### Komponen UI Deklaratif & Reaktivitas Browser (`tampilan` & `klien`, v4.0.0)
+### Komponen UI Deklaratif & Reaktivitas Browser (`tampilan` & `klien`)
 
 Tulis komponen HTML terstruktur dan logika browser reaktif **100% dalam `.mhd`** tanpa menulis JavaScript mentah:
 
@@ -628,23 +640,15 @@ Gambar direkam, bukan digambar; `jalankan()` menjalankan 120 frame contoh
 (atau `jalankan(frame)`), dan input bisa dipalsukan dengan
 `g.aturTombolDitekan("kanan", benar)`.
 
-### Ekstensi VS Code Mohede 1.0.0
+### Ekstensi VS Code Mohede 3.4.0
 
-Folder [`vscode-mohede/`](vscode-mohede/) berisi ekstensi resmi **Mohede 1.0.0**:
-highlighting Bahasa Indonesia murni termasuk `tampilan`, `klien`, raw/multi-line
-string (`r"""..."""`, `"""..."""`), operator `? :` dan `...`, builtin reaktif
-browser (`status`, `efek`, `pilih`, `pilihSemua`, `dengar`, `ambilJSON`, `waktuZona`),
-modul `Layanan`/`Tampilan`/`BasisData`/`Berkas`/`Permainan`, **IntelliSense
-(auto-complete + inferensi `SignalInstance`)**, **Hover Documentation**,
-**Signature Help**, snippets v4.0 lengkap, ikon file `.mhd` terang/gelap + logo
-PNG 128×128, dan paket siap pasang `mohede-1.1.0.vsix`:
+[Ekstensi resmi](vscode-mohede/) menyediakan penyorotan sintaks, diagnostik, IntelliSense, bantuan parameter dan navigasi ke definisi. Untuk memasang [paket VSIX 3.4.0](vscode-mohede/mohede-3.4.0.vsix) dari folder sumber, jalankan perintah berikut.
 
-```powershell
-code --install-extension vscode-mohede\mohede-1.1.0.vsix --force
+```sh
+code --install-extension vscode-mohede/mohede-3.4.0.vsix
 ```
 
-Panduan publish ke Marketplace/OpenVSX ada di `vscode-mohede/README.md`.
-Di proyek ini, `Ctrl+Shift+B` menjalankan file `.mhd` yang sedang dibuka.
+Buka berkas `.mhd` dan ketik `alurRencana`, `tabelCSV` atau `ujiMandiri` untuk mencoba cuplikan baru. Sesuaikan jalur impor dengan lokasi program.
 
 ## Compiler Native & Benchmark (v3.0.0)
 
@@ -762,7 +766,7 @@ cetak(Lib.dobelkan(21))
 Resolusi dependensi lokal: folder file saat ini → `paket/<nama>` (berkas `.mhd`, folder dengan `entry` dari `mohede.toml`, `utama.mhd`, atau `index.mhd`) → folder kerja/proyek.
 
 ### LSP di VS Code
-Ekstensi 2.0.0 menyediakan diagnostik real-time (sintaks **dan variabel belum dideklarasikan**), **Go-to-Definition (F12)**, hover tipe/kontrak (`syarat`/`jamin`/`izin` ditampilkan), signature help, completion modul baru (`Akal`, `Jendela`, `saluran`, …), dan **Code Actions** perbaikan cepat (deklarasikan variabel hilang, tambah `kali`/`dari`, ganti nama kata kunci).
+Ekstensi Mohede 3.4.0 menyediakan diagnostik real-time (sintaks **dan variabel belum dideklarasikan**), **Go-to-Definition (F12)**, hover tipe/kontrak (`syarat`/`jamin`/`izin` ditampilkan), signature help, completion modul baru (`Akal`, `Jendela`, `saluran`, …), dan **Code Actions** perbaikan cepat (deklarasikan variabel hilang, tambah `kali`/`dari`, ganti nama kata kunci).
 
 ### Async/Await & Paket Terkunci (v2.0.1)
 ```mohede
@@ -1155,8 +1159,8 @@ kunci Inggris memiliki alias Indonesia yang setara persis:
 | `module` | `modul` | Modul inline |
 | `import` | `impor` | Import file |
 | `as` | `sebagai` | Alias import |
-| — | **`tampilan`** (v4.0) | Deklarasi komponen HTML deklaratif |
-| — | **`klien`** (v4.0) | Blok skrip browser reaktif → ES2022 JS |
+| — | **`tampilan`** | Deklarasi komponen HTML deklaratif |
+| — | **`klien`** | Blok skrip browser reaktif → ES2022 JS |
 
 ## Penanganan Error
 
@@ -1232,6 +1236,9 @@ Struktur proyek:
 bahasa_baru/
 ├── README.md
 ├── mohede.py / mohede.bat
+├── mohede_mandiri/  (kompiler.mhd dan benih.cjs)
+├── peralatan/       (mandiri.cjs dan uji_pustaka.py)
+├── pustaka/         (Alur.mhd dan Tabel.mhd)
 ├── .vscode/tasks.json   (Ctrl+Shift+B menjalankan file .mhd)
 ├── mohede/          (lexer, parser, ast_nodes, interpreter, errors,
 │                         nsvalues, stdlib_server/web/data/game/ai/window,
@@ -1251,35 +1258,28 @@ bahasa_baru/
 │                         IntelliSense/hover sistem & `@atribut`, grammar,
 │                         snippets, ikon .mhd, mohede-3.4.0.vsix)
 ├── docs/
+│   ├── mandiri.md
 │   └── spesifikasi_mohede_v3_inti.md
 └── tests/
     ├── test_nusascript.py, test_v2..v5.py, test_v11..v260.py
     ├── test_native_cli.py, test_portabel.py, test_layanan250.py
     ├── test_v30_core_fixes.py, test_v30_systems_frontend.py
     ├── test_v30_inti_checker_ir.py, test_v30_inti_compiler.py
-    └── test_v30_os_runtime.py, test_v30_differential.py
+    ├── test_v30_os_runtime.py, test_v30_differential.py
+    └── test_v33_prioritas.py, test_v340.py, mandiri.test.cjs
 ```
 
 ## Menjalankan Pengujian
 
-```powershell
+[Pengujian lokal 3.4.0](HASIL_UJI_3.4.0.md) di Windows x64 mencatat **334 tes Python dan 4 tes Node.js lulus**. Uji pustaka juga memeriksa 100 tabel dan 100 graf di interpreter, VM native dan Node.js.
+
+```sh
+node --test tests/mandiri.test.cjs
 python -m unittest discover -s tests -v
+python peralatan/uji_pustaka.py
 ```
 
-Seluruh suite pengujian mencakup: v1+v2 (kompatibilitas sintaks lama, routing
-Server lewat socket asli, Berkas/DB/SQLite, Web, game headless, fullstack live),
-v3 (sintaks Bahasa Indonesia murni, alias modul `Layanan/Tampilan/BasisData/Permainan`,
-**build `.exe` native sungguhan**, `bench --cepat`, serta validasi aset &
-IntelliSense ekstensi VS Code Mohede 1.0.0), dan v4 (`"""..."""`, `r"""..."""`, `? :`,
-`...`, HTTP 206/ETag/Gzip, SSE Hot-Reload, komponen motion/CSS-in-Mohede,
-`tampilan`, serta eksekusi hasil transpilasi `klien { ... }` di Node.js),
-serta v5/compiler (flag C++23 `-march=native -flto`, ArenaMohede di hasil
-transpilasi, `memoriMB()` interpreter & native, baris memori di `bench`,
-dan launcher `mohede.cmd`), v2.0.1 (`test_v201.py`: build `.mohede_build/` bersih, Berkas JSON/string native, async interpreter+native, `tambah`/`lepas` + lock SHA-256, LSP server sungguhan, contoh 07), dan **v2.0 Future-Gen** (`test_v20.py`: kontrak,
-izin, reaktif/kekal lintas-proses, konkurensi latar+saluran, Akal offline,
-Jendela headless, `kompilasi`, paket `gunakan` + `mohede.toml`, trace
-`rekam`/`putar`, LSP Node (undefined/definisi/hover kontrak), paritas native
-kontrak+latar+saluran+kompilasi, dan contoh `06_fitur_masa_depan.mhd`).
+Uji Node dapat dijalankan langsung dari arsip sumber. Untuk rangkaian lengkap, ikuti [petunjuk penyiapan VM dan alat pengembangan](CONTRIBUTING.md).
 
 ## Membuat Aplikasi Sendiri
 
@@ -1307,25 +1307,14 @@ sebaiknya diproses secara iteratif.
 
 ## Keterbatasan & Roadmap
 
-Versi 2.0.0 menggabungkan interpreter *tree-walking* (seluruh fitur
-runtime) dengan transpiler C++23 untuk subset inti bahasa — kini termasuk
-kontrak `syarat`/`jamin`, konkurensi `jalankan latar` + `saluran`, dan
-eksekusi `kompilasi {}` saat transpilasi:
+Pilih jalur eksekusi sesuai fitur yang dipakai program.
 
-- Backend native belum mencakup modul runtime (`Layanan`, `Tampilan`,
-  `BasisData`, `Permainan`, `Akal`, `Jendela`), `izin` tingkat
-  fungsi/blok, variabel `reaktif`/`kekal`, `komponen`/`modul`, `impor`, dan
-  lambda/closure — program-program itu dijalankan interpreter oleh `run`
-  (fallback otomatis) dan ditolak secara jelas oleh `build`. (`Berkas`
-  teks/JSON native didukung; `KlienHTTP` async hanya di interpreter.)
-- Jendela `Jendela` memakai tkinter bawaan Python (bukan toolkit GUI
-  native OS); belum ada: TLS/HTTPS dan autentikasi bawaan server,
-  backend Rust (deteksi compiler saat ini memprioritaskan `g++`/`clang++`).
-- Urutan deklarasi penting (tidak ada hoisting di interpreter); titik
-  koma opsional (statement dipisahkan akhir baris — ekspresi yang
-  dilanjutkan di baris berikutnya *setelah operator* tetap berfungsi).
-- Roadmap yang natural: transpiler untuk modul runtime, middleware &
-  auth untuk Layanan, renderer game browser (Canvas/Web), tipe `set`.
+- **Kompiler mandiri** menerjemahkan sebagian profil aplikasi ke ES2022. Hasil `.cjs` berjalan di Node.js. Lihat [batas dukungan dan cara menguji dua generasi](docs/mandiri.md).
+- **CLI lengkap** memakai interpreter Python untuk fitur seperti layanan web, SQLite, GUI dan Akal. Perintah `run` dapat beralih ke interpreter saat program memerlukan fitur yang belum tersedia di backend native.
+- **Build native** memerlukan kompiler C++23. Perintah `build` melaporkan fitur yang belum dapat dikompilasi ke executable.
+- **Profil inti** memakai pemeriksaan dan format keluaran tersendiri. Lihat [spesifikasi profil inti](docs/spesifikasi_mohede_v3_inti.md) dan [contoh LLVM](examples/33_borrow_llvm.mhd).
+
+Usulan pengembangan dan petunjuk kontribusi tersedia di [peta jalan](ROADMAP_KALAHKAN_PYTHON.md) dan [panduan kontributor](CONTRIBUTING.md).
 
 ## Troubleshooting
 
@@ -1340,6 +1329,6 @@ eksekusi `kompilasi {}` saat transpilasi:
 | `build` menolak program ber-`izin`/`reaktif`/`kekal`/modul runtime | Fitur tersebut ditegakkan runtime interpreter; jalankan dengan `mohede.py run` (fallback otomatis) — `build` hanya untuk subset native. |
 | `Address already in use` saat server jalan | Port sudah dipakai program/server lain: pilih port lain, mis. `app.jalankan(8001)` atau set env `PORT`. |
 | Jendela game tidak muncul / error tkinter | Pastikan Python terpasang dengan tkinter (bawaan installer Python Windows). Untuk CI/tanpa layar gunakan mode headless: env `MOHEDE_HEADLESS=1`. |
-| Ikon `.mhd` tidak berubah di Explorer | Bahasa memakai ikon default bila tema ikon kustom aktif; matikan tema kustom (Default) untuk melihat logo Mohede, atau muat ulang jendela VS Code setelah instalasi ekstensi v2. |
+| Ikon `.mhd` tidak berubah di Explorer | Bahasa memakai ikon default bila tema ikon kustom aktif; matikan tema kustom (Default) untuk melihat logo Mohede, atau muat ulang jendela VS Code setelah memasang ekstensi Mohede 3.4.0. |
 | `build` gagal: fitur tidak didukung backend native | Program memakai modul runtime/`komponen`/lambda. Jalankan dengan `python mohede.py run file.mhd` (fallback interpreter) atau pindahkan logika intinya ke subset native (lihat contoh 05). |
 | `build` menyimpan `.cpp` bukan `.exe` | Compiler C++ (`g++`/`clang++`) tidak ada di `PATH`. Pasang MinGW-w64 atau clang, buka terminal baru, lalu ulangi `build`. |
