@@ -405,7 +405,7 @@ class TestEkstensiV3(unittest.TestCase):
         ext = ROOT / "vscode-mohede"
         pkg = json.loads((ext / "package.json").read_text(
             encoding="utf-8"))
-        self.assertEqual(pkg["version"], "3.3.0")
+        self.assertEqual(pkg["version"], "3.4.0")
         self.assertEqual(pkg["displayName"], "Mohede")
         self.assertEqual(pkg["contributes"]["languages"][0]["extensions"], [".mhd"])
         self.assertEqual(pkg["main"], "./extension.js")
@@ -414,7 +414,7 @@ class TestEkstensiV3(unittest.TestCase):
         self.assertTrue((ext / "CHANGELOG.md").is_file())
         self.assertTrue((ext / "images" / "mohede-icon.png").is_file())
         self.assertTrue((ext / "images" / "mohede-icon.svg").is_file())
-        self.assertTrue((ext / "mohede-3.3.0.vsix").is_file())
+        self.assertTrue((ext / "mohede-3.4.0.vsix").is_file())
         self.assertTrue((ROOT / "releases" / "nusascript-4.2.0-mohede-update.vsix").is_file())
         self.assertTrue((ext / "images" / "mohede-file-dark.svg").is_file())
         self.assertTrue((ext / "images" / "mohede-file-light.svg").is_file())
@@ -454,7 +454,7 @@ class TestEkstensiV3(unittest.TestCase):
                        "mohede.py build", "mohede.py dev", "Layanan", "Tampilan",
                        "BasisData", "Permainan", "status", "efek", "dengar",
                        "ambilJSON", "panggungGulir", "akordeonPita",
-                       "mohede-3.3.0.vsix"):
+                       "mohede-3.4.0.vsix"):
             self.assertIn(needle, readme)
 
         changelog = (ext / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -601,6 +601,18 @@ class TestEkstensiV3(unittest.TestCase):
             assert(sigView && sigView.label.includes("KartuKarya") && sigView.activeParameter === 1, "Signature help tampilan gagal");
             const sigDengar = ld.getSignatureHelp(doc, "dengar(\"#btn\", \"click\", ");
             assert(sigDengar && sigDengar.label.includes("dengar") && sigDengar.activeParameter === 2, "Signature help dengar gagal");
+
+            for (const nama of ["sifat", "terapkan", "kumpulMemori", "Alur", "Tabel"]) {
+              assert(labels.has(nama), "Pelengkapan 3.4 hilang: " + nama);
+            }
+            const alur = ld.getCompletions('impor "../pustaka/Alur.mhd" sebagai Alur', "Alur.");
+            assert(alur.some(x => x.label === "terdampak"));
+            assert(alur.some(x => x.label === "jalurKritis"));
+            const tabel = ld.getCompletions('impor "../pustaka/Tabel.mhd" sebagai Tabel', "Tabel.");
+            assert(tabel.some(x => x.label === "bacaCSV") && tabel.some(x => x.label === "tulisCSV"));
+            const generik = "sifat Nama { tugas nama(): teks }\ntugas id<T: Nama>(x: T): T { kembalikan x }";
+            assert.deepStrictEqual(ld.analyzeDiagnostics(generik), []);
+            assert(ld.analyzeDiagnostics(generik + "\ncetak(tidakAda)").some(d => d.message.includes("tidakAda")));
 
             // 7. v3.0.0 profil inti: completion, @atribut, hover, & 0 false positive diagnostik
             for (const sysItem of [

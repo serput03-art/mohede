@@ -1,4 +1,4 @@
-"""Backend LLVM IR Langsung untuk Mohede v3.3.0 (`profil inti`).
+"""Backend LLVM IR Langsung untuk Mohede v3.4.0 (`profil inti`).
 
 Modul ini (100% Python standard library) menurunkan Typed Systems IR
 (`mohede/ir.py`) langsung menjadi teks LLVM IR (`.ll`) berstandar opaque
@@ -15,7 +15,8 @@ from . import ast_nodes as ast
 from .ir import (
     IRFunction,
     IRModule,
-    IRStruct,
+    ConstEvalError,
+    eval_const_expr,
     UNSIGNED_INT_TYPES,
     normalize_primitive_name,
 )
@@ -37,7 +38,11 @@ _TARGET_META: Dict[str, Tuple[str, str]] = {
         "e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-n32:64-S128-ni:1:10:20",
         "wasm32-unknown-unknown",
     ),
-    "x86": (
+    "riscv32": (
+        "e-m:e-p:32:32-i64:64-n32-S128",
+        "riscv32-unknown-none-elf",
+    ),
+    "i386": (
         "e-m:e-p:32:32-p270:32:32-p271:32:32-p272:64:64-f64:32:64-f80:32-n8:16:32-S128",
         "i686-unknown-none-elf",
     ),
@@ -54,6 +59,10 @@ _PRIM_LLVM: Dict[str, str] = {
     "tak_kembali": "void",
     "teks": "ptr",
 }
+
+
+class LLVMUnsupported(ValueError):
+    """Hentikan emisi alih-alih mengganti operasi yang belum didukung dengan nol."""
 
 
 class _LLVMFunctionEmitter:
@@ -79,6 +88,7 @@ class _LLVMFunctionEmitter:
         self.lines.append(f"  {text}")
 
     def emit_label(self, name: str) -> None:
+        self.current_label = name
         self.lines.append(f"{name}:")
         self.terminated = False
 
@@ -128,10 +138,12 @@ class _LLVMFunctionEmitter:
         return "\n".join(self.lines)
 
     def _emit_block(self, blk: ast.Block) -> None:
+        outer = self.locals_ptr.copy()
         for st in blk.statements:
             if self.terminated:
                 break
             self._emit_stmt(st)
+        self.locals_ptr = outer
 
     def _emit_stmt(self, st: Any) -> None:
         if isinstance(st, ast.LetDecl):
@@ -142,8 +154,8 @@ class _LLVMFunctionEmitter:
             slot = self.next_reg(f"v_{st.name}_")
             self.emit_line(f"{slot} = alloca {ty}")
             if st.value is not None:
-                val_reg, val_ty, _ = self._emit_expr(st.value)
-                val_reg = self._coerce(val_reg, val_ty, ty, is_u)
+                val_reg, val_ty, src_u = self._emit_expr(st.value)
+                val_reg = self._coerce(val_reg, val_ty, ty, src_u)
                 self.emit_line(f"store {ty} {val_reg}, ptr {slot}")
             else:
                 zero = "0.0" if ty in ("float", "double") else ("null" if ty == "ptr" else ("zeroinitializer" if ty.startswith(("%", "[")) else "0"))
@@ -208,6 +220,8 @@ class _LLVMFunctionEmitter:
             self._emit_expr(st.expr)
         elif isinstance(st, ast.Block):
             self._emit_block(st)
+        else:
+            raise LLVMUnsupported(f"{type(st).__name__} pada baris {st.line}")
 
     def _to_i1(self, reg: str, ty: str) -> str:
         if ty == "i1":
@@ -265,15 +279,44 @@ class _LLVMFunctionEmitter:
             out = self.next_reg("p2i")
             self.emit_line(f"{out} = ptrtoint ptr {reg} to {dst_ty}")
             return out
-        return reg
+        raise LLVMUnsupported(f"konversi {src_ty} ke {dst_ty}")
+
+    def _bidang(self, ty, name):
+        st = self.mod.ir_mod.structs.get(ty.removeprefix("%struct."))
+        if st:
+            for i, field in enumerate(st.fields):
+                if field.name == name:
+                    return i, self.mod.llvm_type(field.type_expr), self._is_unsigned_type(field.type_expr)
+        raise LLVMUnsupported(f"bidang {ty}.{name}")
 
     def _emit_expr(self, expr: Any) -> Tuple[str, str, bool]:
+        if isinstance(expr, ast.MoveExpr):
+            return self._emit_expr(expr.operand)
+        if isinstance(expr, ast.StructInitExpr):
+            ty = f"%struct.{expr.type_name}"
+            value = "zeroinitializer"
+            for name, item in expr.fields:
+                i, field_ty, _ = self._bidang(ty, name)
+                v, src_ty, unsigned = self._emit_expr(item)
+                v = self._coerce(v, src_ty, field_ty, unsigned)
+                out = self.next_reg("isi")
+                self.emit_line(f"{out} = insertvalue {ty} {value}, {field_ty} {v}, {i}")
+                value = out
+            return (value, ty, False)
+        if isinstance(expr, ast.Dot):
+            base, ty, _ = self._emit_expr(expr.obj)
+            i, field_ty, unsigned = self._bidang(ty, expr.name)
+            out = self.next_reg("bidang")
+            self.emit_line(f"{out} = extractvalue {ty} {base}, {i}")
+            return (out, field_ty, unsigned)
         if isinstance(expr, ast.Literal):
             val = expr.value
             if isinstance(val, bool):
                 return ("1" if val else "0", "i1", True)
             if isinstance(val, int):
                 ty = _PRIM_LLVM.get(expr.suffix or "", "i64")
+                if expr.suffix in ("isize", "usize"):
+                    ty = f"i{self.mod.ptr_bits}"
                 is_u = (expr.suffix or "") in UNSIGNED_INT_TYPES
                 return (str(val), ty, is_u)
             if isinstance(val, float):
@@ -281,7 +324,7 @@ class _LLVMFunctionEmitter:
                 return (repr(float(val)), ty, False)
             if val is None:
                 return ("null", "ptr", False)
-            return ("null", "ptr", False)
+            raise LLVMUnsupported(f"literal teks pada baris {expr.line}")
 
         if isinstance(expr, ast.Var):
             if expr.name in self.locals_ptr:
@@ -294,7 +337,7 @@ class _LLVMFunctionEmitter:
                 out = self.next_reg(expr.name)
                 self.emit_line(f"{out} = load {ty}, ptr @{expr.name}")
                 return (out, ty, is_u)
-            return ("0", "i64", False)
+            raise LLVMUnsupported(f"nama '{expr.name}' pada baris {expr.line}")
 
         if isinstance(expr, ast.AssignExpr):
             rval, rty, ru = self._emit_expr(expr.value)
@@ -310,7 +353,7 @@ class _LLVMFunctionEmitter:
                     rval = self._coerce(rval, rty, lty, lu)
                 self.emit_line(f"store {lty} {rval}, ptr {slot}")
                 return (rval, lty, lu)
-            return (rval, rty, ru)
+            raise LLVMUnsupported(f"tujuan penugasan pada baris {expr.line}")
 
         if isinstance(expr, ast.Unary):
             v, ty, is_u = self._emit_expr(expr.operand)
@@ -328,10 +371,29 @@ class _LLVMFunctionEmitter:
             if expr.op == "~":
                 self.emit_line(f"{out} = xor {ty} {v}, -1")
                 return (out, ty, is_u)
-            return (v, ty, is_u)
+            raise LLVMUnsupported(f"operator unary '{expr.op}'")
 
         if isinstance(expr, ast.Binary):
             lv, lty, lu = self._emit_expr(expr.left)
+            if expr.op in ("&&", "dan", "and", "||", "atau", "or"):
+                # Cabang kedua boleh punya efek samping, atau pembagian yang
+                # hanya aman bila syarat pertama benar.
+                kondisi = self._to_i1(lv, lty)
+                awal = self.current_label
+                kanan = self.next_lbl("logika")
+                akhir = self.next_lbl("hasil")
+                konjungsi = expr.op in ("&&", "dan", "and")
+                ya, tidak = (kanan, akhir) if konjungsi else (akhir, kanan)
+                self.emit_line(f"br i1 {kondisi}, label %{ya}, label %{tidak}")
+                self.emit_label(kanan)
+                rv, rty, _ = self._emit_expr(expr.right)
+                nilai = self._to_i1(rv, rty)
+                sisi = self.current_label
+                self.emit_line(f"br label %{akhir}")
+                self.emit_label(akhir)
+                out = self.next_reg("bool")
+                self.emit_line(f"{out} = phi i1 [{int(not konjungsi)}, %{awal}], [{nilai}, %{sisi}]")
+                return (out, "i1", True)
             rv, rty, ru = self._emit_expr(expr.right)
             return self._emit_binop_values(expr.op, lv, lty, rv, rty, lu or ru)
 
@@ -347,18 +409,24 @@ class _LLVMFunctionEmitter:
                 return (slot, "ptr", False)
             if isinstance(expr.operand, ast.Var) and expr.operand.name in self.mod.static_types:
                 return (f"@{expr.operand.name}", "ptr", False)
-            return ("null", "ptr", False)
+            raise LLVMUnsupported(f"alamat pada baris {expr.line}")
 
         if isinstance(expr, ast.DerefExpr):
             pv, _, _ = self._emit_expr(expr.operand)
+            te = self.mod.ir_mod.expr_types.get(id(expr))
+            if te is None:
+                raise LLVMUnsupported(f"tipe dereferensi pada baris {expr.line}")
+            ty = self.mod.llvm_type(te)
             out = self.next_reg("deref")
-            self.emit_line(f"{out} = load i64, ptr {pv}")
-            return (out, "i64", False)
+            self.emit_line(f"{out} = load {ty}, ptr {pv}")
+            return (out, ty, self._is_unsigned_type(te))
 
         if isinstance(expr, ast.Call):
             if isinstance(expr.callee, ast.Var):
                 fname = expr.callee.name
                 sig = self.mod.fn_sigs.get(fname)
+                if sig is None:
+                    raise LLVMUnsupported(f"pemanggilan '{fname}' pada baris {expr.line}")
                 arg_strs: List[str] = []
                 for idx, a in enumerate(expr.args):
                     av, aty, au = self._emit_expr(a)
@@ -374,9 +442,7 @@ class _LLVMFunctionEmitter:
                 out = self.next_reg("call")
                 self.emit_line(f"{out} = call {ret_ty} @{fname}({', '.join(arg_strs)})")
                 return (out, ret_ty, False)
-            return ("0", "i64", False)
-
-        return ("0", "i64", False)
+        raise LLVMUnsupported(f"{type(expr).__name__} pada baris {expr.line}")
 
     def _emit_binop_values(
         self, op: str, lv: str, lty: str, rv: str, rty: str, is_u: bool
@@ -435,15 +501,7 @@ class _LLVMFunctionEmitter:
             else:
                 self.emit_line(f"{out} = icmp {cmp_map_int[op]} {lty} {lv}, {rv}")
             return (out, "i1", True)
-        if op in ("and", "dan", "&&"):
-            a, b = self._to_i1(lv, lty), self._to_i1(rv, rty)
-            self.emit_line(f"{out} = and i1 {a}, {b}")
-            return (out, "i1", True)
-        if op in ("or", "atau", "||"):
-            a, b = self._to_i1(lv, lty), self._to_i1(rv, rty)
-            self.emit_line(f"{out} = or i1 {a}, {b}")
-            return (out, "i1", True)
-        return (lv, lty, is_u)
+        raise LLVMUnsupported(f"operator '{op}'")
 
 
 class LLVMEmitter:
@@ -482,10 +540,14 @@ class LLVMEmitter:
 
     def emit(self) -> str:
         arch = self.ir_mod.target_arch or "x86_64"
-        datalayout, triple = _TARGET_META.get(arch, _TARGET_META["x86_64"])
+        filename = "".join(chr(c) if 32 <= c < 127 and c not in (34, 92)
+                           else f"\\{c:02X}" for c in str(self.ir_mod.filename).encode("utf-8"))
+        if arch not in _TARGET_META:
+            raise LLVMUnsupported(f"target {arch}")
+        datalayout, triple = _TARGET_META[arch]
         out: List[str] = [
-            "; Dihasilkan langsung oleh Backend LLVM IR Mohede v3.3.0 (profil inti)",
-            f'source_filename = "{self.ir_mod.filename}"',
+            "; Dihasilkan langsung oleh Backend LLVM IR Mohede v3.4.0 (profil inti)",
+            f'source_filename = "{filename}"',
             f'target datalayout = "{datalayout}"',
             f'target triple = "{triple}"',
             "",
@@ -513,14 +575,19 @@ class LLVMEmitter:
             self.static_types[sname] = (sty, is_u)
             kind = "constant" if s.is_const else "global"
             init_val = "zeroinitializer"
-            if isinstance(s.init_expr, ast.Literal) and isinstance(s.init_expr.value, int):
-                init_val = str(s.init_expr.value)
-            elif sty.startswith("i"):
-                init_val = "0"
-            elif sty in ("float", "double"):
-                init_val = "0.0"
-            elif sty == "ptr":
-                init_val = "null"
+            if s.value is not None:
+                try:
+                    konstanta = eval_const_expr(s.value, self.ir_mod.layout_engine)
+                except ConstEvalError as exc:
+                    raise LLVMUnsupported(f"nilai statis {sname}: {exc}") from exc
+                if sty.startswith("i") and isinstance(konstanta, int):
+                    init_val = str(int(konstanta))
+                elif sty in ("float", "double") and isinstance(konstanta, (float, int)):
+                    init_val = repr(float(konstanta))
+                elif sty == "ptr" and konstanta in (None, 0):
+                    init_val = "null"
+                else:
+                    raise LLVMUnsupported(f"nilai statis {sname} bertipe {sty}")
             sec = f', section "{s.section}"' if s.section else ""
             out.append(f"@{sname} = {kind} {sty} {init_val}{sec}")
         if self.ir_mod.statics:

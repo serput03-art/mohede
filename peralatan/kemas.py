@@ -17,20 +17,23 @@ NAMA = f"mohede-{VERSI}"
 
 def sumber():
     # Jangan ikutkan database, status runtime, output tes, atau proyek pengguna.
-    for name in ("README.md", "mohede.py", "pasang.sh", "pasang.ps1",
+    for name in ("README.md", "CONTRIBUTING.md", "docs/mandiri.md", "peralatan/mandiri.cjs", "mohede.py", "pasang.sh", "pasang.ps1",
                  "jalan.kode.cmd", "mohede.cmd", "mohede.bat", "peralatan/kemas.py",
-                 "peralatan/uji_boot.mjs", "peralatan/uji_kernel.mjs", "peralatan/uji_lumbung.py",
+                 "peralatan/uji_boot.mjs", "peralatan/uji_kernel.mjs", "peralatan/uji_lumbung.py", "peralatan/uji_pustaka.py",
                  "peralatan/pulihkan_lumbung.py", "peralatan/vulkan/build.ps1",
                  "peralatan/vulkan/penampil.cpp", "peralatan/vulkan/robot.comp", "HASIL_UJI_2.5.0.md",
-                 "HASIL_UJI_2.6.0.md", f"HASIL_UJI_{VERSI}.md", "HASIL_UJI_2.4.0.md",
+                 "HASIL_UJI_2.6.0.md", "HASIL_UJI_3.0.0.md", "HASIL_UJI_3.2.0.md",
+                 f"HASIL_UJI_{VERSI}.md", "HASIL_UJI_2.4.0.md",
                  "docs/spesifikasi_mohede_v3_inti.md", "docs/akal.md", "examples/linker_inti.ld",
                  "nusa.py", "nusa.bat",
                  f"vscode-mohede/{NAMA}.vsix", "releases/nusascript-4.2.0-mohede-update.vsix",
-                 ".github/workflows/portabel.yml", ".gitattributes", ".gitignore",
+                 ".github/workflows/portabel.yml", ".github/workflows/uji-unit.yml",
+                 "tests/dukungan_native.py", "tests/mandiri.test.cjs", ".gitattributes", ".gitignore",
                  "AGENTS.md", "ROADMAP_KALAHKAN_PYTHON.md", "vscode-mohede/LICENSE",
                  "vscode-mohede/.vscodeignore"):
         yield ROOT / name
-    for pattern in ("mohede/*.py", "mohede/*.hpp", "nusascript/*.py", "tests/test_*.py", "native_cli/mohede_*.hpp",
+    for pattern in ("mohede_mandiri/*.mhd", "mohede_mandiri/benih.cjs", "pustaka/*.mhd",
+                    "mohede/*.py", "mohede/*.hpp", "nusascript/*.py", "tests/test_*.py", "native_cli/mohede_*.hpp",
                     "mohede/templat/ai/*.mhd", "mohede/templat/ai/README.md",
                     "mohede/gim3d/*.py", "mohede/gim3d/*.js", "mohede/gim3d/LICENSE.three",
                     "mohede/gim3d/android/*.java", "mohede/gim3d/android/**/*.xml",
@@ -74,7 +77,7 @@ def paket_unix(target, zig):
         tambah(tar, "bin/mohede", biner)
         for path in sumber():
             relatif = path.relative_to(ROOT).as_posix()
-            if relatif in ("pasang.sh", "README.md", "HASIL_UJI_2.4.0.md", "HASIL_UJI_2.5.0.md", f"HASIL_UJI_{VERSI}.md") or relatif.startswith("examples/"):
+            if relatif in ("pasang.sh", "README.md", "HASIL_UJI_2.4.0.md", "HASIL_UJI_2.5.0.md", f"HASIL_UJI_{VERSI}.md") or relatif.startswith(("examples/", "pustaka/", "mohede_mandiri/")) or relatif == "peralatan/mandiri.cjs":
                 tambah(tar, relatif, path)
         tambah(tar, "lisensi/zig.txt", zig / "LICENSE")
         for nama in ("libcxx", "libcxxabi", "libunwind"):

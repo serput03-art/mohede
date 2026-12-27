@@ -1,0 +1,27 @@
+// Jalankan dari repositori dengan python mohede.py run --interpret examples/34_alur.mhd
+impor "../pustaka/Alur.mhd" sebagai Alur
+
+buat pekerjaan = [
+    ["sumber", []],
+    ["dokumen", []],
+    ["uji", ["sumber"]],
+    ["kemas", ["uji"]],
+    ["terbit", ["kemas", "dokumen"]]
+]
+buat jadwal = Alur.rencana(pekerjaan)
+assert(jadwal.ok, jadwal.pesan)
+cetak("Siap bersama: " + join(jadwal.gelombang[0], " | "))
+
+buat ulang = Alur.terdampak(pekerjaan, ["uji"])
+assert(ulang.ok, ulang.pesan)
+cetak("Ulangi: " + join(ulang.urutan, " | "))
+
+buat biaya = {sumber: 2, dokumen: 4, uji: 5, kemas: 2, terbit: 1}
+buat kritis = Alur.jalurKritis(pekerjaan, biaya)
+assert(kritis.ok, kritis.pesan)
+assert(kritis.durasi == 10)
+cetak("Jalur kritis: " + join(kritis.jalur, " -> ") + " (" + teks(kritis.durasi) + " menit)")
+
+buat salahUrut = Alur.rencana([["A", ["B"]], ["B", ["A"]]])
+assert(bukan salahUrut.ok)
+cetak(salahUrut.pesan)

@@ -1,0 +1,901 @@
+// Kompiler Mohede -> ES2022. Masukan adalah satu baris berisi jalur sumber.
+// Seluruh analisis sumber dan emisi dilakukan di sini, termasuk saat bootstrap.
+// Pustaka runtime ikut dalam keluaran sehingga satu berkas .cjs dapat dipindah.
+tetap prolog = r"""// Mohede 3.4.0 | ES2022
+"use strict";
+const fs = require("node:fs");
+function periksa(ok, pesan) { if (!ok) throw Error(pesan); return true; }
+function benar(x) {
+    if (Array.isArray(x)) return x.length !== 0;
+    if (x?.[tipeKelas]) return true;
+    if (x && typeof x === "object") return Object.keys(x).length !== 0;
+    return !!x;
+}
+function bentuk(x, dalam = false) {
+    if (x == null) return "null";
+    if (x[tipeKelas]) return "<" + x[tipeKelas].nama + ">";
+    if (Array.isArray(x)) return "[" + x.map(v => bentuk(v, true)).join(", ") + "]";
+    if (typeof x === "object") return "{" + Object.keys(x).map(k =>
+        JSON.stringify(k) + ": " + bentuk(x[k], true)).join(", ") + "}";
+    return dalam && typeof x === "string" ? JSON.stringify(x) : String(x);
+}
+function tambah(a,b) {
+    if (typeof a === "string" || typeof b === "string") return bentuk(a) + bentuk(b);
+    if (Array.isArray(a) && Array.isArray(b)) return a.concat(b);
+    periksa(typeof a === "number" && typeof b === "number", "Penjumlahan membutuhkan angka.");
+    return a + b;
+}
+function perkalian(a,b) {
+    if (typeof a === "string" && Number.isInteger(b)) return a.repeat(Math.max(b,0));
+    if (typeof b === "string" && Number.isInteger(a)) return b.repeat(Math.max(a,0));
+    return a*b;
+}
+function bagi(a,b,pos) { periksa(b !== 0, "Pembagian dengan nol" + pos); return a / b; }
+function sisa(a,b,pos) {
+    periksa(b !== 0, "Modulo dengan nol" + pos);
+    const r = a % b;
+    return r && (r < 0) !== (b < 0) ? r+b : r;
+}
+function acuan(o,k) {
+    const teks = typeof o === "string";
+    if (teks) o = Array.from(o);
+    if (Array.isArray(o)) {
+        if (k < 0) k += o.length;
+        periksa(Number.isInteger(k) && k >= 0 && k < o.length, "Indeks di luar batas: " + k);
+    }
+    return {
+        get nilai() { periksa(Object.hasOwn(o, k), "Kunci tidak ditemukan: " + k); return o[k]; },
+        set nilai(v) {
+            periksa(!teks, "Teks tidak dapat diubah.");
+            Object.defineProperty(o,k,{value:v, enumerable:true, writable:true, configurable:true});
+        }
+    };
+}
+function m_panjang(x) { return typeof x === "string" ? Array.from(x).length :
+    Array.isArray(x) ? x.length : Object.keys(x).length; }
+function m_split(s,p) { return p === "" ? Array.from(s) : p === undefined ?
+    (s.trim() ? s.trim().split(/\s+/) : []) : s.split(p); }
+function m_join(xs,p = "") { return xs.map(x => bentuk(x)).join(p); }
+function setara(a,b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+    if (a[tipeKelas] || b[tipeKelas] || Array.isArray(a) !== Array.isArray(b)) return false;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length &&
+        keys.every(k => Object.hasOwn(b,k) && setara(a[k],b[k]));
+}
+function m_contains(o,k) { return Array.isArray(o) ? o.some(x => setara(x,k)) :
+    typeof o === "string" ? o.includes(k) : Object.hasOwn(o,k); }
+function perbarui(ref, fn) { ref.nilai = fn(ref.nilai); }
+const tipeKelas = Symbol("kelas"), terikat = Symbol("terikat");
+function kelas(nama, dasar, isi, fungsi) {
+    function buat(...args) {
+        const x = Object.create(null);
+        x[tipeKelas] = buat;
+        buat.isi(x);
+        if (buat.cari("baru")) panggil(x, buat, "baru", args);
+        else periksa(args.length === 0, "Kelas tanpa konstruktor menerima nol argumen");
+        return x;
+    }
+    buat.nama = nama;
+    buat.dasar = dasar;
+    buat.isi = x => { if (dasar) dasar.isi(x); isi(x); };
+    buat.cari = k => Object.hasOwn(fungsi,k) ? {fn:fungsi[k], dasar} : dasar?.cari(k);
+    return buat;
+}
+function panggil(x,tipe,k,args) {
+    const entri = tipe?.cari(k);
+    periksa(entri, "Metode kelas tidak ditemukan: " + k);
+    const induk = {[terikat]:x, [tipeKelas]:entri.dasar};
+    return entri.fn(x,induk,...args);
+}
+function m_adalah(x,tipe) {
+    for (let t=x?.[tipeKelas]; t; t=t.dasar) if (tipe === t) return true;
+    return false;
+}
+function* inklusif(a,b,s) {
+    s ??= a<=b ? 1 : -1;
+    periksa(s !== 0, "Langkah tidak boleh nol");
+    for(let i=a; s>0 ? i<=b : i>=b; i+=s) yield i;
+}
+function metode(o,k,...a) {
+    if (o?.[tipeKelas] || o?.[terikat]) return panggil(o[terikat] || o, o[tipeKelas], k, a);
+    if (Object.hasOwn(o,k) && typeof o[k] === "function") return o[k](...a);
+    switch (k) {
+        case "push": o.push(...a); return o;
+        case "pop": {
+            let i = a[0] ?? -1;
+            if (i < 0) i += o.length;
+            periksa(Number.isInteger(i) && i >= 0 && i < o.length, "Indeks pop di luar batas");
+            return o.splice(i,1)[0];
+        }
+        case "get": return Object.hasOwn(o,a[0]) ? o[a[0]] : (a[1] ?? null);
+        case "keys": return Object.keys(o);
+        case "values": return Object.values(o);
+        case "contains": case "includes": return m_contains(o,a[0]);
+        case "ganti": case "replace": return o.replaceAll(a[0], () => a[1]);
+        case "potong": return Array.from(o).slice(...a).join("");
+        case "irisan": return o.slice(...a);
+        case "startswith": return o.startsWith(a[0]);
+        case "endswith": return o.endsWith(a[0]);
+        case "join": return m_join(o,...a);
+        case "split": return m_split(o,...a);
+        case "trim": return o.trim();
+        case "upper": return o.toUpperCase();
+        case "lower": return o.toLowerCase();
+        case "panjang": case "len": case "length": return m_panjang(o);
+        case "peta": return o.map(x => a[0](x));
+        case "saring": return o.filter(x => benar(a[0](x)));
+        case "jumlah": return o.reduce(tambah, 0);
+        default: throw Error("Metode tidak dikenal: " + k);
+    }
+}
+function m_rentang(a,b,s=1) {
+    if (b === undefined) { b=a; a=0; }
+    periksa(s !== 0, "Langkah rentang tidak boleh nol");
+    const xs=[]; for(let i=a; s>0 ? i<b : i>b; i+=s) xs.push(i);
+    return xs;
+}
+function m_cetak(...args) { console.log(m_join(args," ")); }
+function m_tipe(x) {
+    if (x?.[tipeKelas]) return x[tipeKelas].nama;
+    if (x == null) return "null";
+    if (Array.isArray(x)) return "list";
+    if (typeof x === "number") return Number.isInteger(x) ? "int" : "float";
+    return ({object:"map",boolean:"bool"})[typeof x] || typeof x;
+}
+const m_teks = x => bentuk(x), m_assert = (x,p) => periksa(benar(x), p || "Asersi gagal");
+const m_trim = s => s.trim(), m_keys = Object.keys, m_values = Object.values;
+const m_int = x => Math.trunc(Number(x)), m_float = Number, m_bool = benar;
+const m_akar = Math.sqrt, m_abs = Math.abs, m_min = Math.min, m_max = Math.max;
+const m_bilang = m_cetak, m_ucapkan = m_cetak, m_tulis = m_cetak, m_tampilkan = m_cetak, m_print = m_cetak;
+const m_JSON = {teks: (x,rapi) => rapi ? JSON.stringify(x,null,2) : bentuk(x,true), urai: JSON.parse};
+const m_Kripto = {sha256: s => require("node:crypto").createHash("sha256").update(s).digest("hex")};
+const m_Berkas = {bacaTeks: p => fs.readFileSync(p,"utf8").replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n")};
+let masukanBaris;
+function m_masukan() {
+    masukanBaris ??= fs.readFileSync(0,"utf8").split(/\r?\n/);
+    return masukanBaris.shift() ?? "";
+}
+try {
+"""
+tetap penutup = r"""} catch (galat) {
+    console.error("Galat Mohede: " + galat.message);
+    process.exitCode = 1;
+}"""
+
+tetap huruf = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_"
+tetap digit = "0123456789"
+tetap ganda = ["..", "==", "!=", ">=", "<=", "&&", "||", "**", "+=", "-=", "*=", "/=", "%=", "??", "=>"]
+tetap tingkat = {"??": 1, "jikaKosong": 1, "atau": 2, "||": 2, "dan": 3, "&&": 3,
+    "==": 4, "!=": 4, "dalam": 4, "in": 4, "<": 5, "<=": 5, ">": 5, ">=": 5,
+    "+": 6, "-": 6, "*": 7, "/": 7, "%": 7, "**": 8}
+tetap pelolos = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", "\"": "\"", "'": "'", "$": "$"}
+
+tugas galat(lokasi, baris, pesan) {
+    assert(salah, lokasi + " baris " + teks(baris) + " — " + pesan)
+}
+
+// Cari kurung penutup interpolasi, termasuk peta dan kutip bersarang.
+tugas akhirSisip(aksara, i, batas, lokasi, baris) {
+    buat tingkatBlok = 1
+    buat kutip = ""
+    saat i < batas {
+        buat c = aksara[i]
+        jika kutip != "" {
+            jika c == kutip { kutip = "" }
+            selain jika c == "\\" { i += 1 }
+        } selain jika c == "\"" atau c == "'" { kutip = c }
+        selain jika c == "{" { tingkatBlok += 1 }
+        selain jika c == "}" {
+            tingkatBlok -= 1
+            jika tingkatBlok == 0 { kembalikan i }
+        }
+        i += 1
+    }
+    galat(lokasi, baris, "Interpolasi belum ditutup")
+}
+
+// Token berupa [ejaan, jenis, baris, kolom]. Teks selalu dikutip ulang sebagai JSON.
+// Tiga penanda akhir menjamin pembacaan ke depan aman untuk tanda kutip rangkap.
+tugas pindai(sumber, lokasi) {
+    buat aksara = split(sumber.ganti("\r\n", "\n").ganti("\r", "\n"), "")
+    buat batas = panjang(aksara)
+    aksara.push("")
+    aksara.push("")
+    aksara.push("")
+    buat deret = []
+    buat i = 0
+    buat baris = 1
+    buat awalBaris = 0
+    saat i < batas {
+        buat c = aksara[i]
+        buat awal = baris
+        buat kolom = i - awalBaris + 1
+        buat dua = c + aksara[i + 1]
+        i += 1
+        jika c == "\n" {
+            baris += 1
+            awalBaris = i
+            lanjut
+        }
+        jika " \t".contains(c) { lanjut }
+        jika c == "#" atau dua == "//" {
+            saat i < batas dan aksara[i] != "\n" { i += 1 }
+            lanjut
+        }
+        jika dua == "/*" {
+            i += 1
+            saat i < batas dan aksara[i] + aksara[i + 1] != "*/" {
+                jika aksara[i] == "\n" {
+                    baris += 1
+                    awalBaris = i + 1
+                }
+                i += 1
+            }
+            jika i >= batas { galat(lokasi, awal, "Komentar belum ditutup") }
+            i += 2
+            lanjut
+        }
+        buat mentah = (c == "r" atau c == "R") dan (aksara[i] == "\"" atau aksara[i] == "'")
+        jika mentah {
+            c = aksara[i]
+            i += 1
+        }
+        jika c == "\"" atau c == "'" {
+            buat rangkap = aksara[i] == c dan aksara[i + 1] == c
+            jika rangkap { i += 2 }
+            buat isi = []
+            buat disisip = salah
+            saat i < batas {
+                jika aksara[i] == c dan (bukan rangkap atau (aksara[i + 1] == c dan aksara[i + 2] == c)) { berhenti }
+                jika aksara[i] == "\n" {
+                    jika bukan rangkap { galat(lokasi, awal, "Teks belum ditutup") }
+                    baris += 1
+                    awalBaris = i + 1
+                }
+                jika bukan mentah dan aksara[i] == "\\" {
+                    i += 1
+                    jika bukan pelolos.contains(aksara[i]) { galat(lokasi, baris, "Escape tidak dikenal") }
+                    isi.push(pelolos[aksara[i]])
+                } selainnya {
+                    jika bukan mentah dan aksara[i] == "$" dan aksara[i + 1] == "{" {
+                        jika bukan disisip { deret.push(["(", "tanda", awal, kolom]) }
+                        disisip = benar
+                        deret.push([JSON.teks(join(isi, "")), "teks", awal, kolom])
+                        isi = []
+                        deret.push(["+", "tanda", awal, kolom])
+                        deret.push(["teks", "nama", awal, kolom])
+                        deret.push(["(", "tanda", awal, kolom])
+                        buat ujung = akhirSisip(aksara, i + 2, batas, lokasi, baris)
+                        buat potongan = join(aksara.irisan(i + 2, ujung), "")
+                        jika trim(potongan) == "" atau potongan.contains("\n") { galat(lokasi, baris, "Perlu satu ekspresi interpolasi") }
+                        buat sisip = pindai(potongan, lokasi)
+                        sisip.pop()
+                        untuk setiap token dari sisip {
+                            deret.push([token[0], token[1], baris, i + 2 - awalBaris + token[3]])
+                        }
+                        deret.push([")", "tanda", baris, kolom])
+                        deret.push(["+", "tanda", baris, kolom])
+                        i = ujung + 1
+                        lanjut
+                    }
+                    isi.push(aksara[i])
+                }
+                i += 1
+            }
+            jika i >= batas { galat(lokasi, awal, "Teks belum ditutup") }
+            i += 1
+            jika rangkap { i += 2 }
+            deret.push([JSON.teks(join(isi, "")), "teks", awal, kolom])
+            jika disisip { deret.push([")", "tanda", baris, kolom]) }
+            lanjut
+        }
+        jika huruf.contains(c) {
+            saat i < batas dan (huruf.contains(aksara[i]) atau digit.contains(aksara[i])) {
+                c += aksara[i]
+                i += 1
+            }
+            deret.push([c, "nama", awal, kolom])
+            lanjut
+        }
+        jika digit.contains(c) {
+            jika c == "0" dan i < batas dan "xXoObB".contains(aksara[i]) {
+                buat basis = aksara[i].lower()
+                buat sah = "01"
+                jika basis == "o" { sah = "01234567" }
+                jika basis == "x" { sah = "0123456789abcdefABCDEF" }
+                i += 1
+                buat angkaTeks = ""
+                saat i < batas dan (sah.contains(aksara[i]) atau aksara[i] == "_") {
+                    jika aksara[i] != "_" { angkaTeks += aksara[i] }
+                    i += 1
+                }
+                jika angkaTeks == "" atau (i < batas dan (digit + huruf).contains(aksara[i])) {
+                    galat(lokasi, awal, "Digit tidak valid untuk basis 0" + basis)
+                }
+                deret.push(["0" + basis + angkaTeks, "angka", awal, kolom])
+                lanjut
+            }
+            saat i < batas dan (digit.contains(aksara[i]) atau aksara[i] == "_") {
+                jika aksara[i] != "_" {
+                    jika c == "0" { c = "" }
+                    c += aksara[i]
+                }
+                i += 1
+            }
+            jika aksara[i] == "." dan i + 1 < batas dan digit.contains(aksara[i + 1]) {
+                c += "."
+                i += 1
+                saat i < batas dan (digit.contains(aksara[i]) atau aksara[i] == "_") {
+                    jika aksara[i] != "_" { c += aksara[i] }
+                    i += 1
+                }
+            }
+            jika aksara[i] == "e" atau aksara[i] == "E" {
+                c += "e"
+                i += 1
+                jika aksara[i] == "+" atau aksara[i] == "-" {
+                    c += aksara[i]
+                    i += 1
+                }
+                jika i >= batas atau bukan digit.contains(aksara[i]) { galat(lokasi, awal, "Eksponen tanpa digit") }
+                saat i < batas dan (digit.contains(aksara[i]) atau aksara[i] == "_") {
+                    jika aksara[i] != "_" { c += aksara[i] }
+                    i += 1
+                }
+            }
+            jika i < batas dan huruf.contains(aksara[i]) { galat(lokasi, awal, "Akhiran angka belum didukung") }
+            deret.push([c, "angka", awal, kolom])
+            lanjut
+        }
+        jika ganda.contains(dua) {
+            c = dua
+            i += 1
+        } selain jika bukan "{}()[],;.:+-*/%=!<>?|".contains(c) {
+            galat(lokasi, awal, "Tanda tidak dikenal " + c)
+        }
+        deret.push([c, "tanda", awal, kolom])
+    }
+    deret.push(["", "akhir", baris, 1])
+    kembalikan deret
+}
+
+tugas lihat(p) { kembalikan p.deret[p.pos][0] }
+tugas jenisKini(p) { kembalikan p.deret[p.pos][1] }
+tugas barisKini(p) { kembalikan p.deret[p.pos][2] }
+
+tugas keliru(p, pesan) {
+    galat(p.lokasi, barisKini(p), pesan + ", ditemukan " + JSON.teks(lihat(p)))
+}
+
+tugas maju(p) {
+    buat ejaan = lihat(p)
+    jika ejaan == "" { keliru(p, "Akhir berkas tak terduga") }
+    p.pos += 1
+    kembalikan ejaan
+}
+
+tugas terima(p, ejaan) {
+    jika lihat(p) != ejaan { kembalikan salah }
+    maju(p)
+    kembalikan benar
+}
+
+tugas wajib(p, ejaan) {
+    jika bukan terima(p, ejaan) { keliru(p, "Diharapkan " + ejaan) }
+}
+
+tugas pengenal(p) {
+    jika jenisKini(p) != "nama" { keliru(p, "Diharapkan nama") }
+    kembalikan maju(p)
+}
+
+// Nama pengguna dipisah dari nama internal dan kata kunci JavaScript.
+tugas variabelJS(p) { kembalikan "m_" + pengenal(p) }
+
+tugas anotasi(p) {
+    jika terima(p, ":") {
+        pengenal(p)
+        saat terima(p, ".") { pengenal(p) }
+    }
+}
+
+tugas argumenJS(p, akhir) {
+    buat daftarNilai = []
+    saat lihat(p) != akhir {
+        daftarNilai.push(ekspresi(p, 0))
+        jika bukan terima(p, ",") { berhenti }
+    }
+    wajib(p, akhir)
+    kembalikan join(daftarNilai, ",")
+}
+
+tugas petaJS(p) {
+    buat pasangan = []
+    saat lihat(p) != "}" {
+        buat kunci = ""
+        buat nilai = ""
+        jika jenisKini(p) == "teks" {
+            kunci = maju(p)
+            wajib(p, ":")
+            nilai = ekspresi(p, 0)
+        } selainnya {
+            buat nama = pengenal(p)
+            kunci = JSON.teks(nama)
+            nilai = "m_" + nama
+            jika terima(p, ":") { nilai = ekspresi(p, 0) }
+        }
+        pasangan.push("[" + kunci + "]:" + nilai)
+        jika bukan terima(p, ",") { berhenti }
+    }
+    wajib(p, "}")
+    kembalikan "({" + join(pasangan, ",") + "})"
+}
+
+tugas lambdaJS(p) {
+    wajib(p, "(")
+    buat parameter = []
+    saat lihat(p) != ")" {
+        parameter.push(variabelJS(p))
+        anotasi(p)
+        jika bukan terima(p, ",") { berhenti }
+    }
+    wajib(p, ")")
+    buat kepala = "((" + join(parameter, ",") + ")=>"
+    jika terima(p, "=>") { kembalikan kepala + ekspresi(p, 0) + ")" }
+    kembalikan kepala + blok(p) + ")"
+}
+
+tugas primer(p) {
+    jika terima(p, "cocokkan") { kembalikan cocokJS(p) }
+    jika terima(p, "tugas") { kembalikan lambdaJS(p) }
+    jika lihat(p) == "(" {
+        buat i = p.pos + 1
+        saat p.deret[i][1] == "nama" atau p.deret[i][0] == "," atau p.deret[i][0] == ":" { i += 1 }
+        jika p.deret[i][0] == ")" dan p.deret[i + 1][0] == "=>" { kembalikan lambdaJS(p) }
+    }
+    jika jenisKini(p) == "teks" atau jenisKini(p) == "angka" { kembalikan maju(p) }
+    jika terima(p, "benar") { kembalikan "true" }
+    jika terima(p, "salah") { kembalikan "false" }
+    jika terima(p, "kosong") { kembalikan "null" }
+    jika terima(p, "bukan") atau terima(p, "!") { kembalikan "(!benar(" + ekspresi(p, 9) + "))" }
+    jika terima(p, "-") { kembalikan "(-" + ekspresi(p, 9) + ")" }
+    jika terima(p, "(") {
+        buat nilai = ekspresi(p, 0)
+        wajib(p, ")")
+        kembalikan "(" + nilai + ")"
+    }
+    jika terima(p, "[") { kembalikan "[" + argumenJS(p, "]") + "]" }
+    jika terima(p, "{") { kembalikan petaJS(p) }
+    jika jenisKini(p) == "nama" { kembalikan variabelJS(p) }
+    keliru(p, "Diharapkan ekspresi")
+}
+
+tugas rantai(p) {
+    buat js = primer(p)
+    saat barisKini(p) == p.deret[p.pos - 1][2] {
+        jika terima(p, "(") {
+            js = js + "(" + argumenJS(p, ")") + ")"
+        } selain jika terima(p, "[") {
+            buat indeks = ekspresi(p, 0)
+            wajib(p, "]")
+            js = "acuan(" + js + "," + indeks + ").nilai"
+        } selain jika terima(p, ".") {
+            buat nama = JSON.teks(pengenal(p))
+            jika terima(p, "(") {
+                buat isi = argumenJS(p, ")")
+                jika isi != "" { isi = "," + isi }
+                js = "metode(" + js + "," + nama + isi + ")"
+            } selainnya {
+                js = "acuan(" + js + "," + nama + ").nilai"
+            }
+        } selainnya { berhenti }
+    }
+    kembalikan js
+}
+
+tugas biner(kiri, op, kanan, token) {
+    jika op == "jikaKosong" { op = "??" }
+    jika op == "*" { kembalikan "perkalian(" + kiri + "," + kanan + ")" }
+    jika op == "/" atau op == "%" {
+        buat nama = "bagi"
+        jika op == "%" { nama = "sisa" }
+        buat posisi = " (baris " + teks(token[2]) + ", kolom " + teks(token[3]) + ")"
+        kembalikan nama + "(" + kiri + "," + kanan + "," + JSON.teks(posisi) + ")"
+    }
+    jika op == "+" { kembalikan "tambah(" + kiri + "," + kanan + ")" }
+    jika op == "dan" atau op == "&&" { kembalikan "(benar(" + kiri + ")&&benar(" + kanan + "))" }
+    jika op == "atau" atau op == "||" { kembalikan "(benar(" + kiri + ")||benar(" + kanan + "))" }
+    jika op == "dalam" atau op == "in" { kembalikan "m_contains(" + kanan + "," + kiri + ")" }
+    jika op == "==" { kembalikan "setara(" + kiri + "," + kanan + ")" }
+    jika op == "!=" { kembalikan "(!setara(" + kiri + "," + kanan + "))" }
+    kembalikan "(" + kiri + op + kanan + ")"
+}
+
+// Prioritas operator. Pangkat dan nilai cadangan berasosiasi ke kanan.
+tugas tingkatKini(p) {
+    jika ["lebih", "kurang", "sama", "tidak"].contains(lihat(p)) {
+        jika ["besar", "kecil", "sama", "dengan", "dari"].contains(p.deret[p.pos + 1][0]) { kembalikan 4 }
+    }
+    kembalikan tingkat.get(lihat(p), 0)
+}
+
+tugas operatorJS(p) {
+    buat kata = maju(p)
+    jika kata == "sama" {
+        wajib(p, "dengan")
+        kembalikan "=="
+    }
+    jika kata == "tidak" {
+        wajib(p, "sama")
+        wajib(p, "dengan")
+        kembalikan "!="
+    }
+    jika kata == "lebih" atau kata == "kurang" {
+        buat simbol = "<"
+        jika kata == "lebih" dan bukan terima(p, "kecil") {
+            terima(p, "besar")
+            simbol = ">"
+        }
+        jika terima(p, "atau") {
+            wajib(p, "sama")
+            wajib(p, "dengan")
+            simbol += "="
+        } selainnya { terima(p, "dari") }
+        kembalikan simbol
+    }
+    kembalikan kata
+}
+
+tugas ekspresi(p, ambang) {
+    buat kiri = rantai(p)
+    saat tingkatKini(p) > ambang {
+        buat token = p.deret[p.pos]
+        buat op = operatorJS(p)
+        buat nilai = tingkat[op]
+        jika op == "**" atau op == "??" { nilai -= 1 }
+        buat kanan = ekspresi(p, nilai)
+        kiri = biner(kiri, op, kanan, token)
+    }
+    jika ambang == 0 dan terima(p, "?") {
+        buat ya = ekspresi(p, 0)
+        wajib(p, ":")
+        buat tidakJS = ekspresi(p, 0)
+        kiri = "(benar(" + kiri + ")?" + ya + ":" + tidakJS + ")"
+    }
+    kembalikan kiri
+}
+
+tugas blok(p) {
+    wajib(p, "{")
+    p.kedalaman += 1
+    buat bagian = ["{"]
+    saat lihat(p) != "}" {
+        jika lihat(p) == "" { keliru(p, "Blok belum ditutup") }
+        bagian.push(pernyataan(p))
+    }
+    maju(p)
+    p.kedalaman -= 1
+    bagian.push("}")
+    kembalikan join(bagian, "\n")
+}
+
+tugas deklarasiTugas(p) {
+    buat nama = pengenal(p)
+    jika p.kedalaman == 0 { p.publik.push(JSON.teks(nama) + ":m_" + nama) }
+    jika lihat(p) != "(" { kembalikan "function m_" + nama + "()" + tubuhJS(p) }
+    wajib(p, "(")
+    buat parameter = []
+    saat lihat(p) != ")" {
+        buat param = variabelJS(p)
+        anotasi(p)
+        jika terima(p, "=") { param += "=" + ekspresi(p, 0) }
+        parameter.push(param)
+        jika bukan terima(p, ",") { berhenti }
+    }
+    wajib(p, ")")
+    anotasi(p)
+    buat kepala = "function m_" + nama + "(" + join(parameter, ",") + ")"
+    jika terima(p, "=>") { kembalikan kepala + "{return " + ekspresi(p, 0) + ";}" }
+    kembalikan kepala + tubuhJS(p)
+}
+
+tugas cabang(p) {
+    buat kondisi = ekspresi(p, 0)
+    jika lihat(p) == "maka" { kembalikan cabangKertas(p, kondisi) }
+    buat js = "if(benar(" + kondisi + "))" + blok(p)
+    jika terima(p, "selainnya") atau terima(p, "selain") {
+        jika terima(p, "jika") { js += "else " + cabang(p) }
+        selainnya { js += "else" + blok(p) }
+    }
+    kembalikan js
+}
+
+tugas muatModul(p) {
+    jika jenisKini(p) != "teks" { keliru(p, "Impor memerlukan jalur .mhd") }
+    buat relatif = JSON.urai(maju(p))
+    jika bukan relatif.endswith(".mhd") { keliru(p, "Impor memerlukan berkas .mhd") }
+    wajib(p, "sebagai")
+    buat nama = variabelJS(p)
+    buat folder = split(p.lokasi.ganti("\\", "/"), "/")
+    folder.pop()
+    folder.push(relatif)
+    buat jalur = join(folder, "/")
+    jika p.dalamImpor >= 24 { keliru(p, "Impor melingkar atau terlalu dalam") }
+    buat hasil = terjemah(jalur, p.dalamImpor + 1)
+    kembalikan "const " + nama + "=(()=>{\n" + hasil + "\n})();"
+}
+
+tugas komponenJS(p) {
+    buat nama = variabelJS(p)
+    buat luar = p.publik
+    buat semula = p.kedalaman
+    p.publik = []
+    p.kedalaman = 0
+    wajib(p, "{")
+    buat isi = []
+    saat lihat(p) != "}" { isi.push(pernyataan(p)) }
+    maju(p)
+    buat hasil = "const " + nama + "=(()=>{\n" + join(isi, "\n") + "\nreturn {" + join(p.publik, ",") + "};})();"
+    p.publik = luar
+    p.kedalaman = semula
+    kembalikan hasil
+}
+
+// Gaya Kertas memakai batas baris alih-alih kurung kurawal.
+// Pemanggil menghabiskan 'selesai' setelah seluruh cabang selesai dibaca.
+tugas kertas(p, batas) {
+    buat isi = ["{"]
+    p.kedalaman += 1
+    saat bukan batas.contains(lihat(p)) {
+        jika lihat(p) == "" { keliru(p, "Blok memerlukan selesai") }
+        isi.push(pernyataan(p))
+    }
+    p.kedalaman -= 1
+    isi.push("}")
+    kembalikan join(isi, "\n")
+}
+
+tugas tubuhJS(p) {
+    jika lihat(p) == "{" { kembalikan blok(p) }
+    buat isi = kertas(p, ["selesai"])
+    wajib(p, "selesai")
+    kembalikan isi
+}
+
+tugas cabangKertas(p, kondisi) {
+    buat js = "if(benar(" + kondisi + "))"
+    buat baris = barisKini(p)
+    wajib(p, "maka")
+    jika barisKini(p) == baris { kembalikan js + "{" + pernyataan(p) + "}" }
+    js += kertas(p, ["selain", "selainnya", "selesai"])
+    jika terima(p, "selain") atau terima(p, "selainnya") {
+        jika terima(p, "jika") {
+            buat berikut = ekspresi(p, 0)
+            kembalikan js + "else " + cabangKertas(p, berikut)
+        }
+        js += "else" + kertas(p, ["selesai"])
+    }
+    wajib(p, "selesai")
+    kembalikan js
+}
+
+tugas hitungJS(p) {
+    buat nama = "m_angka"
+    jika lihat(p) != "dari" { nama = variabelJS(p) }
+    wajib(p, "dari")
+    buat awal = ekspresi(p, 0)
+    wajib(p, "sampai")
+    buat batas = ekspresi(p, 0)
+    buat langkahJS = "null"
+    jika terima(p, "langkah") { langkahJS = ekspresi(p, 0) }
+    kembalikan "for(const " + nama + " of inklusif(" + awal + "," + batas + "," + langkahJS + "))" + tubuhJS(p)
+}
+
+// Pencocokan subjek sekali saja. Cabang menggunakan lingkup tersendiri.
+tugas cocokJS(p) {
+    buat subjek = ekspresi(p, 0)
+    buat penanda = "selesai"
+    jika terima(p, "{") { penanda = "}" }
+    buat js = ["((subjek)=>{"]
+    saat lihat(p) != penanda {
+        buat ikatan = ""
+        buat kondisi = []
+        jika terima(p, "lainnya") { kondisi.push("true") }
+        selainnya {
+            wajib(p, "pola")
+            selama benar {
+                jika jenisKini(p) == "nama" dan bukan ["benar", "salah", "kosong"].contains(lihat(p)) {
+                    buat nama = pengenal(p)
+                    jika nama != "_" { ikatan = "const m_" + nama + "=subjek;" }
+                    kondisi.push("true")
+                } selainnya {
+                    buat nilai = primer(p)
+                    jika terima(p, "..") {
+                        buat ujung = primer(p)
+                        kondisi.push("(subjek>=" + nilai + "&&subjek<=" + ujung + ")")
+                    } selainnya { kondisi.push("subjek===" + nilai) }
+                }
+                jika bukan terima(p, "|") { berhenti }
+            }
+        }
+        buat uji = "(" + join(kondisi, "||") + ")"
+        jika terima(p, "jika") { uji += "&&benar(" + ekspresi(p, 0) + ")" }
+        jika bukan terima(p, "maka") { wajib(p, "=>") }
+        js.push("{" + ikatan + "if(" + uji + "){")
+        jika terima(p, "{") {
+            p.kedalaman += 1
+            saat lihat(p) != "}" {
+                jika ["buat", "tetap", "jika", "kembalikan"].contains(lihat(p)) { js.push(pernyataan(p)) }
+                selainnya {
+                    buat nilai = ekspresi(p, 0)
+                    terima(p, ";")
+                    jika lihat(p) == "}" { js.push("return " + nilai + ";") }
+                    selainnya { js.push(nilai + ";") }
+                }
+            }
+            p.kedalaman -= 1
+            maju(p)
+        } selainnya { js.push("return " + ekspresi(p, 0) + ";") }
+        js.push("}}")
+        terima(p, ",")
+    }
+    maju(p)
+    js.push("return null;})(" + subjek + ")")
+    kembalikan join(js, "\n")
+}
+
+tugas kelasJS(p) {
+    buat nama = pengenal(p)
+    buat dasar = "null"
+    jika terima(p, "warisi") { dasar = rantai(p) }
+    jika p.kedalaman == 0 { p.publik.push(JSON.teks(nama) + ":m_" + nama) }
+    wajib(p, "{")
+    buat bidang = []
+    buat metodeKelas = []
+    saat lihat(p) != "}" {
+        jika terima(p, "buat") {
+            buat kunci = JSON.teks(pengenal(p))
+            anotasi(p)
+            buat nilai = "null"
+            jika terima(p, "=") { nilai = ekspresi(p, 0) }
+            bidang.push("acuan(m_ini," + kunci + ").nilai=" + nilai + ";")
+        } selainnya {
+            wajib(p, "tugas")
+            buat kunci = JSON.teks(pengenal(p))
+            wajib(p, "(")
+            buat parameter = ["m_ini", "m_induk"]
+            saat lihat(p) != ")" {
+                buat param = variabelJS(p)
+                anotasi(p)
+                jika terima(p, "=") { param += "=" + ekspresi(p, 0) }
+                parameter.push(param)
+                jika bukan terima(p, ",") { berhenti }
+            }
+            wajib(p, ")")
+            anotasi(p)
+            metodeKelas.push("[" + kunci + "]:(" + join(parameter, ",") + ")=>" + blok(p))
+        }
+        terima(p, ";")
+    }
+    maju(p)
+    buat kepala = "const m_" + nama + "=kelas(" + JSON.teks(nama) + "," + dasar
+    kembalikan kepala + ",(m_ini)=>{" + join(bidang, "\n") + "},{" + join(metodeKelas, ",") + "});"
+}
+
+tugas pernyataan(p) {
+    buat baris = barisKini(p)
+    jika terima(p, ";") { kembalikan "" }
+    jika terima(p, "kelas") { kembalikan kelasJS(p) }
+    jika lihat(p) == "hitung" dan p.deret[p.pos + 1][1] == "nama" {
+        maju(p)
+        kembalikan hitungJS(p)
+    }
+    jika terima(p, "jalankan") {
+        jika lihat(p) == "latar" { keliru(p, "Tugas latar memerlukan mesin aplikasi") }
+        buat panggil = rantai(p)
+        jika bukan panggil.endswith(")") { panggil += "()" }
+        kembalikan panggil + ";"
+    }
+    jika jenisKini(p) == "nama" dan ["adalah", "itu", "jadi"].contains(p.deret[p.pos + 1][0]) {
+        buat nama = variabelJS(p)
+        jika maju(p) != "jadi" { nama = "let " + nama }
+        kembalikan nama + "=" + ekspresi(p, 0) + ";"
+    }
+    jika ["ubah", "tambah", "kurangi"].contains(lihat(p)) dan p.deret[p.pos + 1][1] == "nama" {
+        buat aksi = maju(p)
+        buat nama = variabelJS(p)
+        jika aksi == "ubah" {
+            wajib(p, "jadi")
+            kembalikan nama + "=" + ekspresi(p, 0) + ";"
+        }
+        wajib(p, "dengan")
+        buat op = "+="
+        jika aksi == "kurangi" { op = "-=" }
+        kembalikan nama + op + ekspresi(p, 0) + ";"
+    }
+    jika terima(p, "komponen") atau terima(p, "modul") { kembalikan komponenJS(p) }
+    jika terima(p, "impor") { kembalikan muatModul(p) }
+    jika terima(p, "tugas") { kembalikan deklarasiTugas(p) }
+    jika terima(p, "jika") { kembalikan cabang(p) }
+    jika terima(p, "saat") atau terima(p, "selama") {
+        buat kondisi = ekspresi(p, 0)
+        kembalikan "while(benar(" + kondisi + "))" + tubuhJS(p)
+    }
+    jika terima(p, "untuk") {
+        terima(p, "setiap")
+        buat nama = variabelJS(p)
+        jika bukan terima(p, "dari") { wajib(p, "dalam") }
+        buat deret = ekspresi(p, 0)
+        kembalikan "for(const " + nama + " of " + deret + ")" + tubuhJS(p)
+    }
+    jika terima(p, "ulangi") {
+        buat batas = ekspresi(p, 0)
+        wajib(p, "kali")
+        kembalikan "for(let i=0,n=" + batas + ";i<n;i++)" + tubuhJS(p)
+    }
+    jika terima(p, "coba") {
+        buat tubuh = ""
+        jika lihat(p) == "{" { tubuh = blok(p) }
+        selainnya { tubuh = kertas(p, ["tangkap"]) }
+        wajib(p, "tangkap")
+        buat nama = variabelJS(p)
+        kembalikan "try" + tubuh + "catch(e){const " + nama + "=e.message;" + tubuhJS(p) + "}"
+    }
+    jika terima(p, "berhenti") { kembalikan "break;" }
+    jika terima(p, "lanjut") { kembalikan "continue;" }
+    jika terima(p, "kembalikan") {
+        jika lihat(p) == "}" atau lihat(p) == ";" atau barisKini(p) != baris { kembalikan "return null;" }
+        kembalikan "return " + ekspresi(p, 0) + ";"
+    }
+    jika lihat(p) == "buat" atau lihat(p) == "tetap" atau lihat(p) == "simpan" {
+        buat awalan = "let "
+        jika maju(p) == "tetap" { awalan = "const " }
+        buat id = pengenal(p)
+        buat nama = "m_" + id
+        jika p.kedalaman == 0 { p.publik.push("get [" + JSON.teks(id) + "](){return " + nama + ";}") }
+        anotasi(p)
+        wajib(p, "=")
+        kembalikan awalan + nama + "=" + ekspresi(p, 0) + ";"
+    }
+    jika ["tulis", "bilang", "ucapkan"].contains(lihat(p)) dan p.deret[p.pos + 1][0] != "(" {
+        maju(p)
+        buat bagian = [ekspresi(p, 0)]
+        saat terima(p, ",") { bagian.push(ekspresi(p, 0)) }
+        kembalikan "m_cetak(" + join(bagian, ",") + ");"
+    }
+    buat js = ekspresi(p, 0)
+    jika ["=", "+=", "-=", "*=", "/=", "%="].contains(lihat(p)) {
+        buat token = p.deret[p.pos]
+        buat op = maju(p)
+        buat kanan = ekspresi(p, 0)
+        jika op == "=" {
+            js = js + "=" + kanan
+        } selain jika js.endswith(".nilai") {
+            // Evaluasi pemilik dan indeks sekali saja, sebelum ruas kanan.
+            buat ref = js.potong(0, panjang(js) - 6)
+            js = "perbarui(" + ref + ",lama=>" + biner("lama", op[0], kanan, token) + ")"
+        } selainnya {
+            js = js + "=" + biner(js, op[0], kanan, token)
+        }
+    } selain jika barisKini(p) == p.deret[p.pos - 1][2] dan lihat(p) != ";" dan lihat(p) != "}" dan lihat(p) != "" {
+        keliru(p, "Pernyataan belum didukung atau pemisah hilang")
+    }
+    kembalikan js + ";"
+}
+
+tugas terjemah(lokasi, dalamImpor) {
+    buat sumber = Berkas.bacaTeks(lokasi)
+    buat p = {deret: pindai(sumber, lokasi), pos: 0, lokasi: lokasi, kedalaman: 0, publik: [], dalamImpor: dalamImpor}
+    buat hasil = []
+    saat lihat(p) != "" {
+        hasil.push(pernyataan(p))
+    }
+    jika dalamImpor > 0 { hasil.push("return {" + join(p.publik, ",") + "};") }
+    kembalikan join(hasil, "\n")
+}
+
+buat jalurUtama = masukan()
+buat kodeUtama = terjemah(jalurUtama, 0)
+cetak(prolog + kodeUtama + "\n" + penutup)

@@ -14,24 +14,17 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BIN_EXE = ROOT / "bin" / "mohede.exe"
-BUILD_PS1 = ROOT / "native_cli" / "build_cli.ps1"
+if __package__:
+    from .dukungan_native import BIN_EXE, pastikan_native
+else:
+    from dukungan_native import BIN_EXE, pastikan_native
 JALAN_CMD = ROOT / "jalan.kode.cmd"
 
 
-def _ensure_native_binary():
-    if BIN_EXE.is_file():
-        return
-    if shutil.which("g++") is None:
-        raise unittest.SkipTest("g++ tidak tersedia untuk membangun bin/mohede.exe")
-    proc = subprocess.run(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(BUILD_PS1)],
-        cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", timeout=180,
-    )
-    if proc.returncode != 0 or not BIN_EXE.is_file():
-        raise AssertionError(
-            f"Gagal membangun bin/mohede.exe:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
-        )
+def _smart_entry_cmd():
+    if os.name == "nt":
+        return ["cmd", "/c", "jalan.kode --tanpa-python"]
+    return [str(BIN_EXE), "--tanpa-python"]
 
 
 def _env_with_root_on_path():
@@ -43,7 +36,7 @@ def _env_with_root_on_path():
 class TestNativeCliDanJalanKode(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        _ensure_native_binary()
+        pastikan_native()
 
     def _run_native(self, *args, cwd=None, input_text=None, timeout=60):
         return subprocess.run(
@@ -71,7 +64,7 @@ class TestNativeCliDanJalanKode(unittest.TestCase):
 
         v = self._run_native("versi", "--tanpa-python")
         self.assertEqual(v.returncode, 0, v.stderr)
-        self.assertIn("Mohede 3.3.0", v.stdout)
+        self.assertIn("Mohede 3.4.0", v.stdout)
         self.assertIn("Native Standalone C++23", v.stdout)
 
         h = self._run_native("bantuan", "--tanpa-python")
@@ -306,24 +299,29 @@ class TestNativeCliDanJalanKode(unittest.TestCase):
         py09 = self._run_py_interpret(ROOT / "examples/09_gaya_kertas_anak.mhd")
         self.assertEqual(py09.returncode, 0, py09.stderr)
 
-        # PowerShell 5.1: ketik langsung `jalan.kode examples\09_gaya_kertas_anak.mhd`
-        ps = subprocess.run(
-            ["powershell", "-NoProfile", "-Command",
-             "jalan.kode --tanpa-python examples\\09_gaya_kertas_anak.mhd"],
-            cwd=str(ROOT), env=env, capture_output=True, text=True,
-            encoding="utf-8", timeout=60,
-        )
-        self.assertEqual(ps.returncode, 0, ps.stderr)
-        self.assertEqual(ps.stdout, py09.stdout)
+        if os.name == "nt":
+            # PowerShell 5.1: ketik langsung `jalan.kode examples\09_gaya_kertas_anak.mhd`
+            ps = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 "jalan.kode --tanpa-python examples\\09_gaya_kertas_anak.mhd"],
+                cwd=str(ROOT), env=env, capture_output=True, text=True,
+                encoding="utf-8", timeout=60,
+            )
+            self.assertEqual(ps.returncode, 0, ps.stderr)
+            self.assertEqual(ps.stdout, py09.stdout)
 
-        # CMD: ketik langsung `jalan.kode examples\09_gaya_kertas_anak.mhd`
-        cm = subprocess.run(
-            ["cmd", "/c", "jalan.kode --tanpa-python examples\\09_gaya_kertas_anak.mhd"],
-            cwd=str(ROOT), env=env, capture_output=True, text=True,
-            encoding="utf-8", timeout=60,
-        )
-        self.assertEqual(cm.returncode, 0, cm.stderr)
-        self.assertEqual(cm.stdout, py09.stdout)
+            # CMD: ketik langsung `jalan.kode examples\09_gaya_kertas_anak.mhd`
+            cm = subprocess.run(
+                ["cmd", "/c", "jalan.kode --tanpa-python examples\\09_gaya_kertas_anak.mhd"],
+                cwd=str(ROOT), env=env, capture_output=True, text=True,
+                encoding="utf-8", timeout=60,
+            )
+            self.assertEqual(cm.returncode, 0, cm.stderr)
+            self.assertEqual(cm.stdout, py09.stdout)
+        else:
+            posix = self._run_native("--tanpa-python", "examples/09_gaya_kertas_anak.mhd")
+            self.assertEqual(posix.returncode, 0, posix.stderr)
+            self.assertEqual(posix.stdout, py09.stdout)
 
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -335,7 +333,7 @@ class TestNativeCliDanJalanKode(unittest.TestCase):
             (d_toml / "app.mhd").write_text('tulis "DARI_TOML"\n', encoding="utf-8")
             (d_toml / "lain.mhd").write_text('tulis "BUKAN_INI"\n', encoding="utf-8")
             r_toml = subprocess.run(
-                ["cmd", "/c", "jalan.kode --tanpa-python"],
+                _smart_entry_cmd(),
                 cwd=str(d_toml), env=env, capture_output=True, text=True, encoding="utf-8", timeout=30,
             )
             self.assertEqual(r_toml.returncode, 0, r_toml.stderr)
@@ -347,7 +345,7 @@ class TestNativeCliDanJalanKode(unittest.TestCase):
             (d_utama / "utama.mhd").write_text('tulis "DARI_UTAMA"\n', encoding="utf-8")
             (d_utama / "ekstra.mhd").write_text('tulis "EKSTRA"\n', encoding="utf-8")
             r_utama = subprocess.run(
-                ["cmd", "/c", "jalan.kode --tanpa-python"],
+                _smart_entry_cmd(),
                 cwd=str(d_utama), env=env, capture_output=True, text=True, encoding="utf-8", timeout=30,
             )
             self.assertEqual(r_utama.returncode, 0, r_utama.stderr)
@@ -358,7 +356,7 @@ class TestNativeCliDanJalanKode(unittest.TestCase):
             d_one.mkdir()
             (d_one / "skrip_tunggal.mhd").write_text('tulis "TUNGGAL"\n', encoding="utf-8")
             r_one = subprocess.run(
-                ["cmd", "/c", "jalan.kode --tanpa-python"],
+                _smart_entry_cmd(),
                 cwd=str(d_one), env=env, capture_output=True, text=True, encoding="utf-8", timeout=30,
             )
             self.assertEqual(r_one.returncode, 0, r_one.stderr)
@@ -370,7 +368,7 @@ class TestNativeCliDanJalanKode(unittest.TestCase):
             (d_multi / "alpha.mhd").write_text('tulis "A"\n', encoding="utf-8")
             (d_multi / "beta.mhd").write_text('tulis "B"\n', encoding="utf-8")
             r_multi = subprocess.run(
-                ["cmd", "/c", "jalan.kode --tanpa-python"],
+                _smart_entry_cmd(),
                 cwd=str(d_multi), env=env, capture_output=True, text=True, encoding="utf-8", timeout=30,
             )
             self.assertNotEqual(r_multi.returncode, 0)
@@ -382,7 +380,7 @@ class TestNativeCliDanJalanKode(unittest.TestCase):
             d_empty = base / "proj_kosong"
             d_empty.mkdir()
             r_repl = subprocess.run(
-                ["cmd", "/c", "jalan.kode --tanpa-python"],
+                _smart_entry_cmd(),
                 cwd=str(d_empty), env=env, input="1 + 2\nkeluar\n",
                 capture_output=True, text=True, encoding="utf-8", timeout=30,
             )
@@ -626,7 +624,7 @@ coba {{
             (d_bom / "mulai.mhd").write_text('tulis "TOML_BOM_OK"\n', encoding="utf-8")
             (d_bom / "lain.mhd").write_text('tulis "SALAH"\n', encoding="utf-8")
             r_bom = subprocess.run(
-                ["cmd", "/c", "jalan.kode --tanpa-python"],
+                _smart_entry_cmd(),
                 cwd=str(d_bom), env=env, capture_output=True, text=True, encoding="utf-8", timeout=30,
             )
             self.assertEqual(r_bom.returncode, 0, r_bom.stdout + r_bom.stderr)

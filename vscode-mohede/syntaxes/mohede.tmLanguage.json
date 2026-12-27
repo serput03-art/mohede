@@ -230,7 +230,7 @@
     "structure-declaration": {
       "patterns": [
         {
-          "match": "\\b(component|komponen|module|modul|kelas|class|struktur|gabungan|enum)\\s+([A-Za-z_][\\w$]*)",
+          "match": "\\b(component|komponen|module|modul|kelas|class|struktur|gabungan|enum|sifat)\\s+([A-Za-z_][\\w$]*)",
           "captures": {
             "1": { "name": "storage.type.class.mohede" },
             "2": { "name": "entity.name.type.class.mohede" }
@@ -310,7 +310,7 @@
       "patterns": [
         {
           "name": "keyword.control.mohede",
-          "match": "\\b(if|jika|else|selainnya|selain|while|saat|selama|for|untuk|hitung|ulangi|kali|setiap|sampai|hingga|langkah|loncat|maka|lakukan|selesai|akhir|coba|tangkap|cocokkan|pola|lainnya|jalankan|latar|syarat|jamin|izin|kompilasi|gunakan|asinkron|tunggu|return|kembalikan|break|berhenti|continue|lanjut|klien)\\b"
+          "match": "\\b(if|jika|else|selainnya|selain|while|saat|selama|for|untuk|hitung|ulangi|kali|setiap|sampai|hingga|langkah|loncat|maka|lakukan|selesai|akhir|coba|tangkap|cocokkan|pola|lainnya|jalankan|latar|syarat|jamin|izin|kompilasi|gunakan|terapkan|asinkron|tunggu|return|kembalikan|break|berhenti|continue|lanjut|klien)\\b"
         }
       ]
     },
@@ -350,7 +350,7 @@
       "patterns": [
         {
           "name": "support.class.module.mohede",
-          "match": "\\b(Server|Http|Layanan|Web|UI|Tampilan|Lumbung|Inti|Dunia3D|Pentas3D|Berkas|File|DB|Database|BasisData|Game|Kanvas|Permainan|KlienHTTP|Ambil|Fetch|Waktu|Time|Kripto|Crypto|Regex|Pola|JSON|Akal|AI|Jendela|Window)\\b"
+          "match": "\\b(Server|Http|Layanan|Web|UI|Tampilan|Lumbung|Inti|Dunia3D|Pentas3D|Berkas|File|DB|Database|BasisData|Game|Kanvas|Permainan|KlienHTTP|Ambil|Fetch|Waktu|Time|Kripto|Crypto|Regex|Pola|JSON|Alur|Tabel|Akal|AI|Jendela|Window)\\b"
         }
       ]
     },
@@ -358,7 +358,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.mohede",
-          "match": "\\b(print|cetak|tampilkan|tulis|ucapkan|bilang|len|panjang|type|tip|tipe|str|teks|int|float|bool|input|masukan|tanya|range|rentang|abs|min|minimum|max|maksimum|sqrt|akar|floor|ceil|round|bulatkan|pow|pangkat|push|pop|keys|values|contains|upper|lower|trim|split|join|randint|acakInt|random|acak|assert|cekTabrakan|tabrakan|saluran|buatSaluran|channel|memoriMB|memoryMB|tanyaAI|askAI|status|efek|pilih|pilihSemua|dengar|ambilJSON|waktuZona|peta|map|saring|filter|lipat|reduce|paralelPeta|parallelMap|intiCPU|cpuCount|adalah|isinstance|ukuran|sejajar|geser|pastikan_kompilasi|baca_volatil|tulis_volatil|atomik_muat|atomik_simpan|atomik_tukar|atomik_tambah|atomik_kurang|atomik_banding_tukar|pagar_memori|salin_memori|isi_memori|geser_memori|banding_memori|port_baca_u8|port_tulis_u8|port_baca_u16|port_tulis_u16|cpu_henti|cpu_jeda|interupsi_mati|interupsi_hidup|panik|buat_irisan)\\s*(?=\\()"
+          "match": "\\b(print|cetak|tampilkan|tulis|ucapkan|bilang|len|panjang|type|tip|tipe|str|teks|int|float|bool|input|masukan|tanya|range|rentang|abs|min|minimum|max|maksimum|sqrt|akar|floor|ceil|round|bulatkan|pow|pangkat|push|pop|keys|values|contains|upper|lower|trim|split|join|randint|acakInt|random|acak|assert|cekTabrakan|tabrakan|saluran|buatSaluran|channel|memoriMB|memoryMB|tanyaAI|askAI|status|efek|pilih|pilihSemua|dengar|ambilJSON|waktuZona|peta|map|saring|filter|lipat|reduce|kumpulMemori|gc|paralelPeta|parallelMap|intiCPU|cpuCount|adalah|isinstance|ukuran|sejajar|geser|pastikan_kompilasi|baca_volatil|tulis_volatil|atomik_muat|atomik_simpan|atomik_tukar|atomik_tambah|atomik_kurang|atomik_banding_tukar|pagar_memori|salin_memori|isi_memori|geser_memori|banding_memori|port_baca_u8|port_tulis_u8|port_baca_u16|port_tulis_u16|cpu_henti|cpu_jeda|interupsi_mati|interupsi_hidup|panik|buat_irisan)\\s*(?=\\()"
         },
         {
           "name": "support.function.akal.mohede",

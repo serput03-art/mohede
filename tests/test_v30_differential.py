@@ -76,6 +76,12 @@ class TestV30Differential(unittest.TestCase):
             self.assertEqual(r_nat.returncode, 0, f"nat_build runtime gagal:\n{r_nat.stderr}")
             self.assertEqual(r_nat.stdout, expected, "native build output mismatch")
 
+    def test_diff_pisah_unicode(self):
+        self._assert_all_four_identical(
+            'cetak(join(split("Nö🌱", ""), "|"), panjang("".split("")))\n',
+            "N|ö|🌱 0\n",
+        )
+
     def test_diff_hex_bin_oct_and_suffix_literals(self):
         code = (
             "buat a = 0xCAFE_BABE\n"

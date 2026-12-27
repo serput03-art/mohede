@@ -41,7 +41,7 @@ _CLIENT_RUNTIME_NAMES = frozenset({
 try:
     from . import __version__
 except Exception:  # pragma: no cover
-    __version__ = "3.2.0"
+    __version__ = "3.4.0"
 
 _SYSTEMS_FIXED_TYPES = frozenset({
     "u8", "u16", "u32", "u64",
@@ -375,7 +375,7 @@ KEYWORDS = [
     "gunakan", "paket", "jalankan", "latar", "izin", "syarat",
     "jamin", "reaktif", "kekal", "kompilasi", "asinkron", "tunggu",
     "cocokkan", "pola", "lainnya",
-    "kelas", "warisi", "tampilan", "klien",
+    "kelas", "warisi", "sifat", "terapkan", "tampilan", "klien",
     "maka", "selesai", "hitung", "sampai", "langkah", "simpan",
     "ubah", "ganti", "jadi", "tulis", "ucapkan", "bilang", "tanya", "rentang",
 ]
@@ -400,6 +400,7 @@ BUILTIN_SIGS = {
     "saluran": "saluran(kapasitas?)",
     "tanyaAI": "tanyaAI(prompt, opsi?)",
     "memoriMB": "memoriMB()",
+    "kumpulMemori": "kumpulMemori()",
     "cekTabrakan": "cekTabrakan(a, b)",
     "paralelPeta": "paralelPeta(daftar, tugas)",
     "intiCPU": "intiCPU()",

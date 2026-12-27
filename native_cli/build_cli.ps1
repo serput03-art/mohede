@@ -10,7 +10,7 @@ if (-not (Test-Path $BinDir)) {
     New-Item -ItemType Directory -Path $BinDir | Out-Null
 }
 
-Write-Host "Membangun Mohede v3.2.0 Native Standalone CLI -> $Out ..."
+Write-Host "Membangun Mohede v3.4.0 Native Standalone CLI -> $Out ..."
 # Jangan menautkan langsung ke binary yang mungkin masih dipakai oleh run atau build.
 $Temp = Join-Path $BinDir ("mohede-" + [Guid]::NewGuid().ToString("N") + ".exe")
 & g++ -O3 -std=c++23 -static -pthread -Wall -Wextra "-Wl,--stack,16777216" "-I$PSScriptRoot" -o $Temp $Src -lpsapi -lshell32 -luser32 -lgdi32 -lopengl32 -lwinhttp -lws2_32
@@ -26,7 +26,20 @@ if (Test-Path -LiteralPath $Out) {
             Start-Sleep -Milliseconds 500
         }
     }
-    Remove-Item -LiteralPath $Backup
+    # Windows dapat mempertahankan kunci berkas cadangan selama VM lama berjalan.
+    # Pada titik ini binary baru sudah terpasang dan siap digunakan.
+    for ($i = 0; $i -lt 120; ++$i) {
+        try {
+            Remove-Item -LiteralPath $Backup -ErrorAction Stop
+            break
+        } catch [IO.IOException], [UnauthorizedAccessException] {
+            if ($i -eq 119) {
+                Write-Warning "VM lama masih aktif. Cadangan tertinggal di $Backup"
+                break
+            }
+            Start-Sleep -Milliseconds 500
+        }
+    }
 } else {
     [IO.File]::Move($Temp, $Out)
 }

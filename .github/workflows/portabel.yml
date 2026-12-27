@@ -11,6 +11,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Pasang Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -33,6 +36,9 @@ jobs:
           "$cli" run examples/02_aplikasi_toko.mhd
           "$cli" run examples/11_lumbung.mhd
           "$cli" run examples/12_terbang.mhd
+          cp examples/01_dasar.mhd uji-sumber.mhd
+          if "$cli" build uji-sumber.mhd -o uji-sumber.mhd; then exit 1; fi
+          cmp uji-sumber.mhd examples/01_dasar.mhd
           "$cli" inti examples/13_inti.mhd -o uji.img
           "$cli" build examples/11_lumbung.mhd -o uji.exe
           ./uji.exe | grep 'Skor tersimpan 20'
@@ -45,7 +51,11 @@ jobs:
           "$cli" run examples/22_laman.mhd | grep 'strong>sapa'
           "$cli" build examples/14_lintas.mhd -o deret.exe
           ./deret.exe | grep '121894264'
-          cp -R examples paket/
+          "$cli" mandiri --tanpa-python --uji -o paket/bin/kompiler.cjs
+          cmp paket/bin/kompiler.cjs mohede_mandiri/benih.cjs
+          cp -R examples pustaka mohede_mandiri paket/
+          mkdir -p paket/peralatan
+          cp peralatan/mandiri.cjs paket/peralatan/
           cp README.md paket/
           tar -czf mohede-${{ runner.os }}-${{ runner.arch }}.tar.gz -C paket .
       - uses: actions/upload-artifact@v4

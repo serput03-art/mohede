@@ -2893,18 +2893,16 @@ def compile_inti_source(
     ir_text = format_ir(ir_mod) if emit_ir else ""
     stack_text = format_stack_report(ir_mod) if stack_report else ""
 
-    export_utama = (fmt == "eksekusi") or host_test
-    cpp_code = emit_freestanding_cpp(
-        ir_mod,
-        safety_mode=safety_mode,
-        host_test=host_test,
-        export_utama=export_utama,
-    )
-
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    if fmt in ("llvm", "objek-llvm"):
+        from .llvm_backend import emit_llvm_ir, LLVMUnsupported, _TARGET_META
+        try:
+            llvm_ir = emit_llvm_ir(ir_mod)
+        except LLVMUnsupported as exc:
+            return CompileResult(ok=False, output_path=output_path, fmt=fmt, target=target,
+                                 safety_mode=safety_mode, diagnostics=diags,
+                                 compiler_stderr=f"LLVM belum mendukung {exc}.")
     if fmt == "llvm":
-        from .llvm_backend import emit_llvm_ir
-        llvm_ir = emit_llvm_ir(ir_mod)
         output_path.write_text(llvm_ir, encoding="utf-8")
         return CompileResult(
             ok=True,
@@ -2919,8 +2917,6 @@ def compile_inti_source(
             size_bytes=output_path.stat().st_size,
         )
     if fmt == "objek-llvm":
-        from .llvm_backend import emit_llvm_ir
-        llvm_ir = emit_llvm_ir(ir_mod)
         clang_bin = _find_tool(("clang", "llc"))
         if not clang_bin:
             return CompileResult(
@@ -2944,7 +2940,8 @@ def compile_inti_source(
             cmd = (
                 [clang_bin, "-filetype=obj", str(ll_path), "-o", str(output_path)]
                 if Path(clang_bin).stem.lower() == "llc"
-                else [clang_bin, "-c", "-O2", "-ffreestanding", str(ll_path), "-o", str(output_path)]
+                else [clang_bin, "-target", _TARGET_META[ir_mod.target_arch][1],
+                      "-c", "-O2", "-ffreestanding", str(ll_path), "-o", str(output_path)]
             )
             proc = subprocess.run(cmd, capture_output=True, text=True)
             if proc.returncode != 0:
@@ -2972,6 +2969,14 @@ def compile_inti_source(
             diagnostics=diags,
             size_bytes=output_path.stat().st_size,
         )
+    export_utama = (fmt == "eksekusi") or host_test
+    cpp_code = emit_freestanding_cpp(
+        ir_mod,
+        safety_mode=safety_mode,
+        host_test=host_test,
+        export_utama=export_utama,
+    )
+
     if fmt == "cpp":
         output_path.write_text(cpp_code, encoding="utf-8")
         return CompileResult(
@@ -3589,6 +3594,8 @@ fn main() {
 
 def run_systems_benchmark(cepat: bool = False) -> int:
     """Benchmark sistem OS lintas bahasa: Mohede v3 `profil inti` vs C vs C++ vs Rust."""
+    from . import __version__
+
     iters = 500_000 if cepat else 2_000_000
     trials = 5
     exe_ext = ".exe" if os.name == "nt" else ""
@@ -3602,7 +3609,7 @@ def run_systems_benchmark(cepat: bool = False) -> int:
         return 1
 
     print("=" * 78)
-    print(f"Benchmark Sistem OS Mohede v3.0.0 — PTE Bitfield Walk + Bump Ring + FNV-1a")
+    print(f"Benchmark Sistem OS Mohede v{__version__} — PTE Bitfield Walk + Bump Ring + FNV-1a")
     print(f"Beban: {iters:,} iterasi | 1 pemanasan + {trials} putaran (median ms)")
     print("=" * 78)
 
@@ -3660,8 +3667,13 @@ def run_systems_benchmark(cepat: bool = False) -> int:
             rs_src = d / "bench.rs"
             rs_exe = d / f"bench_rs{exe_ext}"
             rs_src.write_text(_BENCH_RUST_SRC, encoding="utf-8")
-            subprocess.run([rustc, "-O", str(rs_src), "-o", str(rs_exe)], check=True, capture_output=True, text=True)
-            targets.append(("Rust (rustc -O)", rs_exe, rs_exe.stat().st_size))
+            rust = subprocess.run([rustc, "-O", str(rs_src), "-o", str(rs_exe)],
+                                  capture_output=True, text=True, errors="replace")
+            if rust.returncode:
+                pesan = (rust.stderr or rust.stdout).strip() or f"kode keluar {rust.returncode}"
+                print(f"Pembanding Rust dilewati. {pesan.splitlines()[0]}", file=sys.stderr)
+            else:
+                targets.append(("Rust (rustc -O)", rs_exe, rs_exe.stat().st_size))
 
         # Warmup + validasi checksum identik
         checksums: Dict[str, str] = {}

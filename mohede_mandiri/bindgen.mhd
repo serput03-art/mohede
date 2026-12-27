@@ -78,7 +78,7 @@ tugas pisahTipeDanNama(deklarasi: teks): daftar {
 tugas hasilkanBindingC(sumberHeader: teks, namaHeader: teks): teks {
     buat barisList = split(sumberHeader, "\n")
     buat keluaran = [
-        "// Dihasilkan otomatis oleh Mohede Self-Hosted Bindgen v3.3.0",
+        "// Dihasilkan otomatis oleh Mohede Self-Hosted Bindgen v3.4.0",
         "// Sumber header: " + namaHeader,
         ""
     ]

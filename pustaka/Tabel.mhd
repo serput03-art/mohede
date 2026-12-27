@@ -1,0 +1,117 @@
+// CSV berjudul. Semua nilai tetap berupa teks agar 001, nomor telepon, dan
+// data kosong tidak diubah diam-diam. Nomor rekaman 1 menunjuk judul.
+tugas gagalCSV(nomor, pesan) {
+    kembalikan {ok: salah, pesan: pesan, rekaman: nomor, data: [], kolom: [], teks: ""}
+}
+
+tugas pemisahSah(pemisah) {
+    kembalikan tipe(pemisah) == "string" dan panjang(pemisah) == 1 dan bukan "\"\r\n".contains(pemisah)
+}
+
+tugas cekKolom(kolom) {
+    jika tipe(kolom) != "list" atau panjang(kolom) == 0 { kembalikan "Judul diperlukan" }
+    buat dikenal = {}
+    untuk setiap nama dari kolom {
+        jika tipe(nama) != "string" atau trim(nama) == "" { kembalikan "Nama kolom kosong" }
+        jika dikenal.contains(nama) { kembalikan "Kolom ganda: " + nama }
+        dikenal[nama] = benar
+    }
+    kembalikan ""
+}
+
+tugas bacaCSV(sumber, pemisah) {
+    jika bukan pemisahSah(pemisah) { kembalikan gagalCSV(0, "Pemisah tidak sah") }
+    jika tipe(sumber) != "string" { kembalikan gagalCSV(0, "Sumber harus berupa teks") }
+    buat karakter = split(sumber, "")
+    buat batas = panjang(karakter)
+    buat i = 0
+    // BOM UTF-8 yang mungkin ikut terbaca oleh aplikasi.
+    jika batas > 0 dan karakter[0] == "﻿" { i = 1 }
+    jika i == batas { kembalikan gagalCSV(1, "Judul diperlukan") }
+    buat kolom = []
+    buat data = []
+    buat nomor = 1
+    selama i < batas {
+        buat sel = []
+        selama benar {
+            buat isi = []
+            jika i < batas dan karakter[i] == "\"" {
+                i += 1
+                selama benar {
+                    jika i == batas { kembalikan gagalCSV(nomor, "Kutip belum ditutup") }
+                    buat c = karakter[i]
+                    i += 1
+                    jika c == "\"" {
+                        jika i == batas atau karakter[i] != "\"" { berhenti }
+                        i += 1
+                    }
+                    isi.push(c)
+                }
+            } selainnya {
+                selama i < batas dan karakter[i] != pemisah dan karakter[i] != "\r" dan karakter[i] != "\n" {
+                    jika karakter[i] == "\"" { kembalikan gagalCSV(nomor, "Kutip di tengah nilai") }
+                    isi.push(karakter[i])
+                    i += 1
+                }
+            }
+            sel.push(join(isi, ""))
+            jika i == batas { berhenti }
+            buat tanda = karakter[i]
+            i += 1
+            jika tanda == "\r" {
+                jika i < batas dan karakter[i] == "\n" { i += 1 }
+                berhenti
+            }
+            jika tanda == "\n" { berhenti }
+            jika tanda != pemisah { kembalikan gagalCSV(nomor, "Karakter setelah kutip penutup") }
+        }
+        jika nomor == 1 {
+            buat pesan = cekKolom(sel)
+            jika pesan != "" { kembalikan gagalCSV(1, pesan) }
+            kolom = sel
+        } selainnya {
+            jika panjang(sel) != panjang(kolom) {
+                kembalikan gagalCSV(nomor, "Perlu " + teks(panjang(kolom)) + " kolom, terbaca " + teks(panjang(sel)))
+            }
+            buat baris = {}
+            buat k = 0
+            selama k < panjang(kolom) {
+                baris[kolom[k]] = sel[k]
+                k += 1
+            }
+            data.push(baris)
+        }
+        nomor += 1
+    }
+    kembalikan {ok: benar, pesan: "", rekaman: nomor - 1, kolom: kolom, data: data}
+}
+
+tugas kutipCSV(nilai, pemisah) {
+    jika nilai.contains(pemisah) atau nilai.contains("\"") atau nilai.contains("\n") atau nilai.contains("\r") {
+        kembalikan "\"" + nilai.ganti("\"", "\"\"") + "\""
+    }
+    kembalikan nilai
+}
+
+tugas tulisCSV(kolom, data, pemisah) {
+    jika bukan pemisahSah(pemisah) { kembalikan gagalCSV(0, "Pemisah tidak sah") }
+    buat pesan = cekKolom(kolom)
+    jika pesan != "" { kembalikan gagalCSV(1, pesan) }
+    jika tipe(data) != "list" { kembalikan gagalCSV(0, "Data harus berupa daftar") }
+    buat judul = []
+    untuk setiap nama dari kolom { judul.push(kutipCSV(nama, pemisah)) }
+    buat hasil = [join(judul, pemisah)]
+    buat nomor = 1
+    untuk setiap baris dari data {
+        nomor += 1
+        jika tipe(baris) != "map" { kembalikan gagalCSV(nomor, "Baris harus berupa peta") }
+        buat sel = []
+        untuk setiap nama dari kolom {
+            jika bukan baris.contains(nama) { kembalikan gagalCSV(nomor, "Kolom hilang: " + nama) }
+            jika tipe(baris[nama]) != "string" { kembalikan gagalCSV(nomor, "Perlu teks pada kolom " + nama) }
+            sel.push(kutipCSV(baris[nama], pemisah))
+        }
+        hasil.push(join(sel, pemisah))
+    }
+    kembalikan {ok: benar, pesan: "", rekaman: nomor, teks: join(hasil, "\r\n") + "\r\n"}
+}

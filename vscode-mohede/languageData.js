@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * Data bahasa, IntelliSense, Hover, Signature Help & Real-Time Diagnostics Mohede v3.0.0.
+ * Data bahasa, IntelliSense, Hover, Signature Help & Real-Time Diagnostics Mohede v3.4.0.
  * Tanpa dependensi eksternal agar ringan di VS Code dan mudah diuji dengan Node.
  */
 
@@ -9,6 +9,16 @@
 // Kata kunci utama Bahasa Indonesia v3-v4 (prioritas tertinggi pada auto-complete)
 // ---------------------------------------------------------------------------
 const KEYWORDS_ID = {
+  sifat: {
+    detail: "Kontrak metode untuk kelas",
+    doc: "Deklarasikan metode wajib dan metode dengan implementasi bawaan.",
+    insertText: "sifat ${1:Ringkas} {\n    tugas ${2:ringkas}(): teks\n}", isSnippet: true
+  },
+  terapkan: {
+    detail: "Terapkan sifat pada kelas",
+    doc: "Gunakan terapkan NamaSifat untuk NamaKelas untuk memenuhi kontrak metode.",
+    insertText: "terapkan ${1:Ringkas} untuk ${2:Produk} {\n    $0\n}", isSnippet: true
+  },
   buat: {
     detail: "Deklarasi variabel (v3)",
     insertText: "buat ${1:nama} = ${2:nilai}",
@@ -862,6 +872,11 @@ const ATTRIBUTES = {
 // Fungsi Bawaan (Builtins) & Konstanta
 // ---------------------------------------------------------------------------
 const BUILTINS = {
+  kumpulMemori: {
+    sig: "kumpulMemori()", params: [], detail: "Bersihkan objek yang tidak dipakai",
+    doc: "Mengembalikan jumlah objek yang dibersihkan. Jumlah bergantung pada mesin eksekusi."
+  },
+  gc: { aliasOf: "kumpulMemori" },
   cetak: {
     sig: "cetak(...nilai)",
     params: ["...nilai: Nilai yang akan dicetak (dipisah spasi)"],
@@ -1377,6 +1392,23 @@ const CONSTANTS = {
 // Modul Bawaan v3 (Layanan, Tampilan, BasisData, Berkas, Permainan) & Instance
 // ---------------------------------------------------------------------------
 const MODULES = {
+  Tabel: {
+    detail: "Pustaka CSV dengan judul",
+    doc: "Impor pustaka/Tabel.mhd sebagai Tabel. Semua sel dipertahankan sebagai teks.",
+    members: {
+      bacaCSV: { kind: "Method", sig: "Tabel.bacaCSV(sumber, pemisah)", params: ["sumber", "pemisah"], detail: "Urai CSV menjadi daftar peta", doc: "Periksa ok. Hasil berisi kolom dan data, atau pesan dan nomor rekaman yang gagal." },
+      tulisCSV: { kind: "Method", sig: "Tabel.tulisCSV(kolom, data, pemisah)", params: ["kolom", "data", "pemisah"], detail: "Kutip dan gabungkan data menjadi CSV", doc: "Urutan kolom eksplisit. Ambil hasil pada teks jika ok bernilai benar." }
+    }
+  },
+  Alur: {
+    detail: "Pustaka perencana dependensi",
+    doc: 'Impor pustaka/Alur.mhd sebagai Alur. Setiap langkah memiliki nama dan daftar prasyarat.',
+    members: {
+      rencana: { kind: "Method", sig: "Alur.rencana(langkah)", params: ["langkah"], detail: "Urutkan langkah per gelombang", doc: "Menghasilkan ok, pesan, urutan dan gelombang. Menolak siklus serta nama ganda atau hilang." },
+      jalurKritis: { kind: "Method", sig: "Alur.jalurKritis(langkah, durasi)", params: ["langkah", "durasi"], detail: "Hitung jalur kritis", doc: "Berikan peta durasi untuk menghitung waktu mulai, selesai dan durasi minimum dengan pekerja tak terbatas." },
+      terdampak: { kind: "Method", sig: "Alur.terdampak(langkah, berubah)", params: ["langkah", "berubah"], detail: "Hitung ulang bagian yang berubah", doc: "Mengembalikan rencana untuk langkah yang berubah dan seluruh dependennya." }
+    }
+  },
   Layanan: {
     detail: "Modul Backend HTTP Server, Streaming 206, Gzip & Hot-Reload (v4.0)",
     doc: [
@@ -2458,7 +2490,7 @@ function extractDocumentSymbols(text) {
     if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("#")) continue;
 
     // Komponen / Modul / Kelas OOP / Struktur / Gabungan / Enum (v1.1 + v3.0.0)
-    const structMatch = trimmed.match(/^(komponen|component|modul|module|kelas|class|struktur|gabungan|enum)\s+([A-Za-z_][\w$]*)/);
+    const structMatch = trimmed.match(/^(komponen|component|modul|module|kelas|class|struktur|gabungan|enum|sifat)\s+([A-Za-z_][\w$]*)/);
     if (structMatch) {
       const kindWord = structMatch[1];
       const name = structMatch[2];
@@ -2478,7 +2510,7 @@ function extractDocumentSymbols(text) {
 
     // Fungsi / Tugas / Ekspor / Asinkron / Izin / Komponen Tampilan (v2.0.1 + v3.0.0)
     const fnMatch = trimmed.match(
-      /^(?:izin\s*\([^)]*\)\s*)?(?:ekspor\s+)?(asinkron\s+)?(tugas|tampilan|fn|fungsi|func|function)\s+([A-Za-z_][\w$]*)\s*\(([^)]*)\)/
+      /^(?:izin\s*\([^)]*\)\s*)?(?:ekspor\s+)?(asinkron\s+)?(tugas|tampilan|fn|fungsi|func|function)\s+([A-Za-z_][\w$]*)\s*(?:<[^>\n]+>\s*)?\(([^)]*)\)/
     );
     if (fnMatch) {
       const asyncPrefix = fnMatch[1] ? "asinkron " : "";
@@ -3264,13 +3296,15 @@ function _declaredSymbols(codeText, rawText) {
       if (m) declared.add(m[1]);
     }
   };
+  const generics = /\b(?:kelas|class|tugas|fn|fungsi|func|function)\s+[A-Za-z_][\w$]*\s*<([^>\n]+)>/g;
+  for (const m of codeText.matchAll(generics)) addParams(m[1]);
   const declPatterns = [
     /\b(?:(?:buat|tetap|statis|let|var|const|variabel|konstanta|reaktif|kekal)\s+)+([A-Za-z_][\w$]*)/g,
     /\bsimpan\s+([A-Za-z_][\w$]*)/g,
     /(?:^|[\n;])\s*([A-Za-z_][\w$]*)\s+(?:adalah(?!\s*\()|itu)\b/g,
     /(?:^|[\n;])\s*tanya\s+([A-Za-z_][\w$]*)\b(?!\s*\()/g,
     /\b(?:tugas|fn|fungsi|func|function)\s+([A-Za-z_][\w$]*)/g,
-    /\b(?:kelas|class|komponen|component|modul|module|tampilan|struktur|gabungan|enum)\s+([A-Za-z_][\w$]*)/g,
+    /\b(?:kelas|class|komponen|component|modul|module|tampilan|struktur|gabungan|enum|sifat)\s+([A-Za-z_][\w$]*)/g,
     /\buntuk\s+setiap\s+([A-Za-z_][\w$]*)/g,
     /\bhitung\s+([A-Za-z_][\w$]*)\s+dari\b/g,
     /\b(?:untuk|for)\s+(?:\(\s*)?([A-Za-z_][\w$]*)\s+(?:in|dari|dalam)\b/g,
@@ -3318,7 +3352,7 @@ function _declaredSymbols(codeText, rawText) {
       if (stem) declared.add(stem);
     }
   }
-  for (const pl of _extractParenParamLists(codeText, /\b(?:tugas|fn|fungsi|func|function)\s*(?:[A-Za-z_][\w$]*)?\s*\(/g)) {
+  for (const pl of _extractParenParamLists(codeText, /\b(?:tugas|fn|fungsi|func|function)\s*(?:[A-Za-z_][\w$]*)?\s*(?:<[^>\n]+>\s*)?\(/g)) {
     addParams(pl);
   }
   for (const pl of _extractParenParamLists(codeText, /\btampilan\s+[A-Za-z_][\w$]*\s*\(/g)) {
@@ -3438,7 +3472,7 @@ function findDefinition(text, lineIdx, charIndex) {
     /(?:^|[\n;])\s*([A-Za-z_][\w$]*)\s+(?:adalah(?!\s*\()|itu)\b/g,
     /(?:^|[\n;])\s*tanya\s+([A-Za-z_][\w$]*)\b(?!\s*\()/g,
     /\b(?:tugas|fn|fungsi|func|function)\s+([A-Za-z_][\w$]*)/g,
-    /\b(?:kelas|class|komponen|component|modul|module|tampilan)\s+([A-Za-z_][\w$]*)/g,
+    /\b(?:kelas|class|komponen|component|modul|module|tampilan|sifat)\s+([A-Za-z_][\w$]*)/g,
     /\b(?:sebagai|as)\s+([A-Za-z_][\w$]*)/g,
   ];
   for (let li = 0; li < codeLines.length; li++) {

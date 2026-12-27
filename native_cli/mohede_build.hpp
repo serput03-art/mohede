@@ -3176,6 +3176,9 @@ struct TempBuildDirGuard {
 } // namespace build_detail
 
 inline void build_standalone_exe(const fs::path& sourcePath, const fs::path& outExePath) {
+    if (fs::exists(outExePath) && fs::equivalent(sourcePath, outExePath)) {
+        throw RuntimeError2("Tujuan build tidak boleh menimpa sumber.", 1);
+    }
     std::string src = read_text_file(sourcePath);
     std::string fname = path_to_u8(sourcePath);
     Lexer lx(src, fname);

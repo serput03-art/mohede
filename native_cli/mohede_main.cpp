@@ -1,5 +1,5 @@
 // =====================================================================
-// mohede_main.cpp — CLI Mandiri C++23 Mohede v3.2.0 (`bin/mohede.exe`)
+// mohede_main.cpp — CLI Mandiri C++23 Mohede v3.4.0 (`bin/mohede.exe`)
 // Dipanggil langsung atau lewat perintah terminal `jalan.kode`.
 // Nol ketergantungan Python untuk seluruh fitur inti & Gaya Kertas;
 // auto-fallback statis pra-eksekusi ke `mohede.py` khusus fitur
@@ -52,7 +52,7 @@ namespace {
 using namespace mohede;
 namespace fs = std::filesystem;
 
-constexpr const char* MOHEDE_VERSION = "3.3.0";
+constexpr const char* MOHEDE_VERSION = "3.4.0";
 
 bool has_profil_inti(const std::vector<std::string>& args) {
     for (size_t i = 1; i < args.size(); ++i) {
@@ -247,6 +247,7 @@ void print_help() {
         << "                                  Rapikan indentasi 4 spasi secara atomik (alias: fmt)\n"
         << "  jalan.kode bersih               Bersihkan cache build .mohede_build/ (alias: clean)\n"
         << "  jalan.kode repl                 Buka mode interaktif (REPL)\n"
+        << "  jalan.kode mandiri [berkas.mhd] [--uji] [-o hasil.cjs]  Kompiler Mohede ke ES2022 (Node.js)\n"
         << "  jalan.kode bench [--sistem|--lintas]\n"
         << "                                  Benchmark cepat C++23 / sistem OS (--sistem) / lintas bahasa\n"
         << "  jalan.kode versi                Tampilkan versi Mohede (alias: version, --version)\n\n"
@@ -256,7 +257,7 @@ void print_help() {
         << "Opsi global:\n"
         << "  --tanpa-python                  Nonaktifkan auto-fallback ke mohede.py (100% mandiri)\n\n"
         << "Perintah proyek lengkap (diteruskan otomatis ke mohede.py bila tersedia):\n"
-        << "  dev, uji, init, paket, tambah, lepas, rekam, putar, lsp\n"
+        << "  dev, uji, init, paket, tambah, lepas, rekam, putar, lsp, bindgen\n"
         << "  jalan.kode init asisten --template ai    Proyek Akal (Python 3.10+)\n";
 }
 
@@ -610,6 +611,23 @@ int main(int argc, char** argv) {
     if (cmd == "bersih" || cmd == "clean") {
         return run_bersih();
     }
+    if (cmd == "mandiri") {
+        const fs::path rel = fs::path("peralatan") / "mandiri.cjs";
+        auto driver = exeDir / rel;
+        if (!fs::is_regular_file(driver))
+            driver = exeDir.parent_path() / rel;
+        if (!fs::is_regular_file(driver))
+            driver = exeDir.parent_path() / "share" / "mohede" / rel;
+        if (!fs::is_regular_file(driver)) {
+            std::cerr << "Perlu paket sumber lengkap dengan peralatan/mandiri.cjs.\n";
+            return 1;
+        }
+        std::vector<std::string> panggil{"node", path_to_u8(driver)};
+        panggil.insert(panggil.end(), args.begin() + 1, args.end());
+        int rc = proc_detail::run_subprocess(panggil);
+        if (rc < 0) std::cerr << "Perintah mandiri memerlukan Node.js.\n";
+        return rc < 0 ? 1 : rc;
+    }
     if (cmd == "bench") {
         if (std::find(args.begin(), args.end(), "--sistem") != args.end())
             return exec_python_fallback(exeDir, args, noPython, "benchmark sistem OS (--sistem)");
@@ -740,7 +758,7 @@ int main(int argc, char** argv) {
 
     // Subcommand khusus ekosistem Python (dev, uji, init, paket, tambah, lepas, rekam, putar, lsp)
     static const std::unordered_set<std::string> pyOnlySubcmds = {
-        "dev", "uji", "init", "paket", "tambah", "lepas", "rekam", "putar", "lsp"
+        "dev", "uji", "init", "paket", "tambah", "lepas", "rekam", "putar", "lsp", "bindgen"
     };
     if (pyOnlySubcmds.count(cmd)) {
         return exec_python_fallback(exeDir, args, noPython, "perintah '" + cmd + "'");

@@ -16,6 +16,7 @@ import contextlib
 import dataclasses
 import hashlib
 import io
+import json
 import math
 import os
 import re
@@ -43,7 +44,7 @@ from mohede.transpiler import (                   # noqa: E402
 _SUBCOMMANDS = {
     "run", "dev", "repl", "check", "version", "build", "bench", "inti", "kernel",
     "init", "fmt", "rapikan", "uji", "paket", "rekam", "putar",
-    "tambah", "lepas", "lsp", "bersih", "clean", "bindgen",
+    "tambah", "lepas", "lsp", "bersih", "clean", "bindgen", "mandiri",
 }
 
 
@@ -339,6 +340,11 @@ def _run_native_program(program, source_path=None):
 
 
 
+def _berkas_sama(a, b):
+    a, b = Path(a), Path(b)
+    return a.resolve() == b.resolve() or (a.exists() and b.exists() and a.samefile(b))
+
+
 def _build_profil_inti(args):
     from mohede.inti_compiler import compile_inti_source
     source = _read_source(args.file)
@@ -356,11 +362,16 @@ def _build_profil_inti(args):
         "biner": ".bin",
         "eksekusi": ".exe" if os.name == "nt" else "",
         "cpp": ".cpp",
+        "llvm": ".ll",
+        "objek-llvm": ".o",
     }
     if getattr(args, "output", None):
         out_path = Path(args.output)
     else:
         out_path = Path(args.file).with_suffix(ext_map.get(fmt, ".o"))
+    if _berkas_sama(out_path, args.file):
+        print("Tujuan build tidak boleh menimpa sumber.", file=sys.stderr)
+        return 1
     ld_script = Path(args.skrip_tautan) if getattr(args, "skrip_tautan", None) else None
     emit_ir = bool(getattr(args, "dump_ir", False))
     stack_rep = bool(getattr(args, "laporan_stack", False))
@@ -400,6 +411,9 @@ def _build_profil_inti(args):
 
 
 def cmd_build(args):
+    if args.format in ("llvm", "objek-llvm") and args.profil != "inti":
+        print("Format LLVM memerlukan --profil inti.", file=sys.stderr)
+        return 1
     if getattr(args, "format", None) in ("gim3d", "apk"):
         from mohede.gim3d import bangun
         try:
@@ -420,6 +434,9 @@ def cmd_build(args):
     program = _parse(source, str(args.file))
     exe_path = Path(args.output) if getattr(args, "output", None) \
         else Path(args.file).with_suffix(".exe")
+    if _berkas_sama(exe_path, args.file):
+        print("Tujuan build tidak boleh menimpa sumber.", file=sys.stderr)
+        return 1
     try:
         cpp_code = transpile_program(
             program, source_path=Path(args.file).resolve())
@@ -432,6 +449,9 @@ def cmd_build(args):
         return 1
     if _find_cpp_compiler() is None:
         cpp_path = exe_path.with_suffix(".cpp")
+        if _berkas_sama(cpp_path, args.file):
+            print("Tujuan C++ tidak boleh menimpa sumber.", file=sys.stderr)
+            return 1
         cpp_path.write_text(cpp_code, encoding="utf-8")
         print("Compiler C++ (g++/clang++) tidak ditemukan di PATH.",
               file=sys.stderr)
@@ -1691,7 +1711,7 @@ def _package_version_of(source):
 
 def _lock_blocks(text):
     import re as _re
-    parts = _re.split(r"(?=\[\[paket\]\])", text)
+    parts = _re.split(r"(?m)(?=^\[\[paket\]\][ \t]*$)", text)
     header = parts[0] if parts else ""
     blocks = [p for p in parts[1:] if p.strip()]
     return header, blocks
@@ -1884,6 +1904,66 @@ def cmd_lepas(args):
     return 1
 
 
+def _verify_packages(project):
+    """Baca format lock yang ditulis CLI, juga pada Python 3.10 tanpa tomllib."""
+    lock = project / "mohede.lock"
+    if not lock.is_file():
+        print("Tidak ada mohede.lock di proyek ini.", file=sys.stderr)
+        return 1
+    seen = set()
+    passed = failed = 0
+    try:
+        header, blocks = _lock_blocks(lock.read_text(encoding="utf-8-sig"))
+        if any(line.strip() and not line.lstrip().startswith("#") for line in header.splitlines()):
+            raise ValueError("header tidak dikenal")
+        if not blocks and not header.strip():
+            raise ValueError("berkas kosong")
+        for block in blocks:
+            record = {}
+            for line in block.splitlines()[1:]:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                key, sep, value = line.partition("=")
+                key = key.strip()
+                if not sep or key in record:
+                    raise ValueError(f"kolom rusak atau ganda '{key}'")
+                record[key] = json.loads(value)
+                if not isinstance(record[key], str):
+                    raise ValueError(f"kolom '{key}' harus teks")
+            name = record.get("nama")
+            rel = record.get("path", record.get("jalur"))
+            expected = record.get("sha256", "")
+            if (not _is_valid_package_name(name) or name in seen
+                    or not re.fullmatch("[0-9a-f]{64}", expected)
+                    or not rel or ("path" in record and "jalur" in record)):
+                raise ValueError("entri paket tidak lengkap, ganda atau salah format")
+            seen.add(name)
+            path = project / rel
+            if (Path(rel).is_absolute() or Path(rel).parent != Path("paket_mohede")
+                    or name not in (path.name, path.stem) or path.resolve() != path):
+                raise ValueError(f"jalur paket tidak sesuai untuk '{name}'")
+            if not path.exists():
+                print(f"GAGAL {name}: berkas/folder hilang ({rel})", file=sys.stderr)
+                failed += 1
+            elif _package_hash(path) != expected:
+                print(f"GAGAL {name}: checksum SHA-256 tidak cocok", file=sys.stderr)
+                failed += 1
+            else:
+                print(f"OK    {name} ({expected[:12]}…)")
+                passed += 1
+        deps = _read_toml(project / "mohede.toml").get("dependensi", {})
+        for name, rel in deps.items():
+            if isinstance(rel, str) and rel.startswith("paket_mohede/") and name not in seen:
+                print(f"GAGAL {name}: entri hilang dari mohede.lock", file=sys.stderr)
+                failed += 1
+    except (ValueError, OSError, RuntimeError) as exc:
+        print(f"GAGAL memverifikasi mohede.lock: {exc}", file=sys.stderr)
+        return 1
+    print(f"Verifikasi selesai: {passed} valid, {failed} gagal.")
+    return int(failed > 0)
+
+
 def cmd_paket(args):
     action = args.aksi
     project = Path(getattr(args, "ke", ".") or ".").resolve()
@@ -1930,46 +2010,23 @@ def cmd_paket(args):
                 f"{k} ({v})" for k, v in deps.items()))
         return 0
     if action in ("verifikasi", "verify"):
-        lock_path = project / "mohede.lock"
-        if not lock_path.is_file():
-            print("Tidak ada mohede.lock di proyek ini.", file=sys.stderr)
-            return 1
-        _hdr, blocks = _lock_blocks(lock_path.read_text(encoding="utf-8"))
-        if not blocks:
-            print("mohede.lock kosong; tidak ada paket untuk diverifikasi.")
-            return 0
-        ok_count = 0
-        fail_count = 0
-        for blk in blocks:
-            m_name = re.search(r'^nama\s*=\s*"([^"]+)"', blk, re.M)
-            m_path = re.search(r'^(?:path|jalur)\s*=\s*"([^"]+)"', blk, re.M)
-            m_sha = re.search(r'^sha256\s*=\s*"([^"]+)"', blk, re.M)
-            if not (m_name and m_path and m_sha):
-                continue
-            pname, prel, expected = m_name.group(1), m_path.group(1), m_sha.group(1)
-            target_p = (project / prel).resolve()
-            if not target_p.exists():
-                print(f"GAGAL {pname}: berkas/folder hilang ({prel})", file=sys.stderr)
-                fail_count += 1
-                continue
-            actual = _package_hash(target_p)
-            if actual != expected:
-                print(f"GAGAL {pname}: checksum SHA-256 tidak cocok (diharapkan {expected[:12]}…, aktual {actual[:12]}…)", file=sys.stderr)
-                fail_count += 1
-            else:
-                print(f"OK    {pname} ({actual[:12]}…)")
-                ok_count += 1
-        print(f"Verifikasi selesai: {ok_count} valid, {fail_count} gagal.")
-        return 0 if fail_count == 0 else 1
+        return _verify_packages(project)
     if action in ("cari", "search"):
-        import json as _json
         reg_arg = getattr(args, "registry", None)
         reg_path = Path(reg_arg).resolve() if reg_arg else (project / "mohede_registry.json")
         if not reg_path.is_file():
             print(f"Indeks registry tidak ditemukan: {reg_path}", file=sys.stderr)
             return 1
-        data = _json.loads(reg_path.read_text(encoding="utf-8"))
-        items = data.get("paket", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+        try:
+            data = json.loads(reg_path.read_text(encoding="utf-8-sig"))
+            items = data.get("paket") if isinstance(data, dict) else data
+            if not isinstance(items, list) or not all(
+                isinstance(it, dict) and isinstance(it.get("nama"), str) for it in items
+            ):
+                raise ValueError("diperlukan daftar paket dengan kolom nama")
+        except (ValueError, OSError) as exc:
+            print(f"Indeks registry tidak valid: {exc}", file=sys.stderr)
+            return 1
         q = (args.target or "").strip().lower()
         matched = [
             it for it in items
@@ -2009,6 +2066,24 @@ def cmd_paket(args):
     return 0
 
 
+def cmd_mandiri(args):
+    node = shutil.which("node")
+    if not node:
+        print("Kompiler mandiri memerlukan Node.js.", file=sys.stderr)
+        return 1
+    driver = Path(__file__).resolve().parent / "peralatan" / "mandiri.cjs"
+    cmd = [node, str(driver)]
+    if args.file:
+        cmd.append(str(Path(args.file).resolve()))
+    if args.uji:
+        cmd.append("--uji")
+    if args.benih:
+        cmd.append("--benih")
+    if args.output:
+        cmd.extend(["-o", args.output])
+    return subprocess.run(cmd, env=dict(os.environ, MOHEDE_PYTHON=sys.executable)).returncode
+
+
 def cmd_bindgen(args):
     """Hasilkan deklarasi FFI Mohede `profil inti` dari berkas header C (.h)."""
     from mohede.bindgen import generate_c_bindings_file
@@ -2017,7 +2092,11 @@ def cmd_bindgen(args):
         print(f"Error: berkas header tidak ditemukan: {header}", file=sys.stderr)
         return 1
     out_path = Path(args.output) if getattr(args, "output", None) else None
-    code = generate_c_bindings_file(header, out_path)
+    try:
+        code = generate_c_bindings_file(header, out_path)
+    except (OSError, ValueError) as exc:
+        print(f"Gagal membuat binding C. {exc}", file=sys.stderr)
+        return 1
     if out_path is not None:
         print(f"Binding FFI Mohede ditulis ke: {out_path}")
     else:
@@ -2161,6 +2240,13 @@ def build_parser():
         if aliases:
             return sub.add_parser(name, aliases=aliases)
         return sub.add_parser(name)
+
+    p_mandiri = sub.add_parser("mandiri", help="kompiler Mohede ke ES2022 (Node.js)")
+    p_mandiri.add_argument("file", nargs="?", help="sumber .mhd, bawaan kompiler sendiri")
+    p_mandiri.add_argument("--uji", action="store_true", help="bandingkan dua generasi kompiler")
+    p_mandiri.add_argument("--benih", action="store_true", help="mulai dari benih.cjs di Node.js")
+    p_mandiri.add_argument("-o", "--output", help="berkas keluaran .cjs")
+    p_mandiri.set_defaults(func=cmd_mandiri)
 
     p_run = sub.add_parser(
         "run", help="jalankan file .mhd (native bila bisa, interpreter "

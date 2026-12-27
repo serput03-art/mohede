@@ -2,6 +2,13 @@
 
 Semua perubahan penting pada ekstensi resmi **Mohede for VS Code** (`.mhd`) dicatat di sini.
 
+## [3.4.0] — 2026-12-27
+
+- Diagnostik mengenali parameter generik, deklarasi sifat, implementasi dan kumpulMemori.
+- Pelengkapan Alur.rencana, Alur.terdampak dan Alur.jalurKritis. Cuplikan alurRencana dan ujiMandiri.
+- Pelengkapan Tabel.bacaCSV, Tabel.tulisCSV dan cuplikan tabelCSV.
+- Panduan membangun dan menguji kompiler yang ditulis dalam Mohede.
+
 ## [3.2.0] — 2026-12-17 — Akal
 
 - Pelengkapan dan bantuan parameter untuk klasifikasi, Transformer karakter, pencarian dokumen, penyimpanan model dan agen.

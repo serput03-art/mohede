@@ -10,6 +10,7 @@ komponen, import, closure lokal yang berubah) dilaporkan lewat
 """
 
 import contextlib
+from dataclasses import replace
 import io
 import json
 from pathlib import Path
@@ -239,8 +240,8 @@ struct KolamKerjaMohede {
         {
             lock_guard<mutex> lk(antrean[idx]->mtx);
             antrean[idx]->q.push_back(move(fn));
+            pending.fetch_add(1, memory_order_release);
         }
-        pending.fetch_add(1, memory_order_release);
         wakeCv.notify_one();
     }
     bool cobaAmbil(size_t selfIdx, function<void()>& out) {
@@ -266,14 +267,20 @@ struct KolamKerjaMohede {
         }
         return false;
     }
+    static inline thread_local KolamKerjaMohede* aktif = nullptr;
+    static inline thread_local size_t indeks = 0;
+    bool bantu() {
+        function<void()> job;
+        if (!cobaAmbil(indeks, job)) return false;
+        pending.fetch_sub(1, memory_order_acq_rel);
+        job();
+        return true;
+    }
     void loopPekerja(size_t selfIdx) {
+        aktif = this;
+        indeks = selfIdx;
         while (true) {
-            function<void()> job;
-            if (cobaAmbil(selfIdx, job)) {
-                pending.fetch_sub(1, memory_order_acq_rel);
-                job();
-                continue;
-            }
+            if (bantu()) continue;
             unique_lock<mutex> lk(wakeMtx);
             wakeCv.wait_for(lk, chrono::milliseconds(2), [&]() {
                 return berhenti.load(memory_order_acquire) || pending.load(memory_order_acquire) > 0;
@@ -290,7 +297,7 @@ static KolamKerjaMohede& kolamKerjaMohede() {
 }
 
 struct TaskStateMohede {
-    mutex doneMtx;
+    mutex joinMtx;
     condition_variable doneCv;
     Nilai hasil;
     exception_ptr galat;
@@ -298,8 +305,15 @@ struct TaskStateMohede {
     atomic<bool> dibatalkan{false};
     atomic<bool> galatDitangani{false};
     void gabung() {
-        unique_lock<mutex> lk(doneMtx);
-        doneCv.wait(lk, [&] { return selesai.load(memory_order_acquire); });
+        // Saat tugas menunggu anak, pekerja tetap bisa mengambil pekerjaan lain.
+        auto* pool = KolamKerjaMohede::aktif;
+        while (!selesai.load(memory_order_acquire)) {
+            if (pool && pool->bantu()) continue;
+            unique_lock<mutex> lk(joinMtx);
+            auto siap = [&] { return selesai.load(memory_order_acquire); };
+            if (pool) doneCv.wait_for(lk, chrono::milliseconds(2), siap);
+            else doneCv.wait(lk, siap);
+        }
     }
 };
 using SaluranPtr = shared_ptr<SaluranMohede>;
@@ -349,7 +363,7 @@ static Nilai ns_jalankan_latar(function<Nilai()> fn) {
             catch (...) { t->galat = current_exception(); }
         }
         {
-            lock_guard<mutex> lk(t->doneMtx);
+            lock_guard<mutex> lk(t->joinMtx);
             t->selesai.store(true, memory_order_release);
         }
         t->doneCv.notify_all();
@@ -357,16 +371,19 @@ static Nilai ns_jalankan_latar(function<Nilai()> fn) {
     return nilaiTask(t);
 }
 static void tungguSemuaLatar() {
-    vector<TaskPtr> tasks;
-    {
-        lock_guard<mutex> lk(registryLatarMutex());
-        tasks = registryLatar();
-        registryLatar().clear();
-    }
     exception_ptr first;
-    for (auto& t : tasks) {
-        t->gabung();
-        if (!first && t->galat && !t->galatDitangani.load()) first = t->galat;
+    // Tugas yang sedang ditunggu dapat mendaftarkan tugas baru.
+    while (true) {
+        vector<TaskPtr> tasks;
+        {
+            lock_guard<mutex> lk(registryLatarMutex());
+            tasks.swap(registryLatar());
+        }
+        if (tasks.empty()) break;
+        for (auto& t : tasks) {
+            t->gabung();
+            if (!first && t->galat && !t->galatDitangani.load()) first = t->galat;
+        }
     }
     if (first) rethrow_exception(first);
 }
@@ -418,6 +435,7 @@ struct InfoKelasMohede {
     string namaKelas;
     string idInduk;
     map<string, MetodeKelasFn> metode;
+    set<string> sifat;
 };
 static map<string, InfoKelasMohede>& registriKelas() {
     static map<string, InfoKelasMohede> reg;
@@ -667,6 +685,22 @@ static Nilai cekTipeKelas(const Nilai& v, const string& targetId, const string& 
         return v;
     gagal("Tipe tidak cocok: diharapkan " + label + ", mendapat " + tipeNama(v) +
           " (nilai: " + reprNilai(v, true) + ")");
+}
+static Nilai memenuhiSifat(const Nilai& obj, const string& sifat) {
+    if (!obj.isObjekKelas()) return Nilai(false);
+    auto& reg = registriKelas();
+    string id = ambilObjekKelas(obj)->idKelas;
+    for (size_t i = 0; i < reg.size() && !id.empty(); ++i) {
+        auto it = reg.find(id);
+        if (it == reg.end()) break;
+        if (it->second.sifat.count(sifat)) return Nilai(true);
+        id = it->second.idInduk;
+    }
+    return Nilai(false);
+}
+static Nilai cekSifat(const Nilai& obj, const string& sifat) {
+    if (!memenuhiSifat(obj, sifat).asBoolRaw()) gagal("Tipe tidak memenuhi sifat " + sifat);
+    return obj;
 }
 static Nilai ns_adalah(const vector<Nilai>& args) {
     cekArity("adalah", args.size(), 2, 2);
@@ -1052,7 +1086,7 @@ static string trimStr(const string& s) {
 }
 static vector<string> splitStr(const string& s, const string& sep) {
     vector<string> out;
-    if (sep.empty()) gagal("Pemisah split tidak boleh kosong");
+    if (sep.empty()) return pecahCodepoint(s);
     size_t pos = 0;
     while (true) {
         size_t hit = s.find(sep, pos);
@@ -2332,6 +2366,8 @@ class Transpiler:
         self._main_unboxed_vars = {}  # top-level main var_name -> utype
         self._current_fn_utype = None
         self._unit_prefix = ""
+        self._unit_traits = {}
+        self._type_bounds = {}
         self._unit_classes = {}      # name -> {"id", "cpp", "node", "parent_id"}
         self._unit_imports = {}      # alias -> mod_info
         self._unit_top_globals = {}  # name -> (cpp, is_const)
@@ -2485,9 +2521,28 @@ class Transpiler:
         meta = self._unit_classes.get(type_name)
         return meta["id"] if meta is not None else None
 
+    @contextlib.contextmanager
+    def _generic_scope(self, decl):
+        old = self._type_bounds
+        self._type_bounds = dict(old)
+        try:
+            for name in getattr(decl, "type_params", ()):
+                self._type_bounds[name] = decl.type_bounds.get(name, ())
+            yield
+        finally:
+            self._type_bounds = old
+
     def _wrap_type_check(self, value_cpp, type_name):
         if not type_name:
             return value_cpp
+        if type_name in self._type_bounds:
+            for bound in self._type_bounds[type_name]:
+                if bound not in self._unit_traits:
+                    raise UnsupportedFeature(f"batas generik eksternal '{bound}'")
+                value_cpp = f"cekSifat({value_cpp}, {_cpp_string(bound)})"
+            return value_cpp
+        if type_name in self._unit_traits:
+            return f"cekSifat({value_cpp}, {_cpp_string(type_name)})"
         if type_name.lower() in ("semua", "any"):
             return value_cpp
         cls_id = self._resolve_class_type_id(type_name)
@@ -2827,7 +2882,7 @@ class Transpiler:
     def _compile_unit(self, program, unit_path, unit_prefix, is_main):
         saved = (
             self.functions, self.fn_map, self.fn_nodes, self._unboxed_fns,
-            self._unit_classes, self._unit_imports, self._unit_top_globals,
+            self._unit_classes, self._unit_traits, self._unit_imports, self._unit_top_globals,
             self._unit_prefix, self.globals, self.globals_declared,
             self._global_utypes, self._global_decl_types,
             self.scopes, self._scope_utypes, self._scope_decl_types,
@@ -2839,6 +2894,7 @@ class Transpiler:
         self.fn_map = {}
         self.fn_nodes = []
         self._unboxed_fns = {}
+        self._unit_traits = {}
         self._unit_classes = {}
         self._unit_imports = {}
         self._unit_top_globals = {}
@@ -2934,7 +2990,7 @@ class Transpiler:
                     class_order.append(meta)
 
             # Gabungkan metode dari `terapkan` (ImplDecl) & metode bawaan `sifat` (TraitDecl) ke kelas
-            _unit_traits = {
+            self._unit_traits = {
                 st.name: st for st in program.statements
                 if isinstance(st, ast.TraitDecl)
             }
@@ -2953,9 +3009,15 @@ class Transpiler:
                         else:
                             existing[m.name] = len(merged_methods)
                             merged_methods.append(m)
-                    if st.trait_name and st.trait_name in _unit_traits:
-                        tnode = _unit_traits[st.trait_name]
+                    if st.trait_name:
+                        tnode = self._unit_traits.get(st.trait_name)
+                        if tnode is None:
+                            raise UnsupportedFeature(f"sifat eksternal atau tidak dikenal '{st.trait_name}'", st)
+                        meta.setdefault("traits", []).append(st.trait_name)
                         for tm in tnode.methods:
+                            if tm.name not in existing and tm.default_body is None:
+                                raise UnsupportedFeature(
+                                    f"perlu memeriksa metode wajib atau warisan '{tm.name}' di interpreter", st)
                             if tm.name not in existing and tm.default_body is not None:
                                 merged_methods.append(ast.FnDecl(
                                     name=tm.name, params=tm.params,
@@ -2964,7 +3026,7 @@ class Transpiler:
                                     return_type=tm.return_type,
                                     is_async=tm.is_async,
                                     line=tm.line, col=tm.col))
-                    cnode.methods = merged_methods
+                    meta["node"] = replace(cnode, methods=merged_methods)
 
             # Resolusi induk kelas (lokal atau lintas modul `Mod.Induk`)
             for meta in class_order:
@@ -3109,11 +3171,14 @@ class Transpiler:
             self._global_decl_types = {}
             unit_defs = []
             for meta in class_order:
-                unit_defs.append(self._gen_class(meta))
+                with self._generic_scope(meta["node"]):
+                    unit_defs.append(self._gen_class(meta))
             for fn in self.fn_nodes:
-                unit_defs.append(self.gen_function(fn))
+                with self._generic_scope(fn):
+                    unit_defs.append(self.gen_function(fn))
             for fn in self.fn_nodes:
-                unit_defs.extend(self.gen_overloads(fn))
+                with self._generic_scope(fn):
+                    unit_defs.extend(self.gen_overloads(fn))
 
             # Pass 3: generate body unit (main() atau init_mod_<N>())
             self.globals = {"PI": ("NS_PI", True), "E": ("NS_E", True)}
@@ -3189,7 +3254,7 @@ class Transpiler:
         finally:
             (
                 self.functions, self.fn_map, self.fn_nodes, self._unboxed_fns,
-                self._unit_classes, self._unit_imports, self._unit_top_globals,
+                self._unit_classes, self._unit_traits, self._unit_imports, self._unit_top_globals,
                 self._unit_prefix, self.globals, self.globals_declared,
                 self._global_utypes, self._global_decl_types,
                 self.scopes, self._scope_utypes, self._scope_decl_types,
@@ -3337,7 +3402,8 @@ class Transpiler:
         # 2. Semua method kelas
         method_map = []
         for m in cnode.methods:
-            m_cpp, m_code = self._gen_class_method(cls_meta, m)
+            with self._generic_scope(m):
+                m_cpp, m_code = self._gen_class_method(cls_meta, m)
             parts.append(m_code)
             method_map.append((m.name, m_cpp))
 
@@ -3365,6 +3431,8 @@ class Transpiler:
             f"    _info.namaKelas = {_cpp_string(cnode.name)};",
             f"    _info.idInduk = {_cpp_string(parent_id)};",
         ]
+        for trait in cls_meta.get("traits", []):
+            reg_lines.append(f"    _info.sifat.insert({_cpp_string(trait)});")
         for mname, m_cpp in method_map:
             reg_lines.append(
                 f"    _info.metode[{_cpp_string(mname)}] = {m_cpp};")
@@ -5056,6 +5124,11 @@ static Nilai ns_lumbung(const string& nama, const vector<Nilai>& args) {
         raise UnsupportedFeature("target ++/--", node)
 
     def _gen_call(self, node):
+        if (isinstance(node.callee, ast.Var) and node.callee.name in ("adalah", "isinstance")
+                and not self.lookup(node.callee.name) and node.callee.name not in self.functions
+                and len(node.args) == 2 and isinstance(node.args[1], ast.Var)
+                and node.args[1].name in self._unit_traits and not self.lookup(node.args[1].name)):
+            return f"memenuhiSifat({self.gen_expr(node.args[0])}, {_cpp_string(node.args[1].name)})"
         if (isinstance(node.callee, ast.Dot) and isinstance(node.callee.obj, ast.Var)
                 and node.callee.obj.name in ("Akal", "AI")
                 and self.is_module_name(node.callee.obj.name)

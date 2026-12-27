@@ -45,9 +45,15 @@ function __mhdEfek(fn) {
 }
 function __mhdLen(x) {
   if (x == null) return 0;
+  if (typeof x === 'string') return Array.from(x).length;
   if (typeof x.length === 'number') return x.length;
   if (typeof x === 'object') return Object.keys(x).length;
   return 0;
+}
+function __mhdSplit(x, sep) {
+  if (sep === '') return Array.from(x);
+  if (sep === undefined) return x.trim() ? x.trim().split(/\\s+/) : [];
+  return x.split(sep);
 }
 function __mhdLogika(x) {
   if (Array.isArray(x)) return x.length !== 0;
@@ -106,6 +112,7 @@ var waktuZona = function(tz, lokal) {
 """.strip()
 
 _BUILTIN_CALL_MAP = {
+    "split": "__mhdSplit",
     "cetak": "console.log",
     "print": "console.log",
     "tampilkan": "console.log",
@@ -323,6 +330,9 @@ class _JSEmitter:
                     return f"String({self.emit_expr(node.args[0])}).trim()"
                 if name == "int" and len(node.args) == 1:
                     return f"Math.trunc(Number({self.emit_expr(node.args[0])}))"
+            if isinstance(node.callee, ast.Dot) and node.callee.name == "split":
+                args = ", ".join(self.emit_expr(a) for a in [node.callee.obj, *node.args])
+                return f"__mhdSplit({args})"
             if isinstance(node.callee, ast.Dot) and node.callee.name in ("len", "length") and not node.args:
                 return f"__mhdLen({self.emit_expr(node.callee.obj)})"
             if isinstance(node.callee, ast.Dot) and node.callee.name in ("contains", "includes") and len(node.args) == 1:

@@ -1,0 +1,150 @@
+// Alur — perencana graf dependensi. Masukan [[nama, [prasyarat...]], ...].
+// Peta dipakai untuk pencarian, bukan penentu urutan. Urutan masukan dipertahankan
+// saat beberapa pekerjaan siap dari prasyarat yang sama.
+
+tugas kegagalan(pesan) {
+    kembalikan {ok: salah, pesan: pesan, urutan: [], gelombang: []}
+}
+
+tugas susun(langkah, berubah, semuaLangkah) {
+    jika tipe(langkah) != "list" atau tipe(berubah) != "list" {
+        kembalikan kegagalan("Langkah dan perubahan harus berupa daftar")
+    }
+    buat perlu = {}
+    buat sisa = {}
+    buat penerus = {}
+    buat dipilih = {}
+    buat siap = []
+    untuk setiap entri dari langkah {
+        jika tipe(entri) != "list" atau panjang(entri) != 2 atau tipe(entri[0]) != "string" atau tipe(entri[1]) != "list" {
+            kembalikan kegagalan("Gunakan [nama, daftar prasyarat] untuk setiap langkah")
+        }
+        buat nama = entri[0]
+        jika trim(nama) == "" { kembalikan kegagalan("Nama langkah kosong") }
+        jika perlu.contains(nama) { kembalikan kegagalan("Nama ganda: " + nama) }
+        perlu[nama] = entri[1]
+        sisa[nama] = panjang(entri[1])
+        penerus[nama] = []
+        jika sisa[nama] == 0 { siap.push(nama) }
+    }
+    untuk setiap entri dari langkah {
+        buat nama = entri[0]
+        buat terlihat = {}
+        untuk setiap prasyarat dari entri[1] {
+            jika tipe(prasyarat) != "string" atau bukan perlu.contains(prasyarat) {
+                kembalikan kegagalan("Prasyarat tidak dikenal untuk " + nama + ": " + teks(prasyarat))
+            }
+            jika terlihat.contains(prasyarat) { kembalikan kegagalan("Prasyarat ganda: " + prasyarat) }
+            terlihat[prasyarat] = benar
+            penerus[prasyarat].push(nama)
+        }
+    }
+    untuk setiap nama dari berubah {
+        jika tipe(nama) != "string" atau bukan perlu.contains(nama) {
+            kembalikan kegagalan("Perubahan tidak dikenal: " + teks(nama))
+        }
+        dipilih[nama] = benar
+    }
+
+    // Algoritma Kahn. Satu gelombang berisi pekerjaan yang boleh berjalan bersamaan.
+    buat urutan = []
+    buat gelombang = []
+    buat jumlahSelesai = 0
+    selama panjang(siap) > 0 {
+        buat berikut = []
+        buat kelompok = []
+        untuk setiap nama dari siap {
+            jumlahSelesai += 1
+            buat aktif = semuaLangkah atau dipilih.contains(nama)
+            jika aktif {
+                urutan.push(nama)
+                kelompok.push(nama)
+            }
+            untuk setiap anak dari penerus[nama] {
+                jika aktif { dipilih[anak] = benar }
+                sisa[anak] = sisa[anak] - 1
+                jika sisa[anak] == 0 { berikut.push(anak) }
+            }
+        }
+        jika panjang(kelompok) > 0 { gelombang.push(kelompok) }
+        siap = berikut
+    }
+    jika jumlahSelesai < panjang(langkah) {
+        // Telusuri satu prasyarat belum selesai sampai simpul berulang.
+        // Buang bagian awalan agar pesan hanya memuat siklus sebenarnya.
+        buat titik = ""
+        untuk setiap entri dari langkah {
+            jika sisa[entri[0]] > 0 {
+                titik = entri[0]
+                berhenti
+            }
+        }
+        buat posisi = {}
+        buat jejak = []
+        selama bukan posisi.contains(titik) {
+            posisi[titik] = panjang(jejak)
+            jejak.push(titik)
+            untuk setiap asal dari perlu[titik] {
+                jika sisa[asal] > 0 {
+                    titik = asal
+                    berhenti
+                }
+            }
+        }
+        jejak.push(titik)
+        kembalikan kegagalan("Siklus prasyarat: " + join(jejak.irisan(posisi[titik]), " -> "))
+    }
+    kembalikan {ok: benar, pesan: "", urutan: urutan, gelombang: gelombang}
+}
+
+tugas rencana(langkah) {
+    kembalikan susun(langkah, [], benar)
+}
+
+tugas terdampak(langkah, berubah) {
+    kembalikan susun(langkah, berubah, salah)
+}
+
+// Durasi minimum bila jumlah pekerja tak terbatas. Setiap langkah dimulai
+// begitu semua prasyaratnya selesai, tanpa menunggu seluruh gelombang.
+tugas jalurKritis(langkah, durasi) {
+    buat jadwal = rencana(langkah)
+    jika bukan jadwal.ok { kembalikan jadwal }
+    jika tipe(durasi) != "map" { kembalikan kegagalan("Durasi harus berupa peta") }
+    buat perlu = {}
+    untuk setiap entri dari langkah { perlu[entri[0]] = entri[1] }
+    buat mulai = {}
+    buat akhirKerja = {}
+    buat pendahulu = {}
+    buat total = 0
+    buat ujung = ""
+    untuk setiap nama dari jadwal.urutan {
+        buat biaya = durasi.get(nama, kosong)
+        jika (tipe(biaya) != "int" dan tipe(biaya) != "float") atau biaya < 0 {
+            kembalikan kegagalan("Durasi tidak valid: " + nama)
+        }
+        buat awal = 0
+        buat asal = ""
+        untuk setiap prasyarat dari perlu[nama] {
+            jika asal == "" atau akhirKerja[prasyarat] > awal {
+                asal = prasyarat
+                awal = akhirKerja[prasyarat]
+            }
+        }
+        mulai[nama] = awal
+        akhirKerja[nama] = awal + biaya
+        pendahulu[nama] = asal
+        jika ujung == "" atau akhirKerja[nama] > total {
+            total = akhirKerja[nama]
+            ujung = nama
+        }
+    }
+    buat balik = []
+    selama ujung != "" {
+        balik.push(ujung)
+        ujung = pendahulu[ujung]
+    }
+    buat jalur = []
+    selama panjang(balik) > 0 { jalur.push(balik.pop()) }
+    kembalikan {ok: benar, pesan: "", jalur: jalur, durasi: total, mulai: mulai, selesai: akhirKerja}
+}

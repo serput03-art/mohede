@@ -29,6 +29,17 @@ $dir = [IO.Path]::GetFullPath($Tujuan)
 [IO.Directory]::CreateDirectory($dir) | Out-Null
 $exe = Join-Path $dir 'mohede.exe'
 if ($src -ne $exe) { Copy-Item -LiteralPath $src -Destination $exe -Force }
+if ($dir -ne $PSScriptRoot) {
+    foreach ($rel in @('mohede_mandiri\kompiler.mhd', 'mohede_mandiri\benih.cjs',
+                        'peralatan\mandiri.cjs', 'pustaka\Alur.mhd', 'pustaka\Tabel.mhd')) {
+        $berkas = Join-Path $PSScriptRoot $rel
+        if (Test-Path -LiteralPath $berkas -PathType Leaf) {
+            $tujuanBerkas = Join-Path $dir $rel
+            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($tujuanBerkas)) | Out-Null
+            Copy-Item -LiteralPath $berkas -Destination $tujuanBerkas -Force
+        }
+    }
+}
 if ($DenganAkal -and $dir -ne $PSScriptRoot) {
     # Salin hanya runtime dan templat bawaan, tanpa cache atau model pengguna.
     foreach ($pola in @('mohede.py', 'mohede\*.py', 'mohede\*.hpp',

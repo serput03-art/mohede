@@ -1,0 +1,15 @@
+// Nomor pesanan tetap berupa teks dan isi yang dikutip boleh melintasi baris.
+impor "../pustaka/Tabel.mhd" sebagai Tabel
+
+buat sumber = "id;barang;catatan\r\n001;Kopi;\"utuh; 1 kg\"\r\n002;Teh;\"kirim\nbesok\"\r\n"
+buat pesanan = Tabel.bacaCSV(sumber, ";")
+assert(pesanan.ok, pesanan.pesan)
+untuk setiap baris dari pesanan.data {
+    cetak(baris.id + " " + baris.barang + " — " + baris.catatan.ganti("\n", " "))
+}
+buat keluaran = Tabel.tulisCSV(pesanan.kolom, pesanan.data, ";")
+assert(keluaran.ok dan keluaran.teks == sumber)
+buat rusak = Tabel.bacaCSV("id;barang\n003", ";")
+jika bukan rusak.ok {
+    cetak("Rekaman " + teks(rusak.rekaman) + " ditolak. " + rusak.pesan)
+}

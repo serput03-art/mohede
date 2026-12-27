@@ -18,8 +18,28 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Bootstrap dari benih tanpa Python
+        run: |
+          node peralatan/mandiri.cjs --benih --uji
+          node --test tests/mandiri.test.cjs
+      - name: Bangun VM Windows
+        if: runner.os == 'Windows'
+        run: ./native_cli/build_cli.ps1
+      - name: Bangun VM Linux
+        if: runner.os == 'Linux'
+        run: PREFIX="$PWD" sh pasang.sh
+      - name: Verifikasi bootstrap lewat VM
+        shell: bash
+        run: |
+          ./bin/mohede mandiri --tanpa-python --uji -o bin/dari-vm.cjs
+          cmp bin/dari-vm.cjs mohede_mandiri/benih.cjs
       - name: Versi
         run: python mohede.py version
+      - name: Bandingkan 100 CSV dan 100 graf di tiga mesin
+        run: python peralatan/uji_pustaka.py
       - name: Uji unit
         run: python -m unittest discover -s tests -v
       - name: Sintaks ekstensi VS Code

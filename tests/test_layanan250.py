@@ -13,7 +13,10 @@ from threading import Thread
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-CLI = ROOT / "bin" / ("mohede.exe" if os.name == "nt" else "mohede")
+if __package__:
+    from .dukungan_native import BIN_EXE as CLI, pastikan_native
+else:
+    from dukungan_native import BIN_EXE as CLI, pastikan_native
 
 
 class TestLayanan(unittest.TestCase):
@@ -26,6 +29,7 @@ class TestLayanan(unittest.TestCase):
             self.assertEqual(_provider_config(dict(opsi, apiKey="lokal"))[3], "lokal")
 
     def test_lokal(self):
+        pastikan_native()
         class Tiruan(BaseHTTPRequestHandler):
             def log_message(self, *args):
                 pass

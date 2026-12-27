@@ -1,4 +1,27 @@
 {
+  "Baca CSV berjudul": {
+    "prefix": "tabelCSV",
+    "body": [
+      "impor \"${1:../pustaka/Tabel.mhd}\" sebagai Tabel",
+      "buat tabel = Tabel.bacaCSV(Berkas.bacaTeks(\"${2:data.csv}\"), \"${3:,}\")",
+      "jika tabel.ok { cetak(tabel.data) } selainnya { cetak(tabel.rekaman, tabel.pesan) }"
+    ],
+    "description": "Urai CSV dan tampilkan nomor rekaman bila ada kesalahan"
+  },
+  "Rencana dependensi": {
+    "prefix": "alurRencana",
+    "body": [
+      "impor \"${1:../pustaka/Alur.mhd}\" sebagai Alur",
+      "buat jadwal = Alur.rencana([[\"uji\", []], [\"kemas\", [\"uji\"]]])",
+      "jika jadwal.ok { cetak(jadwal.gelombang) } selainnya { cetak(jadwal.pesan) }"
+    ],
+    "description": "Kelompokkan pekerjaan independen dan deteksi siklus"
+  },
+  "Kompiler mandiri": {
+    "prefix": "ujiMandiri",
+    "body": ["// python mohede.py mandiri --uji", "// python mohede.py mandiri $TM_FILENAME -o hasil.cjs", "// node hasil.cjs"],
+    "description": "Uji dua generasi kompiler Mohede dan bangun program ES2022"
+  },
   "Game 3D offline": {
     "prefix": "gim3d",
     "body": [

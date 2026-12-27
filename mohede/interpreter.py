@@ -228,6 +228,17 @@ class Environment:
         self.consts = set()
         self.var_types = {}
         self.parent = parent
+        self.type_bounds = parent.type_bounds if parent is not None else {}
+
+    def with_type_params(self, decl):
+        names = getattr(decl, "type_params", ())
+        if not names:
+            return self
+        child = Environment(self)
+        child.type_bounds = dict(self.type_bounds)
+        for name in names:
+            child.type_bounds[name] = decl.type_bounds.get(name, ())
+        return child
 
     def define(self, name, value, is_const=False, interp=None, node=None,
                type_name=None):
@@ -1141,7 +1152,7 @@ class Interpreter:
                 self._reject_inti_only("deklarasi fungsi sistem (@atribut/ekspor)", node)
             func = MohedeFunction(
                 node.name, node.params, node.body,
-                env, True, syarat=node.syarat,
+                env.with_type_params(node), True, syarat=node.syarat,
                 jamin=node.jamin, izin=node.izin,
                 is_async=getattr(node, "is_async", False),
                 param_types=getattr(node, "param_types", None),
@@ -1184,10 +1195,11 @@ class Interpreter:
                     self.error(
                         f"Kelas induk '{node.parent}' bukan sebuah kelas", node)
                 parent_cls = parent_val
+            class_env = env.with_type_params(node)
             methods = {}
             for m in node.methods:
                 methods[m.name] = MohedeFunction(
-                    m.name, m.params, m.body, env, True,
+                    m.name, m.params, m.body, class_env.with_type_params(m), True,
                     syarat=getattr(m, "syarat", None),
                     jamin=getattr(m, "jamin", None),
                     izin=getattr(m, "izin", None),
@@ -1195,7 +1207,7 @@ class Interpreter:
                     param_types=getattr(m, "param_types", None),
                     return_type=getattr(m, "return_type", None))
             cls_obj = MohedeClass(
-                node.name, parent_cls, node.fields, methods, env)
+                node.name, parent_cls, node.fields, methods, class_env)
             env.define(node.name, cls_obj, False, self, node)
         elif isinstance(node, ast.TraitDecl):
             sigs = {}
@@ -1216,7 +1228,7 @@ class Interpreter:
                 self.error(f"Target '{node.target_name}' pada 'terapkan' bukan kelas", node)
             for m in node.methods:
                 target_cls.methods[m.name] = MohedeFunction(
-                    m.name, m.params, m.body, env, True,
+                    m.name, m.params, m.body, env.with_type_params(node).with_type_params(m), True,
                     syarat=getattr(m, "syarat", None),
                     jamin=getattr(m, "jamin", None),
                     izin=getattr(m, "izin", None),
@@ -1426,6 +1438,14 @@ class Interpreter:
             if value is None:
                 return
             type_name_raw = type_name_raw[:-1]
+        if env is not None and type_name_raw in env.type_bounds:
+            for bound in env.type_bounds[type_name_raw]:
+                trait = self._resolve_dotted_name(bound, env, node)
+                if not isinstance(trait, MohedeTrait):
+                    self.error(f"Batas generik '{bound}' bukan sifat", node)
+                if not isinstance(value, MohedeInstance) or not value.cls.implements_trait(trait.name):
+                    self.error(f"Tipe tidak memenuhi sifat {bound} untuk {type_name_raw}", node)
+            return
         key = type_name_raw.lower()
         normalized = _TYPE_ALIASES.get(key)
         if normalized is None:
@@ -1450,9 +1470,6 @@ class Interpreter:
                         return
                 except KeyError:
                     pass
-            # Parameter tipe generik (mis. T, U, K, V) memakai type-erasure saat runtime
-            if len(type_name_raw) == 1 and type_name_raw.isupper():
-                return
             self.error(f"Nama tipe tidak dikenal: '{type_name_raw}' "
                        f"(pilihan: bulat, pecahan, angka, teks, logika, "
                        f"daftar, objek, kosong, tugas, semua, atau nama kelas)",
@@ -2259,7 +2276,9 @@ class Interpreter:
                 arity(0, 1)
                 if args and not isinstance(args[0], str):
                     self.error("Pemisah split harus string", node)
-                return obj.split(args[0]) if args else obj.split()
+                if not args:
+                    return obj.split()
+                return obj.split(args[0]) if args[0] else list(obj)
             if name in ("contains", "includes"):
                 arity(1)
                 if not isinstance(args[0], str):
@@ -2446,7 +2465,7 @@ class Interpreter:
             if len(args) == 2:
                 if not isinstance(args[1], str):
                     interp.error("Pemisah split harus string", node)
-                return args[0].split(args[1])
+                return args[0].split(args[1]) if args[1] else list(args[0])
             return args[0].split()
 
         def fn_join(interp, args, node):

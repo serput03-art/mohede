@@ -10,7 +10,7 @@ tugas hitungEntriLock(isiLock: teks): bulat {
     buat i = 0
     saat (i < panjang(baris)) {
         buat b = trim(baris[i])
-        jika (b.startswith("sha256")) {
+        jika (b.contains("=") dan trim(split(b, "=")[0]) == "sha256") {
             jumlah = jumlah + 1
         }
         i = i + 1
@@ -18,35 +18,62 @@ tugas hitungEntriLock(isiLock: teks): bulat {
     kembalikan jumlah
 }
 
+// Versi rilis berupa tiga komponen desimal. Bandingkan per digit agar
+// komponen panjang tidak dibulatkan oleh runtime dengan angka floating point.
+tugas bagianVersi(v) {
+    buat bagian = split(v, ".")
+    jika panjang(bagian) < 2 atau panjang(bagian) > 3 { kembalikan [] }
+    untuk setiap nilai dari bagian {
+        jika nilai == "" atau (panjang(nilai) > 1 dan nilai.startswith("0")) { kembalikan [] }
+        untuk setiap c dari split(nilai, "") {
+            jika bukan "0123456789".contains(c) { kembalikan [] }
+        }
+    }
+    kembalikan bagian
+}
+
+tugas setidaknya(a, b) {
+    jika panjang(a) != panjang(b) { kembalikan panjang(a) > panjang(b) }
+    buat i = 0
+    selama i < panjang(a) {
+        jika a[i] != b[i] { kembalikan int(a[i]) > int(b[i]) }
+        i += 1
+    }
+    kembalikan benar
+}
+
 tugas cocokSemver(versiTersedia: teks, syaratVersi: teks): logika {
     buat s = trim(syaratVersi)
     buat v = trim(versiTersedia)
-    jika (s == "" atau s == "*" atau s == v) {
-        kembalikan benar
+    buat ada = bagianVersi(v)
+    jika panjang(ada) != 3 { kembalikan salah }
+    jika s == "" atau s == "*" atau s == v { kembalikan benar }
+    jika bukan s.startswith("^") dan bukan s.startswith("~") { kembalikan salah }
+    buat batas = bagianVersi(trim(s.potong(1, panjang(s))))
+    jika panjang(batas) < 2 atau ada[0] != batas[0] { kembalikan salah }
+    jika ada[1] != batas[1] {
+        kembalikan s.startswith("^") dan batas[0] != "0" dan setidaknya(ada[1], batas[1])
     }
-    jika (s.startswith("^")) {
-        buat target = trim(s.potong(1, panjang(s)))
-        buat pV = split(v, ".")
-        buat pT = split(target, ".")
-        jika (panjang(pV) >= 2 dan panjang(pT) >= 2) {
-            kembalikan pV[0] == pT[0] dan int(pV[1]) >= int(pT[1])
-        }
+    jika panjang(batas) == 2 { kembalikan benar }
+    jika s.startswith("^") dan batas[0] == "0" dan batas[1] == "0" {
+        kembalikan ada[2] == batas[2]
     }
-    jika (s.startswith("~")) {
-        buat target = trim(s.potong(1, panjang(s)))
-        buat pV = split(v, ".")
-        buat pT = split(target, ".")
-        jika (panjang(pV) >= 3 dan panjang(pT) >= 3) {
-            kembalikan pV[0] == pT[0] dan pV[1] == pT[1] dan int(pV[2]) >= int(pT[2])
-        }
-    }
-    kembalikan v == s
+    kembalikan setidaknya(ada[2], batas[2])
 }
 
 // Uji mandiri validator semver & lockfile
 assert(cocokSemver("3.3.0", "^3.2.0"), "Semver ^3.2.0 harus cocok dengan 3.3.0")
 assert(bukan cocokSemver("4.0.0", "^3.2.0"), "Semver ^3.2.0 tidak boleh cocok dengan 4.0.0")
 assert(cocokSemver("1.4.9", "~1.4.2"), "Semver ~1.4.2 harus cocok dengan 1.4.9")
+assert(bukan cocokSemver("3.2.0", "^3.2.1"))
+assert(cocokSemver("3.2.10", "^3.2.9"))
+assert(cocokSemver("0.1.7", "^0.1.1"))
+assert(bukan cocokSemver("0.2.0", "^0.1.1"))
+assert(bukan cocokSemver("0.0.4", "^0.0.3"))
+assert(bukan cocokSemver("1.3.0", "~1.2"))
+assert(bukan cocokSemver("1.01.0", "^1.0.0"))
+assert(bukan cocokSemver("1.x.0", "*"))
+assert(hitungEntriLock("sha256lama = 1") == 0)
 buat contohLock = "[paket.inti]\nversi = \"1.0.0\"\nsha256 = \"abc123\"\n"
 assert(hitungEntriLock(contohLock) == 1, "Harus menghitung 1 entri sha256")
 cetak("VERIFIKASI_MANDIRI_OK: semver & lockfile valid")

@@ -50,8 +50,8 @@ def _run_interp(src: str):
 
 
 class TestV33Prioritas(unittest.TestCase):
-    def test_version_330(self):
-        self.assertEqual(__version__, "3.3.0")
+    def test_version_340(self):
+        self.assertEqual(__version__, "3.4.0")
 
     # -------------------------------------------------- Prioritas 1 & 4B
     def test_p1_deterministic_arena_and_work_stealing_pool_in_cpp(self):
@@ -128,7 +128,7 @@ class TestV33Prioritas(unittest.TestCase):
     def test_p2_native_cli_runs_generics_and_traits_via_fallback(self):
         """`bin/mohede.exe` (entry `jalan.kode`) wajib menjalankan contoh 32,
         bukan berhenti dengan Error Sintaks pada `sifat`/`terapkan`/`<T>`."""
-        native_exe = ROOT / "bin" / "mohede.exe"
+        native_exe = ROOT / "bin" / ("mohede.exe" if sys.platform == "win32" else "mohede")
         if not native_exe.is_file():
             self.skipTest("bin/mohede.exe belum dibangun")
         ex32 = ROOT / "examples" / "32_generik_sifat.mhd"
@@ -259,7 +259,7 @@ class TestV33Prioritas(unittest.TestCase):
         self.assertEqual(errors, [], f"Binding hasil bindgen harus valid di profil inti: {errors}")
 
         # Uji self-hosted mohede_mandiri/bindgen.mhd & verifikasi_paket.mhd via CLI native!
-        native_exe = ROOT / "bin" / "mohede.exe"
+        native_exe = ROOT / "bin" / ("mohede.exe" if sys.platform == "win32" else "mohede")
         if native_exe.is_file():
             r1 = subprocess.run(
                 [str(native_exe), "--tanpa-python", str(ROOT / "mohede_mandiri" / "bindgen.mhd")],

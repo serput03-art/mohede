@@ -2,7 +2,9 @@
 # Jalankan dengan sh pasang.sh. PREFIX boleh diatur tanpa hak administrator.
 set -eu
 root=$(CDPATH= cd "$(dirname "$0")" && pwd)
-bin=${PREFIX:-"$HOME/.local"}/bin
+prefix=${PREFIX:-"$HOME/.local"}
+bin=$prefix/bin
+data=$prefix/share/mohede
 mkdir -p "$bin"
 work=$(mktemp -d "$bin/.mohede.XXXXXXXX")
 trap 'rm -f "$work/mohede" "$work/jalan.kode"; rmdir "$work"' EXIT
@@ -13,6 +15,14 @@ else
 fi
 chmod 755 "$work/mohede"
 "$work/mohede" versi --tanpa-python
+if [ -f "$root/peralatan/mandiri.cjs" ]; then
+    mkdir -p "$data/peralatan" "$data/mohede_mandiri" "$data/pustaka"
+    if [ "$(cd "$data" && pwd)" != "$root" ]; then
+        cp "$root/peralatan/mandiri.cjs" "$data/peralatan/"
+        cp "$root/mohede_mandiri/kompiler.mhd" "$root/mohede_mandiri/benih.cjs" "$data/mohede_mandiri/"
+        cp "$root/pustaka/Alur.mhd" "$root/pustaka/Tabel.mhd" "$data/pustaka/"
+    fi
+fi
 ln -s mohede "$work/jalan.kode"
 for n in mohede jalan.kode; do
     if [ -d "$bin/$n" ]; then echo "Tujuan berupa direktori: $bin/$n" >&2; exit 1; fi

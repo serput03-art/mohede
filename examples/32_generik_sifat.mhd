@@ -41,4 +41,6 @@ buat t2 = jalankan latar { kembalikan 30 + 40 }
 buat total = (tunggu t1) + (tunggu t2)
 assert(total == 100, "Work-stealing pool harus menghitung 100")
 buat dibersihkan = kumpulMemori()
-cetak(hasil + " | total=" + teks(total) + " | gc=" + teks(dibersihkan))
+// Jumlah objek yang dapat dibersihkan bergantung pada masa hidup objek di mesin.
+assert(tipe(dibersihkan) == "int" dan dibersihkan >= 0)
+cetak(hasil + " | total=" + teks(total))

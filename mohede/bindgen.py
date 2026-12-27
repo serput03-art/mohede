@@ -1,4 +1,4 @@
-"""Generator Binding FFI C -> Mohede (`mohede bindgen`) — v3.3.0.
+"""Generator Binding FFI C -> Mohede (`mohede bindgen`) — v3.4.0.
 
 Menerjemahkan berkas header C (`.h`) secara otomatis menjadi deklarasi
 `profil inti` Mohede (`@tataletak(c) struktur ...`, `enum ...`, dan
@@ -103,7 +103,7 @@ def generate_c_bindings(c_source: str, header_name: str = "<header.h>") -> str:
     lines = cleaned.splitlines()
 
     out: List[str] = [
-        "// Dihasilkan otomatis oleh Mohede Bindgen v3.3.0",
+        "// Dihasilkan otomatis oleh Mohede Bindgen v3.4.0",
         f"// Sumber header: {header_name}",
         "",
     ]
@@ -214,7 +214,14 @@ def generate_c_bindings(c_source: str, header_name: str = "<header.h>") -> str:
 
 
 def generate_c_bindings_file(header_path: Path, output_path: Path | None = None) -> str:
-    src = Path(header_path).read_text(encoding="utf-8")
+    header_path = Path(header_path)
+    if output_path is not None:
+        output_path = Path(output_path)
+        if output_path.resolve() == header_path.resolve() or (
+            output_path.exists() and output_path.samefile(header_path)
+        ):
+            raise ValueError("Tujuan bindgen tidak boleh menimpa berkas header.")
+    src = header_path.read_text(encoding="utf-8-sig")
     result = generate_c_bindings(src, header_name=Path(header_path).name)
     if output_path is not None:
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
