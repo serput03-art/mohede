@@ -1,0 +1,17 @@
+**
+!Dockerfile
+!native_cli/
+!native_cli/mohede_*.hpp
+!native_cli/mohede_main.cpp
+!kontainer/
+!kontainer/halo.mhd
+!pustaka/
+!pustaka/*.mhd
+!mohede_mandiri/
+!mohede_mandiri/kompiler.mhd
+!mohede_mandiri/benih.cjs
+!peralatan/
+!peralatan/mandiri.cjs
+!examples/
+!examples/34_alur.mhd
+!examples/35_tabel.mhd

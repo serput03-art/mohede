@@ -437,6 +437,12 @@ class TestV30OSRuntime(unittest.TestCase):
                 )
                 self.assertTrue(res.ok, f"{src_path.name} gagal: {res.diagnostics} {res.compiler_stderr}")
 
+            if sys.platform.startswith("linux"):
+                # Hanya objek uji yang ditautkan dengan CRT Linux. Biarkan CRT
+                # menyediakan _start, tanpa mengubah titik masuk kernel produksi.
+                subprocess.run(["objcopy", "--redefine-sym", "_start=mohede_kernel_start",
+                                str(k_obj)], check=True, timeout=30)
+
             harness_c = tdir / "os_harness.c"
             harness_c.write_text(C11_HARNESS, encoding="utf-8")
             exe = tdir / ("os_harness.exe" if os.name == "nt" else "os_harness")

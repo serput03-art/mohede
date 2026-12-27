@@ -1,0 +1,35 @@
+name: Docker Mohede
+on:
+  push:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/docker.yml
+      - kontainer/**
+      - native_cli/**
+      - mohede_mandiri/**
+      - peralatan/mandiri.cjs
+      - pustaka/**
+      - examples/3[45]_*.mhd
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  uji:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Bangun image pada arsitektur runner
+        run: docker build -t mohede:uji .
+      - name: Jalankan Mohede dan uji dua generasi tanpa Python
+        run: sh kontainer/uji.sh mohede:uji

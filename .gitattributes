@@ -1,3 +1,6 @@
 *.sh text eol=lf
 *.cjs text eol=lf
+*.mhd text eol=lf linguist-language=Mohede linguist-detectable=true
+Dockerfile text eol=lf
 mohede_mandiri/benih.cjs linguist-generated=true
+mohede/gim3d/three.min.js linguist-vendored=true

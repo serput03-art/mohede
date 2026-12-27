@@ -105,6 +105,19 @@ inline double peak_memory_mb() {
     }
     return 0.0;
 #else
+#ifdef __linux__
+    // ru_maxrss dapat mewarisi puncak proses pemanggil sebelum exec().
+    // VmHWM hanya mengukur ruang alamat program yang sedang berjalan.
+    std::ifstream status("/proc/self/status");
+    std::string baris;
+    while (std::getline(status, baris)) {
+        if (!baris.starts_with("VmHWM:")) continue;
+        std::istringstream angka(baris.substr(6));
+        double kib = 0;
+        if (angka >> kib && kib > 0) return static_cast<double>(kib) / 1024.0;
+        break;
+    }
+#endif
     struct rusage ru{};
     if (getrusage(RUSAGE_SELF, &ru) == 0) {
 #ifdef __APPLE__

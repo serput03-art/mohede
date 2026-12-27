@@ -1,0 +1,17 @@
+// Program pembuka untuk image Docker Mohede.
+impor "../pustaka/Alur.mhd" sebagai Alur
+impor "../pustaka/Tabel.mhd" sebagai Tabel
+
+buat daftarKerja = Tabel.bacaCSV("tugas,menit\nsiapkan,2\nuji,5\nkemas,1\n", ",")
+assert(daftarKerja.ok, daftarKerja.pesan)
+buat durasi = {}
+untuk setiap baris dari daftarKerja.data {
+    durasi[baris.tugas] = int(baris.menit)
+}
+buat graf = [["kemas", ["uji"]], ["uji", ["siapkan"]], ["siapkan", []]]
+buat hasil = Alur.jalurKritis(graf, durasi)
+assert(hasil.ok, hasil.pesan)
+assert(hasil.durasi == 8)
+cetak("Ya'ahowu! Mohede 3.4.0")
+cetak(join(hasil.jalur, " -> ") + " (" + teks(hasil.durasi) + " menit)")
+cetak("Untuk mencoba program lain, jalankan mohede run nama.mhd")

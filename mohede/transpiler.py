@@ -1542,9 +1542,27 @@ static Nilai ns_memoriMB(const vector<Nilai>&) {
         return Nilai((double)pmc.PeakWorkingSetSize / (1024.0 * 1024.0));
     return Nilai(0.0);
 #else
+#ifdef __linux__
+    // ru_maxrss dapat mewarisi puncak proses pemanggil sebelum exec().
+    // VmHWM hanya mengukur ruang alamat program yang sedang berjalan.
+    std::ifstream status("/proc/self/status");
+    std::string baris;
+    while (std::getline(status, baris)) {
+        if (!baris.starts_with("VmHWM:")) continue;
+        std::istringstream angka(baris.substr(6));
+        double kib = 0;
+        if (angka >> kib && kib > 0) return Nilai(kib / 1024.0);
+        break;
+    }
+#endif
     struct rusage ru{};
-    if (getrusage(RUSAGE_SELF, &ru) == 0)
+    if (getrusage(RUSAGE_SELF, &ru) == 0) {
+#ifdef __APPLE__
+        return Nilai((double)ru.ru_maxrss / (1024.0 * 1024.0));
+#else
         return Nilai((double)ru.ru_maxrss / 1024.0);
+#endif
+    }
     return Nilai(0.0);
 #endif
 }
